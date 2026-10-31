@@ -7,18 +7,23 @@ connects an iPhone and a Mac, but across platforms and open source.
 
 *Your phone and desktop, twinned.*
 
-For **Android** phones with **Linux** desktops (GNOME and KDE Plasma) or **Windows** (a preview
-built from source), on your local network, end-to-end encrypted, no account. Tawam stays on
+For **Android** phones with **Linux** desktops (GNOME and KDE Plasma) or **Windows** (a
+preview), on your local network, end-to-end encrypted, no account. Tawam stays on
 these platforms: no macOS or iPhone. Notifications with reply, clipboard sync, file drop, links
 from the phone, screen mirroring with control, the phone as a webcam, media control and calling
 from the desktop.
 
 ## Installing
 
-Releases are on [GitHub Releases](https://github.com/tawam-app/tawam/releases): the APK for the
-phone, and for Linux an archive with an installer. Unpack it and run `./install.sh` (no root; it
-installs to `~/.local`, and `./install.sh --uninstall` removes it). Google Play, F-Droid and
-Flathub come later.
+Releases are on [GitHub Releases](https://github.com/tawam-app/tawam/releases):
+
+- **Android:** the APK.
+- **Linux:** an archive with an installer. Unpack it and run `./install.sh` (no root; it installs
+  to `~/.local`, and `./install.sh --uninstall` removes it).
+- **Windows (preview):** `tawam-…-windows-x64-setup.exe`, no administrator needed. It isn't
+  code-signed yet, so SmartScreen asks first ("More info" → "Run anyway").
+
+Google Play, F-Droid and Flathub come later.
 
 ## Repository layout
 
@@ -70,7 +75,8 @@ flutter build windows --debug
 The build compiles `tawamd.exe` and puts it beside `tawam.exe` in
 `app/build/windows/x64/runner/Debug`, with `tawam_camera.dll` (the webcam's virtual camera;
 register it once with `regsvr32`, as an administrator, and the camera window shows how). Screen
-mirroring and the webcam work; an installer is still to come. See the Windows section of
+mirroring and the webcam work. The installer is built from `packaging/windows/tawam.iss` with
+Inno Setup (the release workflow does this). See the Windows section of
 [docs/architecture.md](docs/architecture.md).
 
 After changing the Rust API in `app/rust/src/api/`, regenerate the Dart bindings with

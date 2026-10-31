@@ -26,10 +26,9 @@ Builds:
     srclibs:
       - flutter@3.47.7
       - rustup@1.28.2
-    prebuild:
-      # F-Droid signs the APK itself: drop our signing config.
-      - sed -i -e '/signingConfig = /d' android/app/build.gradle.kts
     build:
+      # F-Droid signs the APK itself: build it unsigned (android/app/build.gradle.kts).
+      - export TAWAM_UNSIGNED=1
       - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain none
       - source $HOME/.cargo/env
       # rust-toolchain.toml pins the version and the Android targets.

@@ -147,5 +147,9 @@ build:
 package-linux VERSION="":
     scripts/package-linux.sh {{VERSION}}
 
+# Sign a draft release's Android builds with the upload key, on this machine (docs/releasing.md)
+sign-release VERSION:
+    scripts/sign-release.sh {{VERSION}}
+
 # Everything CI checks
 ci: fmt-check lint test

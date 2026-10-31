@@ -20,7 +20,9 @@ anyone can ship a "Tawam update". So these rules apply to every release, by hand
    drive). Back up the passwords with it.
 3. **Never commit it.** `.gitignore` (root and `app/android/`) blocks `*.jks`, `*.keystore` and
    `key.properties`. Don't weaken those rules, and check `git status` before every commit.
-4. **CI gets it only as encrypted GitHub secrets**, never as a file in the repo.
+4. **It never leaves the maintainer's machine.** Not in the repo, not in GitHub secrets, not in
+   CI. CI builds unsigned; `scripts/sign-release.sh` signs on the maintainer's machine. A
+   leaked upload key would let anyone sign an "update" for the GitHub Releases APK.
 5. **Use Play App Signing.** Google holds the app signing key; our key becomes the *upload key*,
    which Google can reset if it is lost. This is the one safety net.
 
@@ -48,20 +50,23 @@ keyPassword=...
 to the debug key, so `flutter run --release` still works; never publish those. The release
 workflow checks the APK's certificate and stops if it is the debug key.
 
-### CI secrets
+### Signing a release
 
-In the repo's **Settings → Secrets and variables → Actions**, add:
+The release workflow builds the APK and the bundle **unsigned** (`TAWAM_UNSIGNED=1`, which
+`build.gradle.kts` reads) and attaches them to the draft release. Then, on the maintainer's
+machine:
 
-| Secret | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | `base64 -w0 tawam-upload.jks` |
-| `ANDROID_KEYSTORE_PASSWORD` | store password |
-| `ANDROID_KEY_ALIAS` | `tawam` |
-| `ANDROID_KEY_PASSWORD` | key password |
+```bash
+just sign-release 1.2.0
+```
 
-The release workflow decodes the keystore into a temp file, writes `key.properties`, builds, and
-deletes both. It runs only on version tags, never on pull requests (forks can't read secrets
-anyway).
+It downloads `tawam-1.2.0-unsigned.apk` and `.aab` from the draft, asks for the key's passwords,
+signs the APK (apksigner, v2 and v3) and the bundle (jarsigner, as Google Play wants), refuses
+the debug key, puts the signed APK and updated `SHA256SUMS` on the draft in place of the unsigned
+files, and keeps the signed bundle in `dist/` for Google Play. It needs the Android SDK's
+build tools (`ANDROID_HOME`, default `~/Android/Sdk`) and a JDK. The key is read from
+`TAWAM_KEYSTORE` (default `~/tawam-upload.jks`). `scripts/sign-release.sh --files DIR` signs local
+unsigned builds without GitHub.
 
 ## Where each store gets its signature
 
@@ -93,14 +98,18 @@ Play/GitHub and F-Droid have to reinstall. Say so on the download page.
    ```
 
 4. `.github/workflows/release.yml` checks that the tag matches `pubspec.yaml`, then builds:
-   - the signed APK (`tawam-1.2.0.apk`) and the Play bundle (`.aab`, a workflow artifact only)
+   - the unsigned APK and Play bundle (`tawam-1.2.0-unsigned.apk`, `.aab`)
    - the Linux archive (`tawam-1.2.0-linux-x86_64.tar.gz`, built on the oldest supported Ubuntu
      runner so it runs on older distros too)
-   - `SHA256SUMS` for both
+   - the Windows installer (`tawam-1.2.0-windows-x64-setup.exe`, Inno Setup,
+     `packaging/windows/tawam.iss`)
+   - `SHA256SUMS` for all of them
 
    and drafts a GitHub Release with them. A tag with a hyphen (`v1.2.0-rc1`) makes a pre-release.
-5. Install the APK and the archive from the draft on a real phone and desktop, then publish the
-   draft by hand. Upload the `.aab` to Play Console.
+5. When the workflow is done, sign the Android builds on your machine:
+   `just sign-release 1.2.0` (above).
+6. Install the APK, the archive and the installer from the draft on a real phone and desktops,
+   then publish the draft by hand. Upload `dist/tawam-1.2.0.aab` to Play Console.
 
 To build the Linux archive locally: `just package-linux` (output in `dist/`).
 
@@ -109,6 +118,19 @@ To build the Linux archive locally: `just package-linux` (output in `dist/`).
 `packaging/fdroid/app.tawam.mobile.yml` is the draft for a merge request to
 [fdroiddata](https://gitlab.com/fdroid/fdroiddata). Before submitting, run it with
 `fdroid build -v -l app.tawam.mobile` in an fdroiddata checkout. F-Droid builds from the tag,
-with our signing config removed, and signs with its own key. The listing's texts and icon come
+unsigned (`TAWAM_UNSIGNED=1`), and signs with its own key. The listing's texts and icon come
 from `fastlane/metadata/android/`. Review takes weeks: submit soon after the first release.
+
+## Windows
+
+The installer installs for the current user, without administrator rights, to
+`%LOCALAPPDATA%\Programs\Tawam`. It offers to start tawamd at sign-in (the same `Run` value as
+the app's setting), to register the Tawam camera (`regsvr32`, the one step that asks for
+administrator), and to make Tawam open phone numbers (Windows only lets the user choose that, so
+it opens Settings). The uninstaller removes what tawamd wrote too: Send to entries, the toasts'
+app ID and, if registered, the camera.
+
+The installer isn't code-signed yet, so Windows SmartScreen warns before running it ("More info"
+→ "Run anyway"). Signing needs a code-signing certificate, separate from the Android key; for an
+open-source project, SignPath's free plan or Azure Trusted Signing can sign from CI.
 

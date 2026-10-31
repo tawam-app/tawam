@@ -6,8 +6,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// The release key's location and passwords (docs/releasing.md). Never committed; CI writes it
-// from secrets. Without it, release builds are signed with the debug key and must not be published.
+// The release key's location and passwords (docs/releasing.md). Never committed, and never on
+// GitHub: releases are signed on the maintainer's machine. Without it, release builds are signed
+// with the debug key and must not be published.
 val keyProperties = Properties().apply {
     val file = rootProject.file("key.properties")
     if (file.exists()) file.inputStream().use { load(it) }
@@ -52,9 +53,14 @@ android {
 
     buildTypes {
         release {
-            // The debug key keeps `flutter run --release` working without key.properties.
-            // The release workflow refuses to publish an APK signed with it.
-            signingConfig = signingConfigs.getByName(if (keyProperties.isEmpty) "debug" else "release")
+            // TAWAM_UNSIGNED=1 builds unsigned, for the release workflow and F-Droid: the APK is
+            // signed afterwards (scripts/sign-release.sh, or F-Droid's own key). The debug key keeps
+            // `flutter run --release` working without key.properties.
+            signingConfig = when {
+                System.getenv("TAWAM_UNSIGNED") == "1" -> null
+                keyProperties.isEmpty -> signingConfigs.getByName("debug")
+                else -> signingConfigs.getByName("release")
+            }
         }
     }
 }
