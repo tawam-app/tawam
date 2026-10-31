@@ -1,0 +1,28 @@
+# cargo-about's configuration: `just licenses` writes the notices of the Rust crates
+# compiled into the app and tawamd to app/assets/licenses/rust.txt.
+accepted = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# What we ship: Android, Linux and Windows.
+targets = [
+    "aarch64-linux-android",
+    "armv7-linux-androideabi",
+    "x86_64-linux-android",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+]
+ignore-dev-dependencies = true
+# Tawam's own crates (publish = false) are GPL-3.0-or-later, in LICENSE.
+private = { ignore = true }

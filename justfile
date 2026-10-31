@@ -151,5 +151,21 @@ package-linux VERSION="":
 sign-release VERSION:
     scripts/sign-release.sh {{VERSION}}
 
+# Write the notices of the Rust crates the app and tawamd ship to app/assets/licenses/rust.txt
+licenses:
+    cargo about generate --locked scripts/licenses/rust.hbs -o {{app}}/assets/licenses/rust.txt
+
+# Fail if app/assets/licenses/rust.txt doesn't match Cargo.lock (run `just licenses` to fix)
+licenses-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    fresh="$(mktemp)"
+    trap 'rm -f "$fresh"' EXIT
+    cargo about generate --locked scripts/licenses/rust.hbs -o "$fresh" 2>/dev/null
+    if ! diff -q "$fresh" {{app}}/assets/licenses/rust.txt > /dev/null; then
+        echo "app/assets/licenses/rust.txt is out of date with Cargo.lock: run \`just licenses\`" >&2
+        exit 1
+    fi
+
 # Everything CI checks
-ci: fmt-check lint test
+ci: fmt-check lint licenses-check test

@@ -6,6 +6,7 @@ description = "Thin flutter_rust_bridge API over tawam-core"
 edition = "2021"
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [lib]
 crate-type = ["cdylib", "staticlib"]

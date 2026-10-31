@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Linux release archive: dist/tawam-VERSION-linux-x86_64.tar.gz with
 # the desktop app, tawamd beside it, the files packages install (share/) and
-# install.sh. VERSION defaults to the one in app/pubspec.yaml.
+# install.sh, LICENSE and the Rust crates' notices. VERSION defaults to the one in
+# app/pubspec.yaml.
 #
 #   scripts/package-linux.sh [VERSION]
 set -euo pipefail
@@ -20,6 +21,8 @@ cp -a app/build/linux/x64/release/bundle/. "$out/"
 install -m755 target/release/tawamd "$out/tawamd"
 install -m755 packaging/linux/install.sh "$out/install.sh"
 install -m644 LICENSE "$out/LICENSE"
+# The Rust crates' notices (the app's and tawamd's); Flutter's are in the app's licenses page.
+install -m644 app/assets/licenses/rust.txt "$out/THIRD-PARTY-NOTICES.txt"
 
 share="$out/share"
 install -Dm644 desktop/data/app.tawam.Desktop.desktop "$share/applications/app.tawam.Desktop.desktop"

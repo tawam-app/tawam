@@ -65,6 +65,8 @@ mkdir -p "$lib" "$bin"
 rm -rf "$lib.new"
 mkdir "$lib.new"
 cp -a "$here/tawam" "$here/tawamd" "$here/lib" "$here/data" "$lib.new/"
+# The licenses travel with the binaries.
+cp -a "$here/LICENSE" "$here/THIRD-PARTY-NOTICES.txt" "$lib.new/"
 rm -rf "$lib"
 mv "$lib.new" "$lib"
 ln -sf "$lib/tawam" "$bin/tawam"

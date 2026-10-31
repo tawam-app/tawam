@@ -60,6 +60,8 @@ Name: camera; Description: "Register the Tawam camera for video call apps (asks 
 [Files]
 Source: "{#Bundle}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+; The Rust crates' notices (tawamd's and the app's library), from `just licenses`.
+Source: "..\..\app\assets\licenses\rust.txt"; DestDir: "{app}"; DestName: "THIRD-PARTY-NOTICES.txt"; Flags: ignoreversion
 
 [Icons]
 ; The same shortcut tawamd writes: it carries the app ID that toasts need.

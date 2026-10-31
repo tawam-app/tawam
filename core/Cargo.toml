@@ -5,6 +5,7 @@ description = "Tawam protocol, crypto, transport and discovery"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [dependencies]
 blake3 = { version = "1.8.7", default-features = false, features = ["std"] }

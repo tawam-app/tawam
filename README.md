@@ -48,7 +48,7 @@ GTK 3 headers). Screen mirroring also needs GStreamer: `libgstreamer1.0-dev` and
 `libgstreamer-plugins-base1.0-dev` to build, `gstreamer1.0-plugins-bad` and `gstreamer1.0-libav` to
 run (see [desktop/README.md](desktop/README.md#screen-mirroring)).
 
-Bootstrap the project-local tools (`flutter_rust_bridge_codegen` and `just`) into `.tools/`:
+Bootstrap the project-local tools (`flutter_rust_bridge_codegen`, `just` and `cargo-about`) into `.tools/`:
 
 ```bash
 ./scripts/bootstrap.sh

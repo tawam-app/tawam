@@ -5,6 +5,7 @@ description = "Tawam on the desktop: the tawamd daemon and its D-Bus interface, 
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 
 [[bin]]
 name = "tawamd"

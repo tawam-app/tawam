@@ -1,4 +1,4 @@
-# Project-local tools (flutter_rust_bridge_codegen, just)
+# Project-local tools (flutter_rust_bridge_codegen, just, cargo-about)
 /.tools/
 
 # Rust

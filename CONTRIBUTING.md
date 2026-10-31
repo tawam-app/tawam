@@ -24,6 +24,8 @@ See the "Building" section of the [README](README.md). In short:
 - `just test` passes
 - If you changed the Rust API in `app/rust/src/api/`, run `just gen` and commit the
   regenerated bindings
+- If you changed `Cargo.lock`, run `just licenses` and commit the regenerated
+  `app/assets/licenses/rust.txt` (`just ci` fails otherwise)
 - No signing keys or passwords in the diff (`*.jks`, `*.keystore`, `key.properties`). They live
   outside the repo and in CI secrets only; see [docs/releasing.md](docs/releasing.md)
 

@@ -10,6 +10,7 @@ import 'package:tawam/src/camera_window.dart';
 import 'package:tawam/src/connection.dart';
 import 'package:tawam/src/desktop.dart';
 import 'package:tawam/src/desktop_setup.dart';
+import 'package:tawam/src/licenses.dart';
 import 'package:tawam/src/links_card.dart';
 import 'package:tawam/src/mirror_window.dart';
 import 'package:tawam/src/onboarding.dart';
@@ -30,6 +31,9 @@ Future<void> main(List<String> args) async {
     yield LicenseEntryWithLineBreaks([
       'Rubik',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    yield* Stream.fromIterable(
+      rustLicenses(await rootBundle.loadString('assets/licenses/rust.txt')),
+    );
   });
   // tawamd runs `tawam --reply ID` when Reply is pressed on a phone's
   // notification and the desktop can't reply inline: a small window of its own.
