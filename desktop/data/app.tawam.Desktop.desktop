@@ -1,0 +1,18 @@
+# The Tawam window's launcher. Install to share/applications/. Notifications
+# from tawamd name it (desktop-entry), which is how KDE Plasma keeps them in
+# its history and groups them under Tawam. %u is a tel: link when a phone
+# number is clicked: Tawam sends it to the phone (`tawam tel:NUMBER`).
+[Desktop Entry]
+Type=Application
+Name=Tawam
+GenericName=Phone link
+Comment=Your Android phone's notifications, clipboard, files and links on this desktop
+Exec=tawam %u
+Icon=app.tawam.Desktop
+Terminal=false
+Categories=Network;
+Keywords=phone;android;notifications;clipboard;files;
+StartupWMClass=app.tawam.Desktop
+X-GNOME-UsesNotifications=true
+# Phone numbers clicked anywhere (tel: links) go to the phone to call.
+MimeType=x-scheme-handler/tel;

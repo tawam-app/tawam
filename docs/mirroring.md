@@ -1,0 +1,155 @@
+# Screen mirroring
+
+Status: **built; tried on a real phone (Android 8) and KDE Plasma.** Control from the desktop
+(below) is built; it was out of scope for v1 and came in early.
+
+Related: [protocol.md](protocol.md#feature-messages-v1) (the messages), [architecture.md](architecture.md).
+
+## What the user does
+
+1. In the Tawam window, **Show its screen** next to a connected phone. A window of its own opens
+   (`tawam --mirror ID`) and says "Accept on Pixel".
+2. The phone shows a notification: "Show your screen on Workstation?" with **Show screen** and
+   **Not now**. Tapping it opens Android's own "Start recording or casting?" screen. Android asks
+   every time; Tawam can't skip it.
+3. The window shows the screen live. It follows the phone when it turns.
+4. Closing the window ends it, or **Stop** in Tawam's notification on the phone, or Android's own
+   stop (status bar chip, lock). The window then says why and offers **Try again**.
+
+The phone's settings have "Let your desktop show this screen" (on by default); off, the desktop's
+request is refused at once and the window says so.
+
+## How it works
+
+```mermaid
+sequenceDiagram
+  participant W as Mirror window (Flutter + GStreamer)
+  participant D as tawamd
+  participant P as Phone core (Rust)
+  participant A as Android (Kotlin)
+  W->>D: StartMirror(id) over D-Bus
+  D-->>W: pipe (read end)
+  D->>P: MediaStart {session}
+  P->>A: onMirror(ASK)
+  A->>A: notification → consent → MediaProjection
+  A->>P: mirrorStarted(w, h)
+  P->>D: media stream: MediaHeader, then MediaPackets
+  A->>P: mirrorFrame(encoded buffer) …
+  D->>W: H.264 bytes into the pipe
+  W->>W: h264parse ! decodebin ! RGBA → texture
+```
+
+- **Phone (Kotlin, `ScreenMirror.kt`).** The screen goes through a virtual display into a hardware
+  H.264 encoder's input surface. Size: the screen's, scaled so the longer side is at most 1920
+  (multiples of 8); about 8 Mb/s at that size, 60 fps, a keyframe every 10 s or when asked, the
+  last frame repeated after 100 ms of a still screen so a keyframe asked for always comes. When the
+  phone turns, the old encoder is released first (many phones have only one), then a new one at
+  the new shape takes over the same virtual display and the same media stream: its config packet
+  carries the new size. The foreground
+  service adds the `mediaProjection` type while it runs, as Android 10+ requires.
+- **Frames cross JNI encoded**, straight from the encoder's direct buffer (`mirrorFrame`); the core
+  copies them into a packet. The answer says go on, make a keyframe, or stop.
+- **Core (`core/src/media.rs`).** Each side queues at most 6 frames (about 100 ms at 60 fps).
+  Live video is better late frames dropped than shown late: when the queue backs up, frames are
+  dropped until the next keyframe; codec config (SPS, PPS) is never dropped. The phone's queue
+  backs up when the network is slow; the desktop's when the window decodes slowly, and then the
+  desktop asks the phone for a keyframe (`MediaControl`).
+- **Desktop (`desktop/src/daemon/mirror.rs`).** One screen session at a time (and one camera session beside it, [webcam.md](webcam.md)). `tawamd` writes each packet's
+  bytes into the pipe from a thread of its own; a write failing means the window closed, and the
+  phone is told. `State.mirror` (`asking`, `running`, `stopped` with why) is what the window shows.
+- **Window (`app/linux/runner/mirror.cc`, `lib/src/mirror_window.dart`).**
+  `fdsrc ! h264parse ! decodebin ! videoconvert ! RGBA ! appsink` with no clock, so each frame
+  shows as soon as it's decoded; `decodebin` takes a VA-API decoder when there is one. Frames go
+  into a Flutter pixel-buffer texture. `avdec_h264` (software, when there's no VA-API or NVDEC) is
+  set to slice threading: its default frame threading holds back a frame per thread, a visible
+  delay on many-core desktops. `tawamd` logs the frame rate and drops when a session ends. The
+  window keeps the picture's shape, black around it.
+
+- **Windows (`app/windows/runner/mirror.cpp`, `video_decoder.cpp`).** Windows' connection to
+  `tawamd` can't pass a handle, so `StartMirror` returns the name of a named pipe with a random
+  name that only this user may open (`desktop/src/windows/pipe.rs`); the bridge opens it and hands
+  the runner the handle, as Linux hands it the file descriptor. It's a message pipe: each frame
+  `tawamd` writes comes out of one read, so the decoder gets whole frames and doesn't wait for
+  the next one to find where a frame ends. Media Foundation's H.264 decoder (software; Windows'
+  N editions need the Media Feature Pack), in low-latency mode, gives each frame back as soon as
+  it's in; the runner turns its NV12 into RGBA through lookup tables (BT.601 or BT.709, limited
+  or full range, as the stream says) for a Flutter pixel-buffer texture. A message from the
+  decoder's thread reaches Dart through the window's message queue.
+
+## Why these choices
+
+- **The window decodes, not `tawamd`.** Frames never cross D-Bus, and `tawamd` stays small and
+  free of GStreamer. A pipe is the simplest way to hand a byte stream from one process to another,
+  and D-Bus passes its file descriptor.
+- **A window of its own** (another process of the same app, like the reply window): Flutter on
+  Linux has one window per process, and the main window stays usable.
+- **H.264 only**, for now: every Android encoder has it, and every desktop can decode it. H.265
+  would halve the bitrate where both sides have it.
+- **No adaptive bitrate yet.** Dropping to the next keyframe keeps the delay bounded; lowering the
+  bitrate when that happens often is the next step.
+
+## Control
+
+With control on, the mirror window works the phone: the mouse is a finger, and the keyboard types.
+
+- **The user turns it on, twice.** "Let your desktop control this screen" in Tawam's settings (off
+  by default; an explanation comes first, as Play requires for an accessibility service), then
+  "Tawam control" in Android's accessibility settings, where Tawam sends them. The phone tells the
+  desktop which of the two is missing (`MediaInfo`), and the window says so in its bar.
+- **Android's only way** for an ordinary app to inject input is an accessibility service
+  (`ControlService.kt`): `dispatchGesture` for touches, `performGlobalAction` for Back, Home,
+  Recent apps and the notification shade. (scrcpy injects real input events, but as the shell
+  user, over adb.)
+- **A drag is one continued stroke.** `dispatchGesture` plays whole strokes, so a touch starts as a
+  1 ms stroke that will continue (`willContinue`, Android 8+), and each later piece carries the
+  moves that came while the last one played. The finger stays down in between, so a press held
+  still is a long press. A click is a tap; the wheel is a short swipe held still at its end (no
+  fling), notches that come meanwhile added up.
+- **Typing** goes into the focused field with `ACTION_SET_TEXT`, at the cursor, then moves the
+  cursor (`ACTION_SET_SELECTION`). Backspace, Delete and the arrows edit the same way; Enter is a
+  new line in a multi-line field, else the keyboard's action (Android 11+). Password fields hide
+  their text, so what was typed into one is remembered while it has the focus. There are no raw
+  key events (shortcuts, games): those need an input method of our own or the shell.
+- **Order and coalescing.** The window sends input one D-Bus call at a time, a pending move
+  replaced by the newest; `tawamd` passes it on only while the phone says ready; the phone's core
+  passes it to Android only for the running session and with control on.
+- **While controlled**, Tawam's notification says "Workstation is controlling your screen", and the
+  screen is kept on (and turned on) for 5 minutes after the last input, so it doesn't lock under
+  the user.
+
+**Dimming the phone.** A switch in the window's bar (off each session until turned on) turns the
+phone's backlight to its lowest while the desktop works it: the accessibility service adds a
+one-pixel transparent overlay that ignores touches and asks for brightness 0. The backlight comes
+after capture, so the window's picture stays bright, and the phone stays usable: its notification
+gets **Brighten**, and it brightens when mirroring ends. It's the lowest the phone allows, not off:
+nearly black on OLED, faint on LCD. Turning the panel off while still capturing (scrcpy's
+`--turn-screen-off`) needs the shell user.
+
+**Unlocking.** No app can unlock a phone with a PIN, pattern or password, and Tawam won't store
+one to replay it. Android may also stop screen capture when the phone locks (Android 15 QPR1
+doesn't resume it). So unlock the phone, then share its screen; keeping it awake while it's
+controlled stops it locking meanwhile. Android's own Smart Lock / Extend Unlock (trusted Bluetooth
+devices) can keep it unlocked near the desktop.
+
+## Not done yet
+
+- Tried on a real phone and measured: delay (target under 100 ms on 5 GHz Wi-Fi), CPU on the desktop.
+- Adaptive bitrate; H.265.
+- Apps that block capture (banking, DRM video) show black: say so in the window.
+- The phone's audio.
+- The desktop asks; the phone can't start it from its side yet.
+- Control: tried on Android 8 (taps, drags, scrolling, buttons, typing); not on 14 or 15. Keyboard shortcuts and other raw keys; two-finger
+  gestures (pinch); a Shizuku route for real input events.
+- Play's accessibility declaration (form and video) for control; without it, control ships in the
+  F-Droid and GitHub builds only.
+
+## Testing without a phone
+
+The dev phone answers mirroring requests with a video file:
+
+```bash
+ffmpeg -f lavfi -i testsrc2=size=720x1280:rate=30 -t 10 -c:v libx264 -profile:v baseline -bsf:v h264_mp4toannexb -f h264 test.h264
+cargo run -p tawam-core --example phone -- --state DIR script 127.0.0.1 600 screen:test.h264
+```
+
+Then **Show its screen** in the window. `desktop/tests/mirror.rs` covers the relay without a window.

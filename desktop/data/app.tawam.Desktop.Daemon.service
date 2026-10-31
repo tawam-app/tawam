@@ -1,0 +1,7 @@
+# D-Bus activation: the first call to app.tawam.Desktop.Daemon (e.g. opening the Tawam
+# window) starts tawamd if it isn't running. Install to
+# $(datadir)/dbus-1/services/. Packagers: fix the Exec path for your prefix.
+[D-BUS Service]
+Name=app.tawam.Desktop.Daemon
+Exec=/usr/bin/tawamd
+SystemdService=tawamd.service

@@ -1,0 +1,35 @@
+name: Bug report
+description: Something doesn't work or disconnects
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: phone
+    attributes:
+      label: Phone
+      placeholder: e.g. Pixel 8, Android 16
+    validations:
+      required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Desktop
+      placeholder: e.g. Fedora 43, GNOME 49, Wayland
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Tawam version / commit
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Export from the diagnostics screen if available. Logs never contain message contents.
+      render: text

@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tawam: your phone and desktop, twinned</title>
+<meta name="description" content="Tawam connects an Android phone and a Linux desktop: notifications, clipboard, files, camera and screen, over your own network, encrypted end to end, with no account. Open source.">
+<meta name="theme-color" content="#1F66E5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0F2E57" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Tawam: your phone and desktop, twinned">
+<meta property="og:description" content="Notifications, clipboard, files, camera and screen between an Android phone and a Linux desktop. Local, encrypted, no account, open source.">
+<meta property="og:image" content="https://tawam.app/img/icon-512.png">
+<meta property="og:url" content="https://tawam.app/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="canonical" href="https://tawam.app/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preload" href="fonts/rubik.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>
+  // Before the first paint, so a saved Light or Dark never flashes the other.
+  try {
+    const mode = localStorage.getItem('tawam-appearance');
+    if (mode === 'light' || mode === 'dark') document.documentElement.dataset.theme = mode;
+  } catch {}
+</script>
+<script src="twins.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar" id="bar">
+  <div class="bar-inner">
+    <a class="brand" href="#top" aria-label="Tawam, top of the page">
+      <svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
+        <path class="mark-bowl" d="M10 49 Q12 71 44 71 L62 71 Q88 71 90 33" fill="none" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle class="mark-phone" cx="39" cy="33" r="9"/>
+        <circle class="mark-desktop" cx="61" cy="33" r="9"/>
+      </svg>
+      <span>Tawam</span>
+    </a>
+    <div class="bar-actions">
+      <div class="appearance">
+        <button class="round" id="appearance" aria-haspopup="menu" aria-expanded="false" aria-controls="appearance-menu" title="Appearance">
+          <span class="icon" data-i="brightness_auto" aria-hidden="true"></span>
+          <span class="sr">Appearance</span>
+        </button>
+        <div class="menu" id="appearance-menu" role="menu" hidden>
+          <button role="menuitemradio" data-mode="system"><span class="icon" data-i="check" aria-hidden="true"></span>Match system</button>
+          <button role="menuitemradio" data-mode="light"><span class="icon" data-i="check" aria-hidden="true"></span>Light</button>
+          <button role="menuitemradio" data-mode="dark"><span class="icon" data-i="check" aria-hidden="true"></span>Dark</button>
+        </div>
+      </div>
+      <a class="round" href="https://github.com/tawam-app/tawam" title="Tawam on GitHub">
+        <svg class="github" viewBox="0 0 16 16" aria-hidden="true"><use href="#gh"/></svg>
+        <span class="sr">GitHub</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="band hero" id="top">
+    <div class="hero-inner">
+      <button class="dots" id="twins" aria-label="Your phone and your desktop. Press to part them and watch them find each other again.">
+        <canvas width="0" height="0"></canvas>
+      </button>
+      <p class="pill" id="twins-status" aria-live="polite"><span class="pill-dot"></span><span class="pill-text">Looking for your desktop…</span></p>
+      <h1>Your phone and desktop, twinned.</h1>
+      <p class="lede">Notifications, clipboard, files, your camera and your screen, shared between an Android phone and a Linux desktop. Over your own network, encrypted, with no account.</p>
+      <div class="actions">
+        <a class="button on-band" href="https://github.com/tawam-app/tawam">
+          <svg class="github" viewBox="0 0 16 16" aria-hidden="true"><use href="#gh"/></svg>
+          Get Tawam on GitHub
+        </a>
+        <a class="button text" href="https://github.com/tawam-app/tawam#building">Build from source</a>
+      </div>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <ul class="tiles" aria-label="What Tawam does">
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="notifications" aria-hidden="true"></span></span>
+        <h2>Notifications</h2>
+        <p>Read and reply from your desktop</p>
+      </li>
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="content_paste_go" aria-hidden="true"></span></span>
+        <h2>Clipboard</h2>
+        <p>Copy on one, paste on the other</p>
+      </li>
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="upload_file" aria-hidden="true"></span></span>
+        <h2>Files</h2>
+        <p>Drop them on the window</p>
+      </li>
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="link" aria-hidden="true"></span></span>
+        <h2>Links</h2>
+        <p>Carry on on the other screen</p>
+      </li>
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="dialpad" aria-hidden="true"></span></span>
+        <h2>Calls</h2>
+        <p>Click a number, dial on your phone</p>
+      </li>
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="music_note" aria-hidden="true"></span></span>
+        <h2>Music</h2>
+        <p>Paused or turned down for calls</p>
+      </li>
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="videocam" aria-hidden="true"></span></span>
+        <h2>Camera</h2>
+        <p>Your phone as a webcam</p>
+      </li>
+      <li class="tile">
+        <span class="chip"><span class="icon" data-i="screen_share" aria-hidden="true"></span></span>
+        <h2>Screen</h2>
+        <p>Your phone in a window</p>
+      </li>
+      <li class="tile">
+        <span class="chip">
+          <svg class="code" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg>
+        </span>
+        <h2>Do Not Disturb</h2>
+        <p>Quiet on one, quiet on both</p>
+      </li>
+    </ul>
+
+    <section class="section apps" aria-labelledby="apps-title">
+      <div class="section-head">
+        <h2 id="apps-title">One look, on both screens.</h2>
+        <p>The phone app and the desktop app are one app. The two dots are your devices: side by side while they're together, apart while one is away.</p>
+      </div>
+      <div class="devices">
+        <figure class="window">
+          <img class="for-light" src="img/desktop-light.webp" width="1440" height="1080" alt="Tawam on the desktop: together with Pixel 8, with buttons to send files, a link, a number to call or the clipboard, show the phone's screen or use its camera, and a list of transfers." loading="lazy" decoding="async">
+          <img class="for-dark" src="img/desktop-dark.webp" width="1440" height="1080" alt="" loading="lazy" decoding="async">
+        </figure>
+        <figure class="phone">
+          <img class="for-light" src="img/phone-light.webp" width="640" height="1083" alt="Tawam on the phone: together with Workstation, with Send clipboard and Send files." loading="lazy" decoding="async">
+          <img class="for-dark" src="img/phone-dark.webp" width="640" height="1083" alt="" loading="lazy" decoding="async">
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="demos-title">
+      <div class="section-head">
+        <h2 id="demos-title">The small things, handled.</h2>
+        <p>The everyday hops between your phone and your desk, without cables, cloud or a second thought.</p>
+      </div>
+      <div class="demos">
+        <article class="card demo" id="demo-clipboard">
+          <div class="stage clip">
+            <div class="screen small-phone">
+              <span class="label">Pixel 8</span>
+              <span class="copied">blue-otter-42</span>
+              <span class="toast">Copied</span>
+            </div>
+            <span class="hop" aria-hidden="true"></span>
+            <div class="screen small-desk">
+              <span class="label">Workstation</span>
+              <span class="field"><span class="pasted">blue-otter-42</span><span class="caret"></span></span>
+            </div>
+          </div>
+          <h3>Copy here, paste there</h3>
+          <p>Copy a password on your phone and paste it on your desktop. It works the other way too.</p>
+        </article>
+
+        <article class="card demo" id="demo-files">
+          <div class="stage">
+            <div class="row">
+              <span class="icon" data-i="upload" aria-hidden="true"></span>
+              <span class="row-text">
+                <span class="row-title">holiday-photos.zip</span>
+                <span class="row-sub"><span class="sending">Sending to Pixel 8</span><span class="sent">Sent to Pixel 8</span></span>
+                <span class="progress"><span></span></span>
+              </span>
+              <span class="finished" aria-hidden="true">
+                <svg viewBox="0 0 28 28"><circle class="ring-track" cx="14" cy="14" r="12"/><circle class="ring" cx="14" cy="14" r="12" pathLength="100"/></svg>
+                <span class="icon" data-i="check"></span>
+              </span>
+            </div>
+          </div>
+          <h3>Drop a file, it's there</h3>
+          <p>Drag files onto the window, or share them from any app on your phone. Big ones pick up where they left off.</p>
+        </article>
+
+        <article class="card demo" id="demo-reply">
+          <div class="stage">
+            <div class="note">
+              <span class="note-head"><span class="note-app">M</span>Mona · Messages</span>
+              <span class="note-body">Are you still coming tonight?</span>
+              <span class="reply"><span class="typed" data-text="On my way!"></span><span class="caret"></span><span class="send"><span class="icon" data-i="check" aria-hidden="true"></span></span></span>
+            </div>
+          </div>
+          <h3>Answer from your desktop</h3>
+          <p>Your phone's notifications show up on your desktop. Reply, dismiss or tap their buttons without picking up the phone.</p>
+        </article>
+
+        <article class="card demo" id="demo-call">
+          <div class="stage clip">
+            <div class="screen small-desk">
+              <span class="label">Workstation</span>
+              <span class="page">Bookings<br><span class="number">+1 555 010 0199</span></span>
+              <span class="pointer" aria-hidden="true"></span>
+            </div>
+            <span class="hop" aria-hidden="true"></span>
+            <div class="screen small-phone">
+              <span class="label">Pixel 8</span>
+              <span class="dial">
+                <span class="dial-title">Number to call</span>
+                <span class="dial-number">+1 555 010 0199</span>
+                <span class="dial-button"><span class="icon" data-i="dialpad" aria-hidden="true"></span>Call</span>
+              </span>
+            </div>
+          </div>
+          <h3>Click a number, call from your phone</h3>
+          <p>Click a phone number on a web page or in an email, and your phone has it ready to dial. You still press call, so nothing rings by accident.</p>
+        </article>
+
+        <article class="card demo" id="demo-music" data-mode="pause">
+          <div class="stage clip">
+            <div class="screen small-phone">
+              <span class="label">Pixel 8</span>
+              <span class="ring">
+                <span class="ring-title">Incoming call</span>
+                <span class="ring-name">Mona</span>
+              </span>
+              <span class="ended">Call ended</span>
+            </div>
+            <span class="hop" aria-hidden="true"></span>
+            <div class="screen small-desk">
+              <span class="label">Workstation</span>
+              <span class="level" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="playing">
+                <span class="icon" data-i="music_note" aria-hidden="true"></span>
+                <span class="track"><span class="track-title">Evening Drive</span><span class="track-state"><span class="on">Playing</span><span class="off">Paused for your call</span><span class="down">Turned down for your call</span></span></span>
+              </span>
+            </div>
+          </div>
+          <h3>Your phone rings, the music steps aside</h3>
+          <p>Music and videos on your desktop pause when a call comes in, or just turn down if you’d rather, and come back when it ends. What your phone plays shows on your desktop too, and the other way round, ready to pause or skip.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="private-title">
+      <div class="section-head">
+        <h2 id="private-title">Yours, and only yours.</h2>
+        <p>Tawam has no servers to send your things through, so it doesn't.</p>
+      </div>
+      <ul class="facts">
+        <li>
+          <span class="chip"><span class="icon" data-i="lan" aria-hidden="true"></span></span>
+          <h3>Stays on your network</h3>
+          <p>Your phone and desktop talk to each other directly over your Wi-Fi.</p>
+        </li>
+        <li>
+          <span class="chip"><span class="icon" data-i="shield" aria-hidden="true"></span></span>
+          <h3>Encrypted end to end</h3>
+          <p>Every connection uses TLS 1.3, with keys made on your devices that never leave them.</p>
+        </li>
+        <li>
+          <span class="chip"><span class="icon" data-i="qr_code_scanner" aria-hidden="true"></span></span>
+          <h3>No account</h3>
+          <p>Pair by scanning a code on your desktop. No sign-up, no email, no password.</p>
+        </li>
+        <li>
+          <span class="chip">
+            <svg class="code" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 4.5l-3 15"/></svg>
+          </span>
+          <h3>Open source</h3>
+          <p>GPL-3.0. Read the code, build it yourself, send a fix. Every copy stays open.</p>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section" aria-labelledby="works-title">
+      <div class="section-head">
+        <h2 id="works-title">Made for Android, with Linux or Windows.</h2>
+        <p>Built for the pair that has never had a Continuity of its own.</p>
+      </div>
+      <ul class="platforms">
+        <li class="card">
+          <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
+          <span><strong>Android</strong>8 and newer</span>
+        </li>
+        <li class="card">
+          <span class="chip"><span class="icon" data-i="computer" aria-hidden="true"></span></span>
+          <span><strong>Linux</strong>GNOME and KDE Plasma</span>
+        </li>
+        <li class="card">
+          <span class="chip"><span class="icon" data-i="computer" aria-hidden="true"></span></span>
+          <span><strong>Windows</strong>10 and newer, a preview you build from source, with screen mirroring and the webcam</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section" id="download" aria-labelledby="download-title">
+      <div class="section-head">
+        <h2 id="download-title">Get Tawam on your phone.</h2>
+        <p>Install it, open it, and pair it with the code your desktop shows.</p>
+      </div>
+      <!-- Store links: fill in when each listing goes live. -->
+      <ul class="platforms">
+        <li class="card later" id="get-play">
+          <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
+          <span><strong>Google Play</strong>Coming soon</span>
+        </li>
+        <li class="card later" id="get-fdroid">
+          <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
+          <span><strong>F-Droid</strong>Coming soon</span>
+        </li>
+        <li class="card" id="get-apk">
+          <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
+          <span><strong><a href="https://github.com/tawam-app/tawam/releases">GitHub Releases</a></strong>The APK, for test builds</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="section name" aria-labelledby="name-title">
+      <p class="arabic" lang="ar" dir="rtl">توأم</p>
+      <div>
+        <h2 id="name-title">Why Tawam?</h2>
+        <p><bdi lang="ar">توأم</bdi> (tawam) is Arabic for twin. The mark is its first letter, <bdi lang="ar">ت</bdi>: a bowl with two dots above it. One is your phone, the other your desktop.</p>
+      </div>
+    </section>
+
+    <section class="band closing" aria-labelledby="closing-title">
+      <div class="dots small" aria-hidden="true"><canvas width="0" height="0"></canvas></div>
+      <h2 id="closing-title">Tawam is in pre-alpha.</h2>
+      <p>Nothing is released yet. Follow along, try a build, or lend a hand.</p>
+      <div class="actions">
+        <a class="button on-band" href="https://github.com/tawam-app/tawam">
+          <svg class="github" viewBox="0 0 16 16" aria-hidden="true"><use href="#gh"/></svg>
+          Follow on GitHub
+        </a>
+        <a class="button text" href="https://github.com/tawam-app/tawam/tree/main/docs">Read the design</a>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p class="footer-brand">
+      <svg class="mark" viewBox="0 0 100 100" aria-hidden="true">
+        <path class="mark-bowl" d="M10 49 Q12 71 44 71 L62 71 Q88 71 90 33" fill="none" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle class="mark-phone" cx="39" cy="33" r="9"/>
+        <circle class="mark-desktop" cx="61" cy="33" r="9"/>
+      </svg>
+      Tawam
+    </p>
+    <nav aria-label="Links">
+      <a href="https://github.com/tawam-app/tawam">Source</a>
+      <a href="https://github.com/tawam-app/tawam/blob/main/CONTRIBUTING.md">Contribute</a>
+      <a href="https://github.com/tawam-app/tawam/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/tawam-app/tawam/blob/main/docs/brand.md">Brand</a>
+      <a href="https://github.com/tawam-app/tawam/blob/main/LICENSE">GPL-3.0</a>
+    </nav>
+    <p class="fine">This site sets no cookies and collects nothing. Set in <a href="fonts/Rubik-OFL.txt">Rubik</a>.</p>
+  </div>
+</footer>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="gh" viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></symbol>
+</svg>
+</body>
+</html>

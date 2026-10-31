@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  FLUTTER_VERSION: "3.47.7"
+
+jobs:
+  checks:
+    name: Format, lint, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@1.59.0
+      # tawamd's tests run a private D-Bus daemon.
+      - run: sudo apt-get install -y --no-install-recommends dbus
+      - run: cd app && flutter pub get
+      - run: just ci
+
+  fuzz:
+    name: Fuzz parsers (30 s each)
+    runs-on: ubuntu-latest
+    needs: checks
+    if: github.event_name != 'push'
+    env:
+      # Pinned so a new nightly can't break CI on its own; bump now and then.
+      FUZZ_TOOLCHAIN: nightly-2026-10-24
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.FUZZ_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz@0.13.2
+      - run: scripts/fuzz.sh 30
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: fuzz/artifacts/
+
+  linux:
+    name: Linux build + integration test
+    runs-on: ubuntu-latest
+    needs: checks
+    # Early phase: heavy builds only on PRs or manual runs, not every push
+    if: github.event_name != 'push'
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev xvfb \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+      - uses: Swatinem/rust-cache@v2
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: cd app && flutter build linux --debug
+      - run: cd app && xvfb-run flutter test integration_test/app_test.dart -d linux
+
+  android:
+    name: Android debug APK
+    runs-on: ubuntu-latest
+    needs: checks
+    if: github.event_name != 'push'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.1"
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: cd app && flutter build apk --debug
+      # Android lint fails on errors such as an API newer than minSdk.
+      - run: cd app/android && ./gradlew :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tawam-debug-apk
+          path: app/build/app/outputs/flutter-apk/app-debug.apk

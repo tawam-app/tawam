@@ -1,0 +1,61 @@
+[package]
+name = "tawam-fuzz"
+version = "0.0.0"
+description = "Fuzz targets for tawam-core's parsers (cargo +nightly fuzz run <target>)"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+prost = "0.14.4"
+tawam-core = { path = "../core" }
+tempfile = "3.27.0"
+
+# Not part of the main workspace: it needs nightly and libFuzzer.
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "frame"
+path = "fuzz_targets/frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "invite"
+path = "fuzz_targets/invite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "code_pairing"
+path = "fuzz_targets/code_pairing.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "typed_input"
+path = "fuzz_targets/typed_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "certificate"
+path = "fuzz_targets/certificate.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stored_files"
+path = "fuzz_targets/stored_files.rs"
+test = false
+doc = false
+bench = false

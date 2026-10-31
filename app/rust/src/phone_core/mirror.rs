@@ -1,0 +1,466 @@
+//! Screen mirroring, the phone's side (docs/mirroring.md): the desktop asks
+//! with `MediaStart`; Android asks the user (MediaProjection) and encodes the
+//! screen; the core sends the encoded frames on a media stream. With control
+//! on, the desktop's input goes to Android's accessibility service for Tawam,
+//! which taps and types.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+
+use tawam_core::media::{self, FrameQueue, Pushed, QUEUE_LIMIT};
+use tawam_core::protocol::{v1, Body};
+use tokio::sync::watch;
+
+use super::{PhoneCore, MAX_COMMANDS};
+
+/// What the core asks of the Android side.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MirrorCommand {
+    /// The desktop asks to show the screen: ask the user (MediaProjection),
+    /// then call [`PhoneCore::mirror_started`]. If it's capturing already,
+    /// just call that again: the new session takes over.
+    Ask {
+        desktop: String,
+        /// The longest side to encode at, in pixels.
+        max_size: u32,
+    },
+    /// Stop capturing.
+    Stop,
+}
+
+/// What [`PhoneCore::mirror_frame`] says to do next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameAnswer {
+    Sent = 0,
+    /// Make the next frame a keyframe (the desktop missed some).
+    Keyframe = 1,
+    /// The session is over: stop capturing.
+    Stop = 2,
+}
+
+/// Input from the desktop for the accessibility service; x and y are
+/// fractions (0..1) of the screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MirrorInput {
+    Pointer {
+        action: v1::PointerAction,
+        x: f32,
+        y: f32,
+    },
+    Scroll {
+        x: f32,
+        y: f32,
+        dx: f32,
+        dy: f32,
+    },
+    Button(v1::InputButton),
+    Text(String),
+    Key(v1::InputKey),
+    /// The backlight to its lowest, or back.
+    Dim(bool),
+}
+
+/// Commands for the Android side, oldest first; [`MIRROR_WAKE`] is bumped.
+static MIRROR_COMMANDS: Mutex<VecDeque<MirrorCommand>> = Mutex::new(VecDeque::new());
+/// Input, oldest first; bumps [`MIRROR_WAKE`] too.
+static MIRROR_INPUT: Mutex<VecDeque<MirrorInput>> = Mutex::new(VecDeque::new());
+static MIRROR_WAKE: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
+/// Android's accessibility service for Tawam is running.
+static CONTROL_SERVICE: AtomicBool = AtomicBool::new(false);
+/// The service has the backlight at its lowest.
+static DIMMED: AtomicBool = AtomicBool::new(false);
+
+/// At most this much input waits for Android (a stalled listener drops the
+/// oldest).
+const MAX_INPUT: usize = 512;
+
+pub fn subscribe_mirror() -> watch::Receiver<u64> {
+    MIRROR_WAKE.subscribe()
+}
+
+pub fn take_mirror_commands() -> Vec<MirrorCommand> {
+    MIRROR_COMMANDS.lock().expect("lock").drain(..).collect()
+}
+
+pub fn take_mirror_input() -> Vec<MirrorInput> {
+    MIRROR_INPUT.lock().expect("lock").drain(..).collect()
+}
+
+/// Android's accessibility service for Tawam started (`true`) or stopped.
+pub fn set_control_service(running: bool) {
+    CONTROL_SERVICE.store(running, Ordering::SeqCst);
+    if let Ok(core) = super::get() {
+        core.mirror_send_control();
+    }
+}
+
+/// The service dimmed the backlight (`true`) or turned it back (the desktop
+/// asked, the phone's user tapped Brighten, or the session ended).
+pub fn set_dimmed(dimmed: bool) {
+    DIMMED.store(dimmed, Ordering::SeqCst);
+    if let Ok(core) = super::get() {
+        core.mirror_send_control();
+    }
+}
+
+fn input(input: MirrorInput) {
+    let mut queue = MIRROR_INPUT.lock().expect("lock");
+    if queue.len() >= MAX_INPUT {
+        queue.pop_front();
+    }
+    queue.push_back(input);
+    drop(queue);
+    MIRROR_WAKE.send_modify(|n| *n += 1);
+}
+
+fn command(command: MirrorCommand) {
+    let mut queue = MIRROR_COMMANDS.lock().expect("lock");
+    if queue.len() >= MAX_COMMANDS {
+        queue.pop_front();
+    }
+    queue.push_back(command);
+    drop(queue);
+    wake();
+}
+
+/// Wakes the Android listener for mirroring and camera commands and input.
+pub(super) fn wake() {
+    MIRROR_WAKE.send_modify(|n| *n += 1);
+}
+
+/// Queues one encoded unit from an Android encoder (Annex B) for a media
+/// stream, with `MediaCodec.BufferInfo`'s time, whether it's a keyframe or
+/// the codec config, and the picture's size; says what the encoder does next.
+pub(super) fn push_frame(
+    queue: &FrameQueue,
+    want_key: &AtomicBool,
+    data: &[u8],
+    pts_us: i64,
+    keyframe: bool,
+    config: bool,
+    size: (u32, u32),
+) -> FrameAnswer {
+    let mut packet = v1::MediaPacket {
+        pts_us,
+        keyframe,
+        config,
+        data: data.to_vec(),
+        ..Default::default()
+    };
+    if config {
+        (packet.width, packet.height) = size;
+    }
+    if data.len() > media::MAX_PACKET_DATA {
+        // Can't be sent; a smaller keyframe will do.
+        return FrameAnswer::Keyframe;
+    }
+    match queue.push(packet) {
+        Pushed::Closed => FrameAnswer::Stop,
+        Pushed::WantKeyframe => FrameAnswer::Keyframe,
+        Pushed::Queued | Pushed::Dropped => {
+            if want_key.swap(false, Ordering::Relaxed) {
+                FrameAnswer::Keyframe
+            } else {
+                FrameAnswer::Sent
+            }
+        }
+    }
+}
+
+/// The one session there can be.
+pub(super) struct MirrorSession {
+    id: Vec<u8>,
+    max_size: u32,
+    /// Frames for the stream; `None` until Android started capturing.
+    queue: Option<Arc<FrameQueue>>,
+    /// The desktop asked for a keyframe.
+    want_key: Arc<AtomicBool>,
+    /// What the desktop was last told about control and dimming, once the
+    /// video started.
+    control_sent: Option<(v1::InputControl, bool)>,
+}
+
+impl PhoneCore {
+    pub(super) fn mirror_message(&'static self, body: &Body) {
+        if self.camera_message(body) {
+            return;
+        }
+        match body {
+            Body::MediaStart(start) => self.mirror_asked(start),
+            Body::MediaStop(stop) => {
+                if self.end_mirror(&stop.session_id).is_some() {
+                    self.log("screen mirroring stopped on the desktop");
+                    command(MirrorCommand::Stop);
+                }
+            }
+            Body::MediaControl(control) if control.request_keyframe => {
+                if let Some(s) = self.mirror.lock().expect("lock").as_ref() {
+                    if s.id == control.session_id {
+                        s.want_key.store(true, Ordering::Relaxed);
+                    }
+                }
+            }
+            Body::MediaInput(msg) => self.mirror_input(msg),
+            _ => {}
+        }
+    }
+
+    fn mirror_input(&self, msg: &v1::MediaInput) {
+        let ours = self
+            .mirror
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .is_some_and(|s| s.id == msg.session_id && s.queue.is_some());
+        if !ours || self.control() != v1::InputControl::Ready {
+            return;
+        }
+        use v1::media_input::Event;
+        let Some(event) = msg.event.as_ref() else {
+            return;
+        };
+        input(match event {
+            Event::Pointer(p) => MirrorInput::Pointer {
+                action: p.action(),
+                x: p.x.clamp(0.0, 1.0),
+                y: p.y.clamp(0.0, 1.0),
+            },
+            Event::Scroll(s) => MirrorInput::Scroll {
+                x: s.x.clamp(0.0, 1.0),
+                y: s.y.clamp(0.0, 1.0),
+                dx: s.dx.clamp(-20.0, 20.0),
+                dy: s.dy.clamp(-20.0, 20.0),
+            },
+            Event::Button(b) => match v1::InputButton::try_from(*b) {
+                Ok(v1::InputButton::Unspecified) | Err(_) => return,
+                Ok(b) => MirrorInput::Button(b),
+            },
+            Event::Text(t) if !t.is_empty() => MirrorInput::Text(t.clone()),
+            Event::Text(_) => return,
+            Event::Key(k) => match v1::InputKey::try_from(*k) {
+                Ok(v1::InputKey::Unspecified) | Err(_) => return,
+                Ok(k) => MirrorInput::Key(k),
+            },
+            Event::Dim(on) => MirrorInput::Dim(*on),
+        });
+    }
+
+    /// Whether input from the desktop is acted on.
+    fn control(&self) -> v1::InputControl {
+        if !self.settings().screen_control {
+            v1::InputControl::Off
+        } else if !CONTROL_SERVICE.load(Ordering::SeqCst) {
+            v1::InputControl::NotEnabled
+        } else {
+            v1::InputControl::Ready
+        }
+    }
+
+    /// Tells the desktop whether it can control the screen, if a session
+    /// runs and that changed.
+    pub(super) fn mirror_send_control(&self) {
+        let control = self.control();
+        let dimmed = DIMMED.load(Ordering::SeqCst);
+        let mut mirror = self.mirror.lock().expect("lock");
+        let Some(s) = mirror
+            .as_mut()
+            .filter(|s| s.queue.is_some() && s.control_sent != Some((control, dimmed)))
+        else {
+            return;
+        };
+        s.control_sent = Some((control, dimmed));
+        let mut info = v1::MediaInfo {
+            session_id: s.id.clone(),
+            dimmed,
+            ..Default::default()
+        };
+        info.set_control(control);
+        drop(mirror);
+        self.send(Body::MediaInfo(info));
+    }
+
+    fn mirror_asked(&'static self, start: &v1::MediaStart) {
+        let refuse = |reason: v1::MediaStopReason| {
+            let mut stop = v1::MediaStop {
+                session_id: start.session_id.clone(),
+                ..Default::default()
+            };
+            stop.set_reason(reason);
+            self.send(Body::MediaStop(stop));
+        };
+        if start.session_id.len() != media::SESSION_ID_LEN {
+            return;
+        }
+        if start.kind() != v1::MediaKind::Screen {
+            return refuse(v1::MediaStopReason::Failed);
+        }
+        if !self.settings().screen_mirror {
+            self.log("screen mirroring asked for, but it's off");
+            return refuse(v1::MediaStopReason::Off);
+        }
+        let max_size = match start.max_size {
+            0 => media::DEFAULT_MAX_SIZE,
+            n => n.clamp(320, 4096),
+        };
+        let old = self.mirror.lock().expect("lock").replace(MirrorSession {
+            id: start.session_id.clone(),
+            max_size,
+            queue: None,
+            want_key: Arc::new(AtomicBool::new(false)),
+            control_sent: None,
+        });
+        if let Some(queue) = old.and_then(|s| s.queue) {
+            queue.close();
+        }
+        let desktop = self
+            .lock_link()
+            .as_ref()
+            .map(|c| c.desktop.name.clone())
+            .unwrap_or_default();
+        self.log("screen mirroring asked for by the desktop");
+        command(MirrorCommand::Ask { desktop, max_size });
+    }
+
+    /// Android is capturing at `width` × `height`: opens the media stream for
+    /// the session, or keeps the open one when the phone turned. False if
+    /// there's no session (or it ended): stop capturing.
+    pub fn mirror_started(&'static self, width: u32, height: u32) -> bool {
+        let mut mirror = self.mirror.lock().expect("lock");
+        let Some(session) = mirror.as_mut() else {
+            return false;
+        };
+        // The phone turned: the new encoder's config packet tells the desktop
+        // the new size on the stream already open (a second stream it refuses).
+        if session.queue.as_ref().is_some_and(|q| !q.is_closed()) {
+            drop(mirror);
+            self.log(format!("screen mirroring resized ({width}×{height})"));
+            return true;
+        }
+        let queue = Arc::new(FrameQueue::new(QUEUE_LIMIT));
+        session.queue = Some(queue.clone());
+        session.control_sent = None;
+        let id = session.id.clone();
+        drop(mirror);
+        self.mirror_send_control();
+        let mut header = v1::MediaHeader {
+            session_id: id.clone(),
+            width,
+            height,
+            ..Default::default()
+        };
+        header.set_kind(v1::MediaKind::Screen);
+        header.set_codec(v1::MediaCodec::H264);
+        self.log(format!("screen mirroring started ({width}×{height})"));
+        self.runtime.spawn(async move {
+            let opened = match self.lock_link().as_ref() {
+                Some(current) => current.link.wire(),
+                None => return,
+            };
+            let result = match tawam_core::transfer::Wire::open_bulk(&opened).await {
+                Ok(stream) => media::send(stream, header, &queue)
+                    .await
+                    .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
+            // Ended here (not by a stop from either side): tell Android.
+            if let Err(e) = result {
+                if self.end_mirror(&id).is_some() {
+                    self.log(format!("screen mirroring ended: {e}"));
+                    command(MirrorCommand::Stop);
+                }
+            }
+        });
+        true
+    }
+
+    /// The longest side the desktop asked for, while a session waits or runs.
+    pub fn mirror_max_size(&self) -> Option<u32> {
+        self.mirror
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .map(|s| s.max_size)
+    }
+
+    /// One encoded unit from Android's encoder (Annex B), with its
+    /// `MediaCodec.BufferInfo` time and whether it's a keyframe or the codec
+    /// config.
+    pub fn mirror_frame(
+        &self,
+        data: &[u8],
+        pts_us: i64,
+        keyframe: bool,
+        config: bool,
+        size: (u32, u32),
+    ) -> FrameAnswer {
+        let mirror = self.mirror.lock().expect("lock");
+        let Some((queue, want_key)) = mirror
+            .as_ref()
+            .and_then(|s| Some((s.queue.clone()?, s.want_key.clone())))
+        else {
+            return FrameAnswer::Stop;
+        };
+        drop(mirror);
+        push_frame(&queue, &want_key, data, pts_us, keyframe, config, size)
+    }
+
+    /// Android stopped (the user stopped it, said no, or capture failed).
+    pub fn mirror_stopped(&self, reason: v1::MediaStopReason) {
+        let Some(id) = self
+            .mirror
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .map(|s| s.id.clone())
+        else {
+            return;
+        };
+        self.end_mirror(&id);
+        let mut stop = v1::MediaStop {
+            session_id: id,
+            ..Default::default()
+        };
+        stop.set_reason(reason);
+        self.send(Body::MediaStop(stop));
+        self.log(match reason {
+            v1::MediaStopReason::Denied => "screen mirroring refused on the phone",
+            v1::MediaStopReason::Failed => "screen mirroring failed on the phone",
+            _ => "screen mirroring stopped on the phone",
+        });
+    }
+
+    /// The connection dropped or the pairing ended: any session is over.
+    pub(super) fn mirror_link_lost(&self) {
+        self.camera_link_lost();
+        let id = self
+            .mirror
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .map(|s| s.id.clone());
+        if let Some(id) = id {
+            self.end_mirror(&id);
+            self.log("screen mirroring ended: lost the connection");
+            command(MirrorCommand::Stop);
+        }
+    }
+
+    /// Ends session `id` if it's the current one.
+    fn end_mirror(&self, id: &[u8]) -> Option<()> {
+        let mut mirror = self.mirror.lock().expect("lock");
+        if mirror.as_ref()?.id != id {
+            return None;
+        }
+        if let Some(queue) = mirror.take()?.queue {
+            queue.close();
+        }
+        Some(())
+    }
+
+    pub(super) fn send(&self, body: Body) {
+        if let Some(current) = self.lock_link().as_ref() {
+            current.link.send(body);
+        }
+    }
+}

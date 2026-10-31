@@ -1,0 +1,426 @@
+import 'dart:async';
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/rust/api/desktop.dart';
+
+/// The whole of a mirror window (`tawam --mirror ID`): asks phone [id] to show
+/// its screen (it asks its user), then shows it. tawamd hands over the video
+/// as a pipe; the runner decodes it into a texture (linux/runner/mirror.cc,
+/// windows/runner/mirror.cpp).
+/// Closing the window ends it. When the phone allows control, the mouse
+/// taps and swipes on it (right click is Back, middle click Home), the
+/// keyboard types into it, and a bar has its buttons.
+class MirrorWindow extends StatefulWidget {
+  const MirrorWindow({
+    super.key,
+    required this.id,
+    this.states,
+    this.start = _start,
+    this.stop = _stop,
+    this.channel = const MethodChannel('tawam/mirror'),
+  });
+
+  /// The phone's device ID.
+  final String id;
+
+  /// tawamd's state; tests set it.
+  final Stream<DesktopState>? states;
+
+  /// Asks the phone and returns the video's file descriptor; tests replace it.
+  final Future<int> Function(String id) start;
+  final Future<void> Function() stop;
+
+  /// The runner's decoder.
+  final MethodChannel channel;
+
+  static Future<int> _start(String id) => startMirror(id: id);
+  static Future<void> _stop() => stopMirror();
+
+  @override
+  State<MirrorWindow> createState() => _MirrorWindowState();
+}
+
+class _MirrorWindowState extends State<MirrorWindow> {
+  StreamSubscription<DesktopState>? _states;
+  late final AppLifecycleListener _lifecycle;
+  String _phone = 'your phone';
+  MirrorState? _mirror;
+
+  /// The decoder's texture, once started.
+  int? _texture;
+
+  /// The picture's size, once the first frame is decoded.
+  Size? _size;
+
+  /// Starting failed, or the decoder did; in words.
+  String? _error;
+
+  var _starting = false;
+
+  /// Input goes to tawamd one call at a time, in order.
+  Future<void> _sent = Future.value();
+
+  /// The latest move not sent yet, while one is queued.
+  Offset? _move;
+
+  /// The left button is down on the picture.
+  var _touching = false;
+
+  final _focus = FocusNode(debugLabel: 'mirror');
+
+  @override
+  void initState() {
+    super.initState();
+    _states = (widget.states ?? watchDesktopState()).listen(_state);
+    widget.channel.setMethodCallHandler(_fromRunner);
+    _lifecycle = AppLifecycleListener(onExitRequested: _exitRequested);
+    _begin();
+  }
+
+  @override
+  void dispose() {
+    _states?.cancel();
+    _lifecycle.dispose();
+    widget.channel.setMethodCallHandler(null);
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _state(DesktopState state) {
+    if (!state.running) return;
+    final phone = state.phones.where((p) => p.id == widget.id).firstOrNull;
+    final mirror = state.mirror.phoneId == widget.id ? state.mirror : null;
+    setState(() {
+      if (phone != null) _phone = phone.name;
+      _mirror = mirror;
+    });
+  }
+
+  Future<dynamic> _fromRunner(MethodCall call) async {
+    switch (call.method) {
+      case 'size':
+        final size = (call.arguments as List).cast<int>();
+        setState(() => _size = Size(size[0].toDouble(), size[1].toDouble()));
+        // The window takes the picture's shape: upright, or on its side
+        // when the phone turns.
+        final bar = (_mirror?.control.isNotEmpty ?? false) ? _barHeight : 0;
+        widget.channel
+            .invokeMethod<void>('fit', [...size, bar.toInt()])
+            .catchError((_) {});
+      // A stream ended before any picture (the phone said no) isn't one.
+      case 'error' when _mirror?.state == 'running':
+        setState(
+          () => _error = 'The video couldn’t be decoded: ${call.arguments}',
+        );
+    }
+  }
+
+  Future<void> _begin() async {
+    if (_starting) return;
+    setState(() {
+      _starting = true;
+      _error = null;
+      _size = null;
+      _texture = null;
+    });
+    try {
+      final fd = await widget.start(widget.id);
+      final texture = await widget.channel.invokeMethod<int>('start', fd);
+      if (mounted) setState(() => _texture = texture);
+    } on AnyhowException catch (e) {
+      if (mounted) setState(() => _error = _sentence(e.message));
+    } on PlatformException catch (e) {
+      await widget.stop();
+      if (mounted) {
+        setState(
+          () => _error = e.code == 'unavailable'
+              ? 'This build of Tawam can’t show video: it was built without '
+                    'GStreamer.'
+              : 'The video decoder didn’t start: ${e.message}',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<AppExitResponse> _exitRequested() async {
+    try {
+      await widget.channel.invokeMethod<void>('stop');
+      await widget.stop();
+    } on Object {
+      // Gone already.
+    }
+    return AppExitResponse.exit;
+  }
+
+  bool get _control => _mirror?.control == 'ready';
+
+  void _send(Future<void> Function() call) {
+    _sent = _sent.then((_) => call()).catchError((Object _) {});
+  }
+
+  /// [local] in a picture of [size], as fractions of it.
+  static Offset _fraction(Offset local, Size size) => Offset(
+    (local.dx / size.width).clamp(0.0, 1.0),
+    (local.dy / size.height).clamp(0.0, 1.0),
+  );
+
+  void _pointer(String action, Offset at) =>
+      _send(() => mirrorPointer(action: action, x: at.dx, y: at.dy));
+
+  void _down(PointerDownEvent e, Size size) {
+    _focus.requestFocus();
+    if (!_control) return;
+    if (e.buttons & kSecondaryMouseButton != 0) {
+      _button('back');
+    } else if (e.buttons & kMiddleMouseButton != 0) {
+      _button('home');
+    } else if (e.buttons & kPrimaryButton != 0) {
+      _touching = true;
+      _pointer('down', _fraction(e.localPosition, size));
+    }
+  }
+
+  void _moved(PointerMoveEvent e, Size size) {
+    if (!_touching) return;
+    final queued = _move != null;
+    _move = _fraction(e.localPosition, size);
+    if (queued) return;
+    _send(() {
+      final at = _move!;
+      _move = null;
+      return mirrorPointer(action: 'move', x: at.dx, y: at.dy);
+    });
+  }
+
+  void _up(PointerEvent e, Size size, {bool cancel = false}) {
+    if (!_touching) return;
+    _touching = false;
+    _pointer(cancel ? 'cancel' : 'up', _fraction(e.localPosition, size));
+  }
+
+  void _signal(PointerSignalEvent e, Size size) {
+    if (!_control || e is! PointerScrollEvent) return;
+    final at = _fraction(e.localPosition, size);
+    // Flutter's Linux embedder gives about 53 pixels a wheel notch.
+    final dx = e.scrollDelta.dx / 53;
+    final dy = e.scrollDelta.dy / 53;
+    _send(() => mirrorScroll(x: at.dx, y: at.dy, dx: dx, dy: dy));
+  }
+
+  void _button(String name) => _send(() => mirrorButton(name: name));
+
+  static final _keys = {
+    LogicalKeyboardKey.enter: 'enter',
+    LogicalKeyboardKey.numpadEnter: 'enter',
+    LogicalKeyboardKey.backspace: 'backspace',
+    LogicalKeyboardKey.delete: 'delete',
+    LogicalKeyboardKey.arrowLeft: 'left',
+    LogicalKeyboardKey.arrowRight: 'right',
+  };
+
+  KeyEventResult _key(FocusNode node, KeyEvent e) {
+    if (!_control || e is KeyUpEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    final key = _keys[e.logicalKey];
+    if (key != null) {
+      _send(() => mirrorKey(name: key));
+      return KeyEventResult.handled;
+    }
+    if (keyboard.isControlPressed && e.logicalKey == LogicalKeyboardKey.keyV) {
+      _send(() async {
+        final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+        if (text != null && text.isNotEmpty) await mirrorText(text: text);
+      });
+      return KeyEventResult.handled;
+    }
+    final character = e.character;
+    if (character == null ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        character.runes.any((c) => c < 0x20 || c == 0x7f)) {
+      return KeyEventResult.ignored;
+    }
+    _send(() => mirrorText(text: character));
+    return KeyEventResult.handled;
+  }
+
+  /// The phone's buttons, under the picture.
+  static const _barHeight = 48.0;
+
+  static String _sentence(String s) =>
+      s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}.';
+
+  @override
+  Widget build(BuildContext context) {
+    final state = _mirror?.state ?? '';
+    final texture = _texture;
+    final size = _size;
+    if (_error == null &&
+        state == 'running' &&
+        texture != null &&
+        size != null) {
+      final picture = ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: AspectRatio(
+            aspectRatio: size.width / size.height,
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final shown = box.biggest;
+                return Listener(
+                  key: const Key('mirror-picture'),
+                  onPointerDown: (e) => _down(e, shown),
+                  onPointerMove: (e) => _moved(e, shown),
+                  onPointerUp: (e) => _up(e, shown),
+                  onPointerCancel: (e) => _up(e, shown, cancel: true),
+                  onPointerSignal: (e) => _signal(e, shown),
+                  child: Texture(textureId: texture),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      return Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _key,
+        child: Column(
+          children: [
+            Expanded(child: picture),
+            if (_mirror?.control case final control? when control.isNotEmpty)
+              _bar(context, control),
+          ],
+        ),
+      );
+    }
+    return Scaffold(body: Center(child: _message(context, state)));
+  }
+
+  /// The phone's buttons, or why there are none.
+  Widget _bar(BuildContext context, String control) {
+    final dimmed = _mirror?.dimmed ?? false;
+    final scheme = Theme.of(context).colorScheme;
+    final hint = switch (control) {
+      'ready' => null,
+      'off' =>
+        'To control $_phone from here, turn on “Let your desktop control '
+            'this screen” in Tawam on it.',
+      _ =>
+        'To control $_phone from here, turn on “Tawam control” in its '
+            'accessibility settings.',
+    };
+    Widget button(String name, IconData icon, String tooltip) => IconButton(
+      key: Key('mirror-$name'),
+      icon: Icon(icon),
+      tooltip: tooltip,
+      onPressed: () => _button(name),
+    );
+    return Material(
+      color: scheme.surfaceContainer,
+      child: SizedBox(
+        height: _barHeight,
+        child: hint != null
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
+                  children: [
+                    Icon(Icons.touch_app_rounded, color: scheme.outline),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        hint,
+                        key: const Key('mirror-control-hint'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  button('back', Icons.arrow_back_rounded, 'Back'),
+                  button('home', Icons.circle_rounded, 'Home'),
+                  button('recents', Icons.crop_square_rounded, 'Recent apps'),
+                  button(
+                    'notifications',
+                    Icons.notifications_rounded,
+                    'Notifications',
+                  ),
+                  IconButton(
+                    key: const Key('mirror-dim'),
+                    isSelected: dimmed,
+                    icon: const Icon(Icons.brightness_low_rounded),
+                    selectedIcon: const Icon(Icons.brightness_3_rounded),
+                    tooltip: dimmed
+                        ? 'Brighten the phone'
+                        : 'Dim the phone (this picture stays bright)',
+                    onPressed: () => _send(() => mirrorDim(dim: !dimmed)),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _message(BuildContext context, String state) {
+    final textTheme = Theme.of(context).textTheme;
+    final error = _error;
+    final (String title, String? detail, bool again) = switch (state) {
+      _ when error != null => ('Can’t show the screen', error, true),
+      'stopped' => ('Screen sharing stopped', _mirror?.detail, true),
+      'running' => ('Waiting for the picture…', null, false),
+      'asking' => (
+        'Accept on $_phone',
+        'Tap “Show screen” in the notification on your phone, then let '
+            'Android start recording.',
+        false,
+      ),
+      _ => ('Asking $_phone…', null, false),
+    };
+    return Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.smartphone_rounded,
+            size: 48,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            title,
+            key: const Key('mirror-title'),
+            style: textTheme.titleMedium,
+            textAlign: TextAlign.center,
+          ),
+          if (detail != null && detail.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              detail,
+              style: textTheme.bodyMedium,
+              textAlign: TextAlign.center,
+            ),
+          ],
+          if (again) ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              key: const Key('mirror-again'),
+              onPressed: _starting ? null : _begin,
+              child: const Text('Try again'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

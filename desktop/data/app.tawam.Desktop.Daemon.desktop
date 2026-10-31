@@ -1,0 +1,12 @@
+# XDG autostart, for sessions without systemd user units. Install to
+# /etc/xdg/autostart/. If tawamd is already running (e.g. via systemd), the
+# second copy exits at once.
+[Desktop Entry]
+Type=Application
+Name=Tawam daemon
+Comment=Keeps your phone connected
+Exec=tawamd
+Icon=app.tawam.Desktop
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-Phase=Applications

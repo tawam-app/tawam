@@ -1,0 +1,13 @@
+; What tawam_camera.dll exports: COM's entry points, and Softcam's sender
+; functions for the camera window.
+EXPORTS
+            DllMain                 PRIVATE
+            DllGetClassObject       PRIVATE
+            DllCanUnloadNow         PRIVATE
+            DllRegisterServer       PRIVATE
+            DllUnregisterServer     PRIVATE
+            scCreateCamera
+            scDeleteCamera
+            scSendFrame
+            scWaitForConnection
+            scIsConnected

@@ -1,0 +1,180 @@
+//! QUIC transport (docs/protocol.md, "Overview" and "Connection lifecycle").
+//!
+//! - [`tls`]: TLS 1.3 with trust pinned to device IDs.
+//! - [`framing`]: length-prefixed protobuf frames.
+//! - [`session`]: one connection's control stream and the `Hello` exchange.
+//! - [`desktop`] / [`phone`]: the listener and the dialer, including pairing.
+
+pub mod desktop;
+pub mod framing;
+pub mod phone;
+pub mod session;
+pub mod tls;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use rustls::pki_types::CertificateDer;
+
+use crate::identity::DeviceId;
+use crate::pairing::PairingError;
+use crate::protocol::ErrorCode;
+use crate::trust::TrustError;
+
+/// ALPN protocol ID; a connection that doesn't agree on it never gets going.
+pub const ALPN: &[u8] = b"tawam/1";
+
+/// UDP port the desktop listens on by default.
+pub const DEFAULT_PORT: u16 = 47120;
+
+/// Server name sent in the TLS handshake. Ignored by our verifier; trust is
+/// pinned to device IDs, not names.
+const SERVER_NAME: &str = "tawam";
+
+/// How long a new connection may take to finish the handshake and `Hello` (and pairing).
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// QUIC's own idle timeout: a backstop only. Dead links are detected sooner by
+/// the supervisor's heartbeat, whose timing follows the phone's screen state
+/// (docs/protocol.md, "Keep-alive"); this just has to outlast the slowest profile.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(75);
+
+#[derive(Debug, thiserror::Error)]
+pub enum TransportError {
+    #[error("TLS setup failed: {0}")]
+    Tls(#[from] rustls::Error),
+    #[error("QUIC setup failed: {0}")]
+    QuicConfig(String),
+    #[error("couldn't start connecting: {0}")]
+    Connect(#[from] quinn::ConnectError),
+    /// The other device refused our certificate: it doesn't (or no longer)
+    /// trust us. On a phone this means the desktop unpaired it.
+    #[error("the other device refused the connection (not paired with it)")]
+    Refused,
+    /// We refused the other device's certificate: not the device we expected
+    /// at that address (or, on a desktop, a phone it doesn't know).
+    #[error("the device at that address isn't the one expected")]
+    UnexpectedPeer,
+    #[error("connection failed: {0}")]
+    Connection(quinn::ConnectionError),
+    #[error("framing error: {0}")]
+    Frame(framing::FrameError),
+    #[error("peer closed the control stream")]
+    Closed,
+    #[error("peer sent an unexpected message: {0}")]
+    Unexpected(&'static str),
+    #[error("no compatible protocol version (we speak {ours}, they speak {theirs})")]
+    VersionMismatch { ours: u32, theirs: u32 },
+    #[error("peer reported an error: {code:?}")]
+    Remote { code: ErrorCode, message: String },
+    #[error("pairing failed: {0}")]
+    Pairing(#[from] PairingError),
+    #[error("trust store error: {0}")]
+    Trust(#[from] TrustError),
+    #[error("not paired with this device")]
+    NotPaired,
+    #[error("timed out")]
+    Timeout,
+    #[error("couldn't reach any address")]
+    Unreachable,
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+impl TransportError {
+    /// The other side closed the connection before the handshake finished:
+    /// it gave up on that attempt. A phone does this when its per-address
+    /// timeout runs out; if the desktop has just started, the phone's close
+    /// is the first packet it gets from that attempt. Not a failure here: the
+    /// phone reports its own timeout and is already trying again.
+    pub fn is_abandoned(&self) -> bool {
+        matches!(
+            self,
+            TransportError::Connection(quinn::ConnectionError::ConnectionClosed(close))
+                if close.error_code == quinn::TransportErrorCode::APPLICATION_ERROR
+        )
+    }
+}
+
+impl From<quinn::ConnectionError> for TransportError {
+    fn from(e: quinn::ConnectionError) -> Self {
+        // TLS alerts travel as QUIC "crypto" error codes (0x100-0x1ff). For us they
+        // always mean a certificate was refused: by the peer if it closed the
+        // connection, by us if our own TLS stack raised it.
+        let crypto = |code: quinn::TransportErrorCode| (0x100..=0x1ff).contains(&u64::from(code));
+        match &e {
+            quinn::ConnectionError::ConnectionClosed(close) if crypto(close.error_code) => {
+                TransportError::Refused
+            }
+            quinn::ConnectionError::TransportError(err) if crypto(err.code) => {
+                TransportError::UnexpectedPeer
+            }
+            _ => TransportError::Connection(e),
+        }
+    }
+}
+
+impl From<framing::FrameError> for TransportError {
+    fn from(e: framing::FrameError) -> Self {
+        // A stream read or write that failed because the connection died: report
+        // why the connection died, not the stream symptom.
+        if let framing::FrameError::Io(io) = &e {
+            let lost = io.get_ref().and_then(|inner| {
+                inner
+                    .downcast_ref::<quinn::ReadError>()
+                    .and_then(|r| match r {
+                        quinn::ReadError::ConnectionLost(c) => Some(c.clone()),
+                        _ => None,
+                    })
+                    .or_else(|| {
+                        inner
+                            .downcast_ref::<quinn::WriteError>()
+                            .and_then(|w| match w {
+                                quinn::WriteError::ConnectionLost(c) => Some(c.clone()),
+                                _ => None,
+                            })
+                    })
+            });
+            if let Some(connection_error) = lost {
+                return connection_error.into();
+            }
+        }
+        TransportError::Frame(e)
+    }
+}
+
+impl From<quinn::WriteError> for TransportError {
+    fn from(e: quinn::WriteError) -> Self {
+        match e {
+            quinn::WriteError::ConnectionLost(c) => c.into(),
+            other => TransportError::Io(other.into()),
+        }
+    }
+}
+
+fn transport_config() -> Arc<quinn::TransportConfig> {
+    let mut config = quinn::TransportConfig::default();
+    config.max_idle_timeout(Some(
+        IDLE_TIMEOUT
+            .try_into()
+            .expect("idle timeout fits a QUIC varint"),
+    ));
+    Arc::new(config)
+}
+
+/// The device ID of the other end, from the certificate it presented.
+fn peer_id(connection: &quinn::Connection) -> Result<DeviceId, TransportError> {
+    let certs = connection
+        .peer_identity()
+        .and_then(|any| any.downcast::<Vec<CertificateDer<'static>>>().ok())
+        .ok_or(TransportError::Unexpected("no peer certificate"))?;
+    let cert = certs
+        .first()
+        .ok_or(TransportError::Unexpected("no peer certificate"))?;
+    DeviceId::from_cert_der(cert).map_err(|_| TransportError::Unexpected("bad peer certificate"))
+}
+
+/// QUIC application close codes, matching [`ErrorCode`] numbers.
+fn close_code(code: ErrorCode) -> quinn::VarInt {
+    quinn::VarInt::from_u32(code as u32)
+}

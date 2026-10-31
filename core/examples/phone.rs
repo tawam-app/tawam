@@ -1,0 +1,526 @@
+//! Developer tool: a headless Tawam phone, for testing desktops (and running
+//! inside the Android emulator). State persists in `--state DIR`.
+//!
+//! ```text
+//! phone --state DIR browse [SECONDS]
+//! phone --state DIR pair-code ADDRESS CODE
+//! phone --state DIR pair-qr 'tawam://pair?...'
+//! phone --state DIR ping [ADDRESS]        # reconnect to the paired desktop, ping it
+//! phone --state DIR unpair [ADDRESS]
+//! phone --state DIR watch [ADDRESS] [SECONDS]  # run the supervised link, print status changes
+//! phone --state DIR script ADDRESS SECONDS STEP...  # run steps once connected, print what comes back
+//! ```
+//! Script steps: `notify:TITLE:TEXT` (a notification with a "Mark read"
+//! button that takes a reply), `remove:STEP` (removes the notification step
+//! number STEP posted, counting from 0), `dnd:on`, `dnd:off`, `copy:TEXT`,
+//! `image:PNG_FILE`, `link:URL`, `file:PATH`, `sleep:SECONDS`, and
+//! `screen:H264_FILE`, which answers the desktop's screen mirroring requests
+//! by sending the file (H.264, Annex B) at 30 frames a second, over and over.
+//! ADDRESS is `IP` or `IP:port`; without one, `ping` uses the last address that
+//! worked and mDNS.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use tawam_core::Platform;
+use tawam_core::discovery::{Browser, parse_manual_address};
+use tawam_core::identity::{FileKeyStore, load_or_create};
+use tawam_core::link::LinkConfig;
+use tawam_core::link::phone::PhoneLink;
+use tawam_core::outbox::Outbox;
+use tawam_core::pairing::code::PairingCode;
+use tawam_core::pairing::invite::PairingInvite;
+use tawam_core::protocol::v1::Ping;
+use tawam_core::protocol::{Body, LocalInfo};
+use tawam_core::transport::phone::Phone;
+use tawam_core::transport::session::Session;
+use tawam_core::trust::TrustStore;
+
+#[tokio::main]
+async fn main() {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let state = if args.first().map(String::as_str) == Some("--state") {
+        args.remove(0);
+        PathBuf::from(args.remove(0))
+    } else {
+        PathBuf::from("tawam-phone-state")
+    };
+    let command = args.first().cloned().unwrap_or_default();
+
+    if command == "browse" {
+        let seconds = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(5);
+        browse(seconds).await;
+        return;
+    }
+
+    let identity =
+        load_or_create(&FileKeyStore::new(state.join("identity.json"))).expect("identity");
+    let trust = TrustStore::open(state.join("peers.json")).expect("trust store");
+    let phone = Phone::new(
+        identity,
+        trust,
+        LocalInfo::new("Tawam dev phone", Platform::Android),
+    )
+    .expect("endpoint");
+    println!("phone {}", phone.id());
+
+    let started = Instant::now();
+    match command.as_str() {
+        "pair-code" => {
+            let addr = parse_manual_address(&args[1]).expect("address");
+            let code = PairingCode::parse(&args[2]).expect("6-digit code");
+            match phone.pair_with_code(addr, &code).await {
+                Ok((peer, session)) => {
+                    println!(
+                        "paired with {} ({}) in {:?}",
+                        peer.name,
+                        peer.id,
+                        started.elapsed()
+                    );
+                    session.close().await;
+                }
+                Err(e) => fail(&format!("pairing failed: {e}")),
+            }
+        }
+        "pair-qr" => {
+            let invite = PairingInvite::parse(&args[1]).expect("pairing link");
+            match phone.pair_with_invite(&invite).await {
+                Ok((peer, session)) => {
+                    println!(
+                        "paired with {} ({}) in {:?}",
+                        peer.name,
+                        peer.id,
+                        started.elapsed()
+                    );
+                    session.close().await;
+                }
+                Err(e) => fail(&format!("pairing failed: {e}")),
+            }
+        }
+        "watch" => {
+            let manual = args.get(1).filter(|a| a.parse::<u64>().is_err());
+            let seconds: u64 = args.last().and_then(|a| a.parse().ok()).unwrap_or(60);
+            watch(phone, manual, seconds).await;
+        }
+        "script" => {
+            let addr = args
+                .get(1)
+                .unwrap_or_else(|| fail("script needs an address"));
+            let seconds: u64 = args
+                .get(2)
+                .and_then(|a| a.parse().ok())
+                .unwrap_or_else(|| fail("script needs SECONDS"));
+            script(phone, &state, addr, seconds, &args[3..]).await;
+        }
+        "ping" | "unpair" => {
+            let session = reconnect(&phone, args.get(1)).await;
+            println!(
+                "connected to {} at {} in {:?}",
+                session.peer(),
+                session.connection().remote_address(),
+                started.elapsed()
+            );
+            if command == "ping" {
+                ping(session).await;
+            } else {
+                phone.unpair(session).await.expect("unpair");
+                println!("unpaired");
+            }
+        }
+        _ => fail("usage: phone [--state DIR] browse|pair-code|pair-qr|ping|unpair ..."),
+    }
+}
+
+async fn watch(phone: Phone, manual: Option<&String>, seconds: u64) {
+    let desktop = phone
+        .trusted_peers()
+        .first()
+        .map(|p| p.id)
+        .unwrap_or_else(|| fail("not paired yet"));
+    let link = PhoneLink::spawn(
+        Arc::new(phone),
+        desktop,
+        LinkConfig::default(),
+        true,
+        Outbox::in_memory(),
+    );
+    if let Some(addr) = manual {
+        link.set_manual_addresses(vec![parse_manual_address(addr).expect("address")]);
+    }
+    let mut status = link.watch_status();
+    let started = Instant::now();
+    let _ = tokio::time::timeout(Duration::from_secs(seconds), async {
+        loop {
+            let now = status.borrow_and_update().clone();
+            println!("[{:>6.2}s] {now:?}", started.elapsed().as_secs_f64());
+            if status.changed().await.is_err() {
+                return;
+            }
+        }
+    })
+    .await;
+    link.shutdown().await;
+}
+
+async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64, steps: &[String]) {
+    use tawam_core::clipboard::{self, Image};
+    use tawam_core::link::phone::LinkStatus;
+    use tawam_core::protocol::v1;
+    use tawam_core::transfer::{LocalFile, ReceiveConfig, Transfers, is_file_message};
+
+    let desktop = phone
+        .trusted_peers()
+        .first()
+        .map(|p| p.id)
+        .unwrap_or_else(|| fail("not paired yet"));
+    let mut link = PhoneLink::spawn(
+        Arc::new(phone),
+        desktop,
+        LinkConfig::default(),
+        true,
+        Outbox::in_memory(),
+    );
+    link.set_manual_addresses(vec![parse_manual_address(addr).expect("address")]);
+    let mut incoming = link.take_incoming().expect("incoming");
+    let started = Instant::now();
+    let stamp = move || format!("[{:>6.2}s]", started.elapsed().as_secs_f64());
+    // Files go through the transfer engine, as on the phone.
+    let (files, mut file_events) = Transfers::spawn(
+        link.wire(),
+        ReceiveConfig {
+            dir: state.join("incoming"),
+            state: state.join("transfers.json"),
+            enabled: Arc::new(|| true),
+            free_space: Arc::new(|_| None),
+        },
+    );
+    tokio::spawn(async move {
+        while let Some(event) = file_events.recv().await {
+            if !matches!(event, tawam_core::transfer::TransferEvent::Progress { .. }) {
+                println!("{} file {event:?}", stamp());
+            }
+        }
+    });
+    // Bulk streams: a copied image, or a file's data for the engine.
+    let mut bulk = link.take_bulk().expect("bulk");
+    let engine = files.clone();
+    tokio::spawn(async move {
+        while let Some(stream) = bulk.recv().await {
+            match clipboard::read_bulk(stream).await {
+                Some(clipboard::Bulk::Media(..)) => {}
+                Some(clipboard::Bulk::Image(image)) => println!(
+                    "{} desktop sent a {} image, {} bytes",
+                    stamp(),
+                    image.mime,
+                    image.bytes.len()
+                ),
+                Some(clipboard::Bulk::File(header, stream)) => engine.header(header, stream),
+                None => {}
+            }
+        }
+    });
+    let engine = files.clone();
+    let screen = steps
+        .iter()
+        .find_map(|s| s.strip_prefix("screen:"))
+        .map(PathBuf::from);
+    let wire = link.wire();
+    let mut sending: Option<tokio::task::JoinHandle<()>> = None;
+    tokio::spawn(async move {
+        while let Some(envelope) = incoming.recv().await {
+            match envelope.body {
+                Some(Body::Pong(_)) | None => {}
+                Some(Body::MediaStart(start)) => {
+                    println!("{} desktop asks for the screen", stamp());
+                    if let Some(old) = sending.take() {
+                        old.abort();
+                    }
+                    match &screen {
+                        Some(path) => {
+                            let video = std::fs::read(path).expect("H.264 file");
+                            sending = Some(tokio::spawn(send_screen(
+                                wire.clone(),
+                                start.session_id,
+                                video,
+                            )));
+                        }
+                        None => {
+                            let mut stop = v1::MediaStop {
+                                session_id: start.session_id,
+                                ..Default::default()
+                            };
+                            stop.set_reason(v1::MediaStopReason::Denied);
+                            tawam_core::transfer::Wire::send(&wire, Body::MediaStop(stop));
+                        }
+                    }
+                }
+                Some(Body::MediaStop(_)) => {
+                    println!("{} desktop stopped the screen", stamp());
+                    if let Some(old) = sending.take() {
+                        old.abort();
+                    }
+                }
+                Some(Body::MediaControl(_)) => {}
+                Some(body) if is_file_message(&body) => {
+                    println!("{} desktop sent {body:?}", stamp());
+                    engine.message(body);
+                }
+                Some(body) => println!("{} desktop sent {body:?}", stamp()),
+            }
+        }
+    });
+    let mut status = link.watch_status();
+    let connected = tokio::time::timeout(Duration::from_secs(15), async {
+        while !matches!(*status.borrow_and_update(), LinkStatus::Connected { .. }) {
+            if status.changed().await.is_err() {
+                return;
+            }
+        }
+    })
+    .await;
+    if connected.is_err() {
+        fail("couldn't connect");
+    }
+    println!("{} connected", stamp());
+    files.connected();
+    for (n, step) in steps.iter().enumerate() {
+        let mut parts = step.splitn(3, ':');
+        let body = match (parts.next(), parts.next(), parts.next()) {
+            (Some("sleep"), Some(s), None) => {
+                tokio::time::sleep(Duration::from_secs_f64(s.parse().expect("seconds"))).await;
+                continue;
+            }
+            (Some("dnd"), Some(on), None) => Body::DoNotDisturb(v1::DoNotDisturb {
+                on: on == "on",
+                changed_at_ms: now_ms(),
+                catch_up: false,
+            }),
+            (Some("notify"), Some(title), text) => {
+                Body::NotificationPosted(Box::new(v1::NotificationPosted {
+                    key: notification_key(n),
+                    app_package: "com.example.chat".into(),
+                    app_name: "Chat".into(),
+                    title: title.into(),
+                    text: text.unwrap_or_default().into(),
+                    posted_at_ms: now_ms(),
+                    actions: vec![v1::NotificationButton {
+                        id: "1".into(),
+                        title: "Mark read".into(),
+                    }],
+                    reply_action_id: "0".into(),
+                    ..Default::default()
+                }))
+            }
+            (Some("remove"), Some(posted), None) => {
+                Body::NotificationRemoved(v1::NotificationRemoved {
+                    key: notification_key(posted.parse().expect("step number")),
+                })
+            }
+            (Some("copy"), Some(text), rest) => {
+                let text = match rest {
+                    Some(rest) => format!("{text}:{rest}"),
+                    None => text.into(),
+                };
+                clipboard::text_body(text)
+            }
+            (Some("link"), Some(scheme), Some(rest)) => Body::OpenUrl(v1::OpenUrl {
+                url: format!("{scheme}:{rest}"),
+                sent_at_ms: now_ms(),
+            }),
+            (Some("image"), Some(path), None) => {
+                let image = Image {
+                    mime: "image/png".into(),
+                    bytes: std::fs::read(path).expect("image file").into(),
+                };
+                println!("{} sending {step} ({} bytes)", stamp(), image.bytes.len());
+                let stream = link.open_bulk().await.expect("bulk stream");
+                clipboard::send_image(stream, &image)
+                    .await
+                    .expect("send image");
+                println!("{} image sent", stamp());
+                continue;
+            }
+            // Set up before the steps run.
+            (Some("screen"), Some(_), None) => continue,
+            (Some("file"), Some(path), None) => {
+                let name = std::path::Path::new(path)
+                    .file_name()
+                    .expect("file name")
+                    .to_string_lossy()
+                    .into_owned();
+                let file = LocalFile::from_path(path, name).expect("file");
+                println!("{} sending {step}", stamp());
+                files.send(vec![file]);
+                continue;
+            }
+            _ => fail(&format!("unknown step {step:?}")),
+        };
+        println!("{} sending {step}", stamp());
+        link.send(body);
+    }
+    let left = Duration::from_secs(seconds).saturating_sub(started.elapsed());
+    tokio::time::sleep(left).await;
+    link.shutdown().await;
+}
+
+/// Sends `video` (H.264, Annex B) as a screen at 30 frames a second, from
+/// the start again at its end, until aborted.
+async fn send_screen(
+    wire: tawam_core::link::phone::PhoneWire,
+    session_id: Vec<u8>,
+    video: Vec<u8>,
+) {
+    use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT};
+    use tawam_core::protocol::v1;
+    use tawam_core::transfer::Wire;
+
+    let Ok(stream) = wire.open_bulk().await else {
+        return;
+    };
+    let mut header = v1::MediaHeader {
+        session_id,
+        ..Default::default()
+    };
+    header.set_kind(v1::MediaKind::Screen);
+    header.set_codec(v1::MediaCodec::H264);
+    let queue = Arc::new(FrameQueue::new(QUEUE_LIMIT));
+    let sender = {
+        let queue = queue.clone();
+        tokio::spawn(async move { media::send(stream, header, &queue).await })
+    };
+    // Closes the queue when this task is aborted, which finishes the stream.
+    struct CloseOnDrop(Arc<FrameQueue>);
+    impl Drop for CloseOnDrop {
+        fn drop(&mut self) {
+            self.0.close();
+        }
+    }
+    let _close = CloseOnDrop(queue.clone());
+    let units = nal_units(&video);
+    let mut pts = 0i64;
+    loop {
+        for unit in &units {
+            // The NAL unit type, after the start code.
+            let start = if unit.starts_with(&[0, 0, 0, 1]) {
+                4
+            } else {
+                3
+            };
+            let kind = unit.get(start).map_or(0, |b| b & 0x1f);
+            let packet = v1::MediaPacket {
+                pts_us: pts,
+                keyframe: kind == 5,
+                config: kind == 7 || kind == 8,
+                data: unit.to_vec(),
+                ..Default::default()
+            };
+            queue.push(packet);
+            // A slice: one frame (one slice per frame, as encoders make by default).
+            if kind == 1 || kind == 5 {
+                pts += 33_333;
+                tokio::time::sleep(Duration::from_micros(33_333)).await;
+            }
+            if sender.is_finished() {
+                println!("the desktop stopped reading the screen");
+                return;
+            }
+        }
+    }
+}
+
+/// `video` split before each start code (00 00 01 or 00 00 00 01).
+fn nal_units(video: &[u8]) -> Vec<&[u8]> {
+    let mut starts = Vec::new();
+    let mut i = 0;
+    while i + 3 <= video.len() {
+        if video[i..i + 3] == [0, 0, 1] {
+            starts.push(if i > 0 && video[i - 1] == 0 { i - 1 } else { i });
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+    starts
+        .iter()
+        .enumerate()
+        .map(|(n, &s)| &video[s..starts.get(n + 1).copied().unwrap_or(video.len())])
+        .collect()
+}
+
+fn notification_key(step: usize) -> String {
+    format!("0|com.example.chat|{step}|null|10123")
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+async fn reconnect(phone: &Phone, manual: Option<&String>) -> Session {
+    let desktop = phone
+        .trusted_peers()
+        .first()
+        .map(|p| p.id)
+        .unwrap_or_else(|| fail("not paired yet"));
+    let manual: Vec<_> = manual
+        .map(|a| parse_manual_address(a).expect("address"))
+        .into_iter()
+        .collect();
+    let mut discovered = Vec::new();
+    if manual.is_empty() {
+        // Look briefly; the last known address is tried first anyway.
+        if let Ok(mut browser) = Browser::start() {
+            let _ = tokio::time::timeout(Duration::from_secs(2), async {
+                while let Some(found) = browser.next().await {
+                    if found.is(&desktop) {
+                        discovered = found.addrs;
+                        break;
+                    }
+                }
+            })
+            .await;
+        }
+    }
+    phone
+        .reconnect(desktop, &manual, &discovered)
+        .await
+        .unwrap_or_else(|e| fail(&format!("couldn't connect: {e}")))
+}
+
+async fn ping(mut session: Session) {
+    for nonce in 1..=3u64 {
+        let sent = Instant::now();
+        session
+            .send(Body::Ping(Ping { nonce }))
+            .await
+            .expect("send");
+        match session.recv().await.expect("reply").body {
+            Some(Body::Pong(pong)) if pong.nonce == nonce => {
+                println!("pong {nonce} in {:?}", sent.elapsed());
+            }
+            other => fail(&format!("unexpected reply {other:?}")),
+        }
+    }
+    session.close().await;
+}
+
+async fn browse(seconds: u64) {
+    let mut browser = Browser::start().expect("mDNS");
+    println!("browsing for {seconds} s...");
+    let _ = tokio::time::timeout(Duration::from_secs(seconds), async {
+        while let Some(found) = browser.next().await {
+            println!(
+                "found {} \"{}\" at {:?}",
+                found.short_id, found.name, found.addrs
+            );
+        }
+    })
+    .await;
+}
+
+fn fail(message: &str) -> ! {
+    eprintln!("{message}");
+    std::process::exit(1)
+}

@@ -1,0 +1,18 @@
+# systemd user unit: starts tawamd with the graphical session and restarts it
+# if it crashes. Install to $(prefix)/lib/systemd/user/, then
+# `systemctl --user enable tawamd`.
+[Unit]
+Description=Tawam desktop daemon (keeps your phone connected)
+Documentation=https://github.com/tawam-app/tawam
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=app.tawam.Desktop.Daemon
+ExecStart=/usr/bin/tawamd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

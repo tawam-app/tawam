@@ -1,0 +1,559 @@
+// Tawam wire protocol, version 1. See docs/protocol.md.
+//
+// Rules: never reuse or renumber a field; reserve removed numbers. Field numbers in
+// Envelope are grouped by area (10s connection, 20s pairing, 30s notifications, ...).
+
+syntax = "proto3";
+
+package tawam.v1;
+
+// Every message on the control stream is one Envelope, length-prefixed with a QUIC varint.
+message Envelope {
+  // Sender-assigned, increasing per connection. 0 = needs no ack.
+  uint64 id = 1;
+  // id of the message this answers, if any.
+  uint64 in_reply_to = 2;
+  // Set on outbox-backed (must-deliver) messages: a random 16-byte ID that stays
+  // the same when the message is resent on a later connection. The receiver
+  // answers with Ack and handles each delivery_id once.
+  bytes delivery_id = 3;
+
+  oneof body {
+    Hello hello = 9;
+    Ping ping = 10;
+    Pong pong = 11;
+    PowerState power_state = 12;
+    Error error = 13;
+    Ack ack = 14;
+
+    PairRequest pair_request = 20;
+    PairResult pair_result = 21;
+    PairCodeStart pair_code_start = 22;
+    PairCodeReply pair_code_reply = 23;
+    Unpair unpair = 24;
+    PairCodeConfirm pair_code_confirm = 25;
+
+    NotificationPosted notification_posted = 30;
+    NotificationRemoved notification_removed = 31;
+    NotificationAction notification_action = 32;
+    NotificationReply notification_reply = 33;
+    DoNotDisturb do_not_disturb = 34;
+
+    ClipboardSet clipboard_set = 40;
+
+    OpenUrl open_url = 50;
+
+    FileOffer file_offer = 60;
+    FileAnswer file_answer = 61;
+    FileDone file_done = 62;
+    FileCancel file_cancel = 63;
+
+    MediaStart media_start = 70;
+    MediaStop media_stop = 71;
+    MediaControl media_control = 72;
+    MediaInput media_input = 73;
+    MediaInfo media_info = 74;
+
+    CallState call_state = 80;
+    MediaPlayers media_players = 81;
+    MediaCommand media_command = 82;
+  }
+}
+
+enum Platform {
+  PLATFORM_UNSPECIFIED = 0;
+  PLATFORM_ANDROID = 1;
+  PLATFORM_LINUX = 2;
+  PLATFORM_MACOS = 3;
+  PLATFORM_WINDOWS = 4;
+  PLATFORM_IOS = 5;
+}
+
+// First message each way on a new connection.
+message Hello {
+  uint32 protocol_version = 1;      // what I speak
+  uint32 min_protocol_version = 2;  // oldest I still accept
+  string device_name = 3;
+  Platform platform = 4;
+  string app_version = 5;           // diagnostics only
+  repeated string capabilities = 6; // e.g. "notify.reply/1"
+}
+
+message Ping {
+  uint64 nonce = 1;
+}
+
+message Pong {
+  uint64 nonce = 1;
+}
+
+// Phone -> desktop: the phone's screen state, which sets how often it sends
+// Ping and so how long the desktop waits before calling the link dead.
+message PowerState {
+  bool screen_on = 1;
+}
+
+// Receiver -> sender: the message with this delivery_id arrived and was handed
+// on; the sender drops it from its outbox.
+message Ack {
+  bytes delivery_id = 1;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_VERSION_MISMATCH = 1;
+  ERROR_CODE_UNKNOWN_PEER = 2;
+  ERROR_CODE_PAIRING_FAILED = 3;
+  ERROR_CODE_PAIRING_RATE_LIMITED = 4;
+  ERROR_CODE_FRAME_TOO_LARGE = 5;
+  ERROR_CODE_MALFORMED = 6;
+  ERROR_CODE_UNSUPPORTED = 7;
+  ERROR_CODE_REJECTED = 8;
+  ERROR_CODE_INTERNAL = 9;
+}
+
+message Error {
+  ErrorCode code = 1;
+  // For logs and developers; never shown verbatim to users, never contains user data.
+  string message = 2;
+}
+
+// Phone -> desktop, QR pairing. proof = HMAC-SHA256(secret, "tawam-pair-v1" || phone_id || desktop_id).
+message PairRequest {
+  bytes proof = 1;
+}
+
+// Desktop -> phone, answer to PairRequest or PairCodeConfirm.
+message PairResult {
+  bool ok = 1;
+}
+
+// Phone -> desktop, code pairing: the phone's SPAKE2 message (side B).
+message PairCodeStart {
+  bytes spake_msg = 1;
+}
+
+// Desktop -> phone, code pairing: the desktop's SPAKE2 message (side A).
+message PairCodeReply {
+  bytes spake_msg = 1;
+}
+
+// Both ways, code pairing: confirmation tag over the derived key.
+message PairCodeConfirm {
+  bytes tag = 1;
+}
+
+// Either side: "I've forgotten you". The receiver forgets the sender too.
+message Unpair {}
+
+// Phone -> desktop: a notification was posted, or updated (same key: replace
+// it). State-like: one posted while disconnected is sent on reconnect if it's
+// still there and under an hour old.
+message NotificationPosted {
+  // The phone's ID for it; opaque to the desktop, which echoes it back.
+  string key = 1;
+  string app_package = 2;
+  string app_name = 3;
+  string title = 4;
+  string text = 5;
+  // Unix time (ms) the app posted it.
+  int64 posted_at_ms = 6;
+  // At most 3 buttons, besides the reply.
+  repeated NotificationButton actions = 7;
+  // The action that takes typed text; empty if it can't be replied to.
+  string reply_action_id = 8;
+  // Low importance on the phone: show it without sound.
+  bool silent = 9;
+  // The app's icon as PNG (at most 32 KiB), sent only with the app's first
+  // notification on each connection; the desktop keeps it.
+  bytes app_icon = 10;
+}
+
+message NotificationButton {
+  string id = 1;
+  string title = 2;
+}
+
+// Either way: the notification is gone. Phone -> desktop when it's removed on
+// the phone (state-like); desktop -> phone when the user dismisses it on the
+// desktop (outbox-backed).
+message NotificationRemoved {
+  string key = 1;
+}
+
+// Desktop -> phone, outbox-backed: the user pressed one of the buttons.
+message NotificationAction {
+  string key = 1;
+  string action_id = 2;
+}
+
+// Desktop -> phone, outbox-backed: the user replied from the desktop.
+message NotificationReply {
+  string key = 1;
+  string action_id = 2;
+  // At most 4 KiB.
+  string text = 3;
+}
+
+// Either way: Do Not Disturb went on or off here (core/src/dnd.rs). Sent when
+// it changes; the receiver turns its own on or off to match, if the user lets
+// it mirror. Also sent on connecting (catch_up) if it changed while apart; when
+// both changed, the later change wins.
+message DoNotDisturb {
+  bool on = 1;
+  // Unix time (ms) it changed, by the sender's clock.
+  int64 changed_at_ms = 2;
+  bool catch_up = 3;
+}
+
+// Either way: "this is what I just copied". State-like: not queued; the latest
+// copy made while disconnected is sent on reconnect if it's under 5 minutes old.
+// The receiver puts it on its clipboard (if the user allows that direction).
+// An image goes on a bulk stream of its own instead (BulkHeader.clipboard_image).
+message ClipboardSet {
+  // Plain text, at most 256 KiB of UTF-8.
+  string text = 1;
+}
+
+// A copied image (same rules as ClipboardSet). Its bulk stream carries exactly
+// size bytes, then their 32-byte BLAKE3 hash.
+message ClipboardImage {
+  // image/png, image/jpeg, image/webp or image/gif.
+  string mime = 1;
+  // At most 32 MiB.
+  uint64 size = 2;
+}
+
+// Either way, outbox-backed: open this link (http, https or mailto, at most
+// 8 KiB) with the receiver's default app. The receiver may ask its user first
+// (core/src/links.rs); a link that waited in the outbox is always asked about.
+message OpenUrl {
+  string url = 1;
+  // Unix time (ms) the user sent it.
+  int64 sent_at_ms = 2;
+}
+
+// File drop (docs/files.md). Either way. The sender offers a set of files; the
+// receiver answers; then each file goes over its own bulk stream, one at a time.
+
+message FileEntry {
+  // Relative path: folder names and the file name split by "/". Untrusted: the
+  // receiver cleans every part before using it.
+  string name = 1;
+  uint64 size = 2;
+}
+
+// Sender -> receiver. Not outbox-backed: the sender offers an unfinished
+// transfer again, with the same ID, on every new connection.
+message FileOffer {
+  // 16 random bytes, the same across resends.
+  bytes transfer_id = 1;
+  // At most 1,000.
+  repeated FileEntry files = 2;
+}
+
+enum FileRefusal {
+  FILE_REFUSAL_UNSPECIFIED = 0;
+  // Receiving files is turned off on this device.
+  FILE_REFUSAL_OFF = 1;
+  FILE_REFUSAL_NO_SPACE = 2;
+  // Breaks the limits (too many files, bad ID, sizes that don't add up).
+  FILE_REFUSAL_INVALID = 3;
+  // Cancelled earlier, or given up on.
+  FILE_REFUSAL_CANCELLED = 4;
+}
+
+// Receiver -> sender, answering a FileOffer.
+message FileAnswer {
+  bytes transfer_id = 1;
+  bool accept = 2;
+  // If accepted: for each file, the bytes the receiver already has (resume).
+  repeated uint64 offsets = 3;
+  FileRefusal refusal = 4;
+  // If accepted: for each file, whether it's already in (checked and saved),
+  // so a resumed transfer skips it.
+  repeated bool finished = 5;
+}
+
+// Receiver -> sender: one file is in (hash checked, under its real name), or
+// failed. The sender sends the next file only after this.
+message FileDone {
+  bytes transfer_id = 1;
+  uint32 index = 2;
+  bool ok = 3;
+}
+
+// Either way: stop the transfer and drop what's partly received.
+message FileCancel {
+  bytes transfer_id = 1;
+}
+
+// First thing on a bulk stream (length-prefixed like control frames), then
+// exactly size - offset bytes of the file, then the 32-byte BLAKE3 hash of the
+// whole file. Or, with clipboard_image set (and nothing else), a copied image.
+message BulkHeader {
+  bytes transfer_id = 1;
+  uint32 index = 2;
+  uint64 offset = 3;
+  ClipboardImage clipboard_image = 4;
+  // Or, with media set (and nothing else), a media stream: MediaPacket frames
+  // (length-prefixed like control frames) until the sender finishes it.
+  MediaHeader media = 5;
+}
+
+// Screen mirroring (docs/mirroring.md) and the phone as a webcam
+// (docs/webcam.md). The desktop asks with MediaStart; the phone asks its user,
+// then opens a media stream; either side ends it with MediaStop. A screen
+// session and a camera session can run at the same time; session_id says
+// which one a message is for.
+
+enum MediaKind {
+  MEDIA_KIND_UNSPECIFIED = 0;
+  // The phone's screen.
+  MEDIA_KIND_SCREEN = 1;
+  // The phone's camera.
+  MEDIA_KIND_CAMERA = 2;
+}
+
+// Which of the phone's cameras.
+enum CameraFacing {
+  // The phone's choice (the back camera, if it has one).
+  CAMERA_FACING_UNSPECIFIED = 0;
+  CAMERA_FACING_BACK = 1;
+  CAMERA_FACING_FRONT = 2;
+}
+
+enum MediaCodec {
+  MEDIA_CODEC_UNSPECIFIED = 0;
+  // H.264 in Annex B (start codes before each NAL unit).
+  MEDIA_CODEC_H264 = 1;
+}
+
+// Desktop -> phone, not queued (sent only while connected): please start
+// sending. The phone asks its user each time; a new MediaStart replaces a
+// session still running.
+message MediaStart {
+  // 16 random bytes naming this session.
+  bytes session_id = 1;
+  MediaKind kind = 2;
+  // The longest side, in pixels, the desktop wants; 0 = the phone's choice.
+  uint32 max_size = 3;
+  // Camera sessions: which camera to start with.
+  CameraFacing facing = 4;
+}
+
+enum MediaStopReason {
+  MEDIA_STOP_REASON_UNSPECIFIED = 0;
+  // The user stopped it on the sending side, or closed the window.
+  MEDIA_STOP_REASON_USER = 1;
+  // The phone's user said no (or didn't answer).
+  MEDIA_STOP_REASON_DENIED = 2;
+  // Turned off in the phone's settings.
+  MEDIA_STOP_REASON_OFF = 3;
+  // The phone can't (no encoder, capture failed).
+  MEDIA_STOP_REASON_FAILED = 4;
+}
+
+// Either way: the session is over (or never started).
+message MediaStop {
+  bytes session_id = 1;
+  MediaStopReason reason = 2;
+}
+
+// Desktop -> phone, while a session runs.
+message MediaControl {
+  bytes session_id = 1;
+  // The desktop dropped frames: send a keyframe as soon as possible.
+  bool request_keyframe = 2;
+  // Camera sessions: switch to this camera (the stream goes on, with new
+  // codec config if the size changes).
+  CameraFacing facing = 3;
+}
+
+// Controlling the phone from the mirror window (docs/mirroring.md, "Control").
+
+enum InputControl {
+  // The phone doesn't say (a build without control): don't send input.
+  INPUT_CONTROL_UNSPECIFIED = 0;
+  // Turned off in the phone's settings.
+  INPUT_CONTROL_OFF = 1;
+  // On in Tawam, but Android's accessibility service for it isn't enabled.
+  INPUT_CONTROL_NOT_ENABLED = 2;
+  // Input is acted on.
+  INPUT_CONTROL_READY = 3;
+}
+
+// Phone -> desktop, while a session runs. Sent once the video starts and
+// whenever it changes. Screen sessions: whether it takes input. Camera
+// sessions: which camera, and how to turn the picture.
+message MediaInfo {
+  bytes session_id = 1;
+  InputControl control = 2;
+  // The phone's backlight is at its lowest (MediaInput.dim), until the
+  // desktop or the phone's user turns it back.
+  bool dimmed = 3;
+  // The camera sending now.
+  CameraFacing facing = 4;
+  // The phone has another camera to switch to.
+  bool can_switch = 5;
+  // Degrees (0, 90, 180, 270) to turn the picture clockwise so it's upright:
+  // a camera sends at its sensor's angle, whichever way the phone is held.
+  uint32 rotation = 6;
+}
+
+enum PointerAction {
+  POINTER_ACTION_UNSPECIFIED = 0;
+  POINTER_ACTION_DOWN = 1;
+  POINTER_ACTION_MOVE = 2;
+  POINTER_ACTION_UP = 3;
+  // The gesture is abandoned (the window lost the pointer).
+  POINTER_ACTION_CANCEL = 4;
+}
+
+// One finger, at (x, y) as fractions (0..1) of the picture.
+message PointerEvent {
+  PointerAction action = 1;
+  float x = 2;
+  float y = 3;
+}
+
+// Mouse wheel at (x, y), fractions of the picture; dx, dy in wheel notches,
+// positive = right, down (content moves up).
+message ScrollEvent {
+  float x = 1;
+  float y = 2;
+  float dx = 3;
+  float dy = 4;
+}
+
+enum InputButton {
+  INPUT_BUTTON_UNSPECIFIED = 0;
+  INPUT_BUTTON_BACK = 1;
+  INPUT_BUTTON_HOME = 2;
+  INPUT_BUTTON_RECENTS = 3;
+  INPUT_BUTTON_NOTIFICATIONS = 4;
+  INPUT_BUTTON_QUICK_SETTINGS = 5;
+}
+
+enum InputKey {
+  INPUT_KEY_UNSPECIFIED = 0;
+  INPUT_KEY_ENTER = 1;
+  INPUT_KEY_BACKSPACE = 2;
+  INPUT_KEY_DELETE = 3;
+  INPUT_KEY_LEFT = 4;
+  INPUT_KEY_RIGHT = 5;
+}
+
+// Desktop -> phone, while a session runs and the phone said READY; the phone
+// ignores input for any other session.
+message MediaInput {
+  bytes session_id = 1;
+  oneof event {
+    PointerEvent pointer = 2;
+    ScrollEvent scroll = 3;
+    InputButton button = 4;
+    // Typed into the focused field, at the cursor.
+    string text = 5;
+    InputKey key = 6;
+    // Turn the phone's backlight to its lowest (true) or back (false); the
+    // picture sent is unchanged.
+    bool dim = 7;
+  }
+}
+
+// First thing on a media stream, inside BulkHeader.media.
+message MediaHeader {
+  bytes session_id = 1;
+  MediaKind kind = 2;
+  MediaCodec codec = 3;
+  // The picture's size when the stream starts; it changes when the phone
+  // turns (new codec config in the stream).
+  uint32 width = 4;
+  uint32 height = 5;
+}
+
+// One encoded frame on a media stream.
+message MediaPacket {
+  // Presentation time, microseconds, from the sender's clock.
+  int64 pts_us = 1;
+  // Decodable on its own (an IDR frame).
+  bool keyframe = 2;
+  // Codec config (SPS and PPS) instead of a frame; comes before the first
+  // keyframe and again whenever the picture's size changes.
+  bool config = 3;
+  // The encoded bytes; the whole packet fits in a 1 MiB frame.
+  bytes data = 4;
+  // The picture's size, on config packets.
+  uint32 width = 5;
+  uint32 height = 6;
+}
+
+// Media control (docs/media.md): music paused on the desktop while the phone
+// is in a call, and each side's players shown and controlled on the other.
+
+enum CallPhase {
+  CALL_PHASE_IDLE = 0;
+  CALL_PHASE_RINGING = 1;
+  // Answered, dialling out, or a VoIP call.
+  CALL_PHASE_IN_CALL = 2;
+}
+
+// Phone -> desktop, state-like: sent when it changes and after each
+// reconnect. Who is calling isn't sent.
+message CallState {
+  CallPhase phase = 1;
+}
+
+// Something playing (or paused) on the sender.
+message MediaPlayer {
+  // Stable while the player lasts; MediaCommand names it.
+  string id = 1;
+  // "Spotify", "Firefox".
+  string app_name = 2;
+  // Each at most 1 KiB.
+  string title = 3;
+  string artist = 4;
+  string album = 5;
+  // 0 when unknown (a live stream).
+  int64 duration_ms = 6;
+  // Where it is as the message is sent; while playing, the receiver counts
+  // on from when it arrived.
+  int64 position_ms = 7;
+  bool playing = 8;
+  bool can_play = 9;
+  bool can_pause = 10;
+  bool can_next = 11;
+  bool can_previous = 12;
+  bool can_seek = 13;
+  // Names the cover (empty: none). The bytes come in `art` the first time
+  // the cover is sent on a connection, and are left out after that.
+  string art_id = 14;
+  // JPEG or PNG, at most 256 KiB.
+  bytes art = 15;
+}
+
+// Either way, state-like: all the sender's players (at most 8), whenever one
+// changes, and after each reconnect. Empty: nothing to show (or the sender's
+// user turned sharing off).
+message MediaPlayers {
+  repeated MediaPlayer players = 1;
+}
+
+enum MediaAction {
+  MEDIA_ACTION_UNSPECIFIED = 0;
+  MEDIA_ACTION_PLAY = 1;
+  MEDIA_ACTION_PAUSE = 2;
+  MEDIA_ACTION_PLAY_PAUSE = 3;
+  MEDIA_ACTION_NEXT = 4;
+  MEDIA_ACTION_PREVIOUS = 5;
+  // To position_ms.
+  MEDIA_ACTION_SEEK = 6;
+}
+
+// Either way, only while connected (a pause an hour late is wrong): do this
+// to one of the receiver's players.
+message MediaCommand {
+  string player_id = 1;
+  MediaAction action = 2;
+  int64 position_ms = 3;
+}

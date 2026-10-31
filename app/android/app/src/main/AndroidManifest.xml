@@ -1,0 +1,232 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- mDNS: Android filters multicast on Wi-Fi unless the app holds a multicast lock.
+         Also what qualifies the app for the connectedDevice foreground-service type. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- Screen mirroring: the service is also a mediaProjection one while it runs. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <!-- The phone as a webcam: the service is also a camera one while it runs. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Screen control: keeps the screen on while the desktop controls it. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The "Let Tawam run in the background" prompt (MainActivity.requestBatteryExemption). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Scanning the desktop's pairing QR code, and the phone as a webcam; asked
+         for only when the user taps "Scan QR code" or "Start camera". Phones
+         without a camera pair by code. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- The camera plugin asks for this to record video; Tawam only reads
+         frames, so it's taken out of the merged manifest. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <!-- Android 8–9 only: saving received files into Download (PhoneFiles.kt).
+         Android 10+ uses MediaStore, which needs no permission. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28"
+        tools:node="replace" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
+
+    <application
+        android:label="Tawam"
+        android:name=".TawamApp"
+        android:icon="@mipmap/ic_launcher">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Specifies an Android theme to apply to this Activity as soon as
+                 the Android process has started. This theme is visible to the user
+                 while the Flutter UI initializes. After that, this theme continues
+                 to determine the Window background behind the Flutter UI. -->
+            <meta-data
+              android:name="io.flutter.embedding.android.NormalTheme"
+              android:resource="@style/NormalTheme"
+              />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+        <!-- Sends text to the desktop: share sheet target, and what the tile and the
+             notification action open (SendClipboardActivity.kt). -->
+        <activity
+            android:name=".SendClipboardActivity"
+            android:exported="true"
+            android:label="@string/send_to_desktop"
+            android:icon="@mipmap/ic_launcher"
+            android:theme="@style/InvisibleTheme"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <!-- Sends shared files to the desktop (SendFilesActivity.kt). -->
+        <activity
+            android:name=".SendFilesActivity"
+            android:exported="true"
+            android:label="@string/send_files_to_desktop"
+            android:icon="@mipmap/ic_launcher"
+            android:theme="@style/InvisibleTheme"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+        <!-- Serves an image the desktop copied to the phone's clipboard
+             (ClipboardImageProvider.kt). -->
+        <provider
+            android:name=".ClipboardImageProvider"
+            android:authorities="${applicationId}.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <!-- Screen mirroring (ScreenMirror.kt): Android's consent screen, and the
+             notifications' "Not now" and "Stop". -->
+        <activity
+            android:name=".MirrorActivity"
+            android:exported="false"
+            android:theme="@style/InvisibleTheme"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+        <receiver
+            android:name=".ScreenMirror$DeclineReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".ScreenMirror$StopReceiver"
+            android:exported="false" />
+        <!-- The phone as a webcam (PhoneCamera.kt): asks for the camera permission
+             and starts the camera while in front; the notifications' "Not now"
+             and "Stop camera". -->
+        <activity
+            android:name=".CameraActivity"
+            android:exported="false"
+            android:theme="@style/InvisibleTheme"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
+        <receiver
+            android:name=".PhoneCamera$DeclineReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".PhoneCamera$StopReceiver"
+            android:exported="false" />
+        <!-- Screen control from the desktop's mirror window, once the user turns it
+             on in Android's accessibility settings; see ControlService.kt. -->
+        <service
+            android:name=".ControlService"
+            android:exported="true"
+            android:label="@string/control_service"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/control_service" />
+        </service>
+        <!-- "Brighten" on the notification while the desktop dims the screen. -->
+        <receiver
+            android:name=".ControlService$BrightenReceiver"
+            android:exported="false" />
+        <!-- The buttons on the desktop's media notification (DesktopMedia.kt). -->
+        <receiver
+            android:name=".DesktopMedia$ActionReceiver"
+            android:exported="false" />
+        <!-- The Cancel button on a transfer's progress notification (PhoneFiles.kt). -->
+        <receiver
+            android:name=".PhoneFiles$CancelReceiver"
+            android:exported="false" />
+        <service
+            android:name=".SendClipboardTile"
+            android:exported="true"
+            android:label="@string/send_clipboard"
+            android:icon="@drawable/ic_stat_tawam"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <!-- Reads notifications for the desktop once the user allows it in Android's
+             settings; see TawamNotificationListener.kt. -->
+        <service
+            android:name=".TawamNotificationListener"
+            android:exported="true"
+            android:label="@string/notification_listener"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+            <!-- Android 12+: by default only conversations and alerting ones, not
+                 silent or ongoing; the user can change it in the same settings. -->
+            <meta-data
+                android:name="android.service.notification.default_filter_types"
+                android:value="conversations|alerting" />
+        </service>
+        <!-- Owns the connection while a desktop is paired; see TawamService.kt. -->
+        <service
+            android:name=".TawamService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|mediaProjection|camera" />
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- Don't delete the meta-data below.
+             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+    <!-- Required to query activities that can process text, see:
+         https://developer.android.com/training/package-visibility and
+         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
+
+         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
+    <queries>
+        <!-- Phone makers' own background settings (PhoneMaker.kt): Android 11+
+             only lets Tawam see these apps if it names them. -->
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.coloros.safecenter" />
+        <package android:name="com.oppo.safe" />
+        <package android:name="com.oneplus.security" />
+        <package android:name="com.vivo.permissionmanager" />
+        <package android:name="com.iqoo.secure" />
+        <package android:name="com.samsung.android.lool" />
+        <package android:name="com.samsung.android.sm" />
+        <package android:name="com.asus.mobilemanager" />
+        <intent>
+            <action android:name="android.intent.action.PROCESS_TEXT"/>
+            <data android:mimeType="text/plain"/>
+        </intent>
+    </queries>
+</manifest>

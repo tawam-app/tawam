@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fast checks only (formatting). Full lint and tests run in CI and `just ci`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec .tools/bin/just fmt-check

@@ -1,0 +1,18 @@
+# Project-local tools (flutter_rust_bridge_codegen, just)
+/.tools/
+
+# Rust
+/target/
+**/target/
+
+# Editors / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.iml
+.DS_Store
+
+# Secrets
+*.jks
+*.keystore
+key.properties
