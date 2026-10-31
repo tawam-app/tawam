@@ -1,0 +1,46 @@
+# Draft of metadata/app.tawam.mobile.yml for the merge request to
+# https://gitlab.com/fdroid/fdroiddata. Not tested with fdroidserver yet: run
+# `fdroid build -v -l app.tawam.mobile` in an fdroiddata checkout first.
+# Descriptions and the icon come from fastlane/metadata/android/ in this repo.
+Categories:
+  - Connectivity
+  - System
+License: GPL-3.0-or-later
+AuthorName: Kimagy
+WebSite: https://tawam.app
+SourceCode: https://github.com/tawam-app/tawam
+IssueTracker: https://github.com/tawam-app/tawam/issues
+Changelog: https://github.com/tawam-app/tawam/releases
+
+AutoName: Tawam
+
+RepoType: git
+Repo: https://github.com/tawam-app/tawam.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: v1.0.0
+    subdir: app
+    output: build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.47.7
+      - rustup@1.28.2
+    prebuild:
+      # F-Droid signs the APK itself: drop our signing config.
+      - sed -i -e '/signingConfig = /d' android/app/build.gradle.kts
+    build:
+      - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain none
+      - source $HOME/.cargo/env
+      # rust-toolchain.toml pins the version and the Android targets.
+      - rustup show active-toolchain || rustup toolchain install
+      - export PATH="$$flutter$$/bin:$PATH"
+      - flutter config --no-analytics
+      - flutter build apk --release
+    ndk: 28.2.13676358
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: app/pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1

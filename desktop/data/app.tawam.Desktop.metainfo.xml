@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata: what software centres (GNOME Software, Discover, Flathub) show.
+     Install to share/metainfo/. Check with `appstreamcli validate`. -->
+<component type="desktop-application">
+  <id>app.tawam.Desktop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Tawam</name>
+  <summary>Your Android phone and this desktop, twinned</summary>
+  <developer id="app.tawam">
+    <name>Kimagy</name>
+  </developer>
+  <description>
+    <p>
+      Tawam connects your Android phone and your desktop over your local network: end-to-end
+      encrypted, no account, nothing in the cloud.
+    </p>
+    <ul>
+      <li>See your phone's notifications on the desktop, and reply to them</li>
+      <li>Copy on one, paste on the other</li>
+      <li>Send files and folders either way, by drag and drop</li>
+      <li>Open links shared from the phone on the desktop</li>
+      <li>Mirror the phone's screen in a window, and control it from there</li>
+      <li>Use the phone's camera as a webcam</li>
+      <li>Control the phone's music, and quiet the desktop's for calls</li>
+      <li>Click a phone number on the desktop to call it from the phone</li>
+    </ul>
+    <p>
+      Pair with a code or a QR code. You need the Tawam app on your Android phone too.
+    </p>
+  </description>
+  <launchable type="desktop-id">app.tawam.Desktop.desktop</launchable>
+  <url type="homepage">https://tawam.app</url>
+  <url type="bugtracker">https://github.com/tawam-app/tawam/issues</url>
+  <url type="vcs-browser">https://github.com/tawam-app/tawam</url>
+  <url type="contribute">https://github.com/tawam-app/tawam/blob/main/CONTRIBUTING.md</url>
+  <categories>
+    <category>Network</category>
+  </categories>
+  <keywords>
+    <keyword>phone</keyword>
+    <keyword>android</keyword>
+    <keyword>notifications</keyword>
+    <keyword>clipboard</keyword>
+    <keyword>files</keyword>
+    <keyword>mirroring</keyword>
+    <keyword>webcam</keyword>
+  </keywords>
+  <provides>
+    <binary>tawam</binary>
+    <binary>tawamd</binary>
+    <dbus type="user">app.tawam.Desktop.Daemon</dbus>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <branding>
+    <color type="primary" scheme_preference="light">#1F66E5</color>
+    <color type="primary" scheme_preference="dark">#0F2E57</color>
+  </branding>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <!-- Newest first. Add each release here before tagging it. -->
+  </releases>
+</component>

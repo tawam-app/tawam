@@ -9,8 +9,16 @@ connects an iPhone and a Mac, but across platforms and open source.
 
 For **Android** phones with **Linux** desktops (GNOME and KDE Plasma) or **Windows** (a preview
 built from source), on your local network, end-to-end encrypted, no account. Tawam stays on
-these platforms: no macOS or iPhone. Planned v1 features: notifications with reply, universal clipboard,
-file drop, continue-on-desktop, phone as webcam, and screen mirroring.
+these platforms: no macOS or iPhone. Notifications with reply, clipboard sync, file drop, links
+from the phone, screen mirroring with control, the phone as a webcam, media control and calling
+from the desktop.
+
+## Installing
+
+Releases are on [GitHub Releases](https://github.com/tawam-app/tawam/releases): the APK for the
+phone, and for Linux an archive with an installer. Unpack it and run `./install.sh` (no root; it
+installs to `~/.local`, and `./install.sh --uninstall` removes it). Google Play, F-Droid and
+Flathub come later.
 
 ## Repository layout
 
@@ -23,8 +31,8 @@ file drop, continue-on-desktop, phone as webcam, and screen mirroring.
 | `app/android/` | Kotlin platform code (screen capture, notifications, camera, services) |
 | `desktop/` | `tawamd`, the desktop daemon (crate `tawam-desktop`): Linux integrations (portals, D-Bus, GStreamer) and, in `desktop/src/windows/`, Windows ones |
 | `proto/` | Wire-protocol message definitions |
-| `packaging/` | Flatpak and F-Droid metadata |
-| `docs/` | Project plan, architecture, protocol and security docs |
+| `packaging/` | Linux installer, F-Droid metadata, icons; [store texts](fastlane/metadata/android/) in `fastlane/` |
+| `docs/` | Architecture, protocol, security, feature designs and [releasing](docs/releasing.md) |
 | `site/` | Landing page for tawam.app |
 
 ## Building

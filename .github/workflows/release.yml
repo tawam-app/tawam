@@ -1,0 +1,167 @@
+name: Release
+
+# Builds a release from a version tag and drafts a GitHub Release with the
+# signed APK, the Linux archive and their checksums. Review the draft, then
+# publish it by hand. See docs/releasing.md.
+#
+#   git tag -a v1.0.0 -m "What's new, for the release notes"
+#   git push origin v1.0.0
+#
+# The tag must match `version:` in app/pubspec.yaml (without the +build part).
+# A tag with a hyphen (v1.0.0-rc1) makes a pre-release.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  FLUTTER_VERSION: "3.47.7"
+  RUST_VERSION: "1.99.1"
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - id: v
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pubspec="$(sed -n 's/^version: *\([^+]*\).*/\1/p' app/pubspec.yaml)"
+          if [ "$tag" != "$pubspec" ]; then
+            echo "::error::Tag v$tag doesn't match app/pubspec.yaml's version $pubspec"
+            exit 1
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android (signed)
+    runs-on: ubuntu-latest
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      # The upload key, from secrets only (docs/releasing.md). Deleted after the build.
+      - name: Write the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::The ANDROID_* signing secrets aren't set (docs/releasing.md)"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/upload.jks"
+            echo "storePassword=$KEYSTORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > app/android/key.properties
+      - run: cd app && flutter build apk --release
+      - run: cd app && flutter build appbundle --release
+      - name: Refuse a debug-signed APK
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          certs="$("$apksigner" verify --print-certs app/build/app/outputs/flutter-apk/app-release.apk)"
+          echo "$certs" | grep 'certificate SHA-256 digest'
+          if echo "$certs" | grep -q 'CN=Android Debug'; then
+            echo "::error::The APK is signed with the debug key"
+            exit 1
+          fi
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload.jks" app/android/key.properties
+      - run: |
+          mkdir -p out
+          cp app/build/app/outputs/flutter-apk/app-release.apk "out/tawam-$VERSION.apk"
+          cp app/build/app/outputs/bundle/release/app-release.aab "out/tawam-$VERSION.aab"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android
+          path: out/
+          if-no-files-found: error
+
+  linux:
+    name: Linux archive
+    # The oldest supported runner, so the archive runs on older distros' glibc too.
+    runs-on: ubuntu-22.04
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: scripts/package-linux.sh "$VERSION"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Draft the GitHub Release
+    runs-on: ubuntu-latest
+    needs: [version, android, linux]
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: artifacts
+      - name: Draft the release
+        run: |
+          mkdir -p out
+          cp "artifacts/android/tawam-$VERSION.apk" artifacts/linux/*.tar.gz out/
+          (cd out && sha256sum -- * > SHA256SUMS)
+          cat out/SHA256SUMS
+          # The release notes are the tag's message.
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git for-each-ref "refs/tags/$GITHUB_REF_NAME" --format='%(contents)' > notes.md
+          pre=""
+          case "$VERSION" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" out/* --draft --verify-tag $pre \
+            --title "Tawam $VERSION" --notes-file notes.md
+      # The bundle is for Google Play only, not for the release page.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: play-bundle
+          path: artifacts/android/tawam-${{ needs.version.outputs.version }}.aab

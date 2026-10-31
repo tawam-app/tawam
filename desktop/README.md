@@ -189,9 +189,11 @@ letterboxed. The window's pipeline is the mirror window's plus `videoflip` and `
 | `app.tawam.Desktop.Daemon.service` | `share/dbus-1/services/` | D-Bus activation: opening the window starts the daemon |
 | `tawamd.service` | `lib/systemd/user/` | Start with the graphical session, restart on crash |
 | `app.tawam.Desktop.Daemon.desktop` | `/etc/xdg/autostart/` | Same, for sessions without systemd user units |
+| `app.tawam.Desktop.metainfo.xml` | `share/metainfo/` | AppStream metadata, for software centres |
 | `app.tawam.Desktop.desktop` | `share/applications/` | The window's launcher. Notifications name it (`desktop-entry`): without it installed, KDE Plasma drops them from its history once the popup times out. In development: `just dev-install-launcher` |
 
-Flatpak uses the Background portal instead.
+The release archive's `install.sh` installs them for one user, with the paths fixed for `~/.local`.
+Flatpak will use the Background portal instead.
 
 ## Network
 

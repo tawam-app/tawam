@@ -1,6 +1,7 @@
 # Releasing and signing
 
-Status: **draft.** Nothing is released yet. Every release follows this page.
+Status: **ready for a first release.** The workflow is in place; nothing is released yet. Every
+release follows this page.
 
 Related: [security.md](security.md) for device keys (a different thing: those are generated per
 device at runtime and never leave it).
@@ -43,8 +44,9 @@ keyAlias=tawam
 keyPassword=...
 ```
 
-`app/android/app/build.gradle.kts` must read this file for the release build. Until then, release
-builds are signed with the debug key and must not be published.
+`app/android/app/build.gradle.kts` reads this file for release builds. Without it they fall back
+to the debug key, so `flutter run --release` still works; never publish those. The release
+workflow checks the APK's certificate and stops if it is the debug key.
 
 ### CI secrets
 
@@ -72,3 +74,41 @@ anyway).
 
 APKs signed by different channels can't update each other, so users switching between
 Play/GitHub and F-Droid have to reinstall. Say so on the download page.
+
+## Cutting a release
+
+1. Set the version in `app/pubspec.yaml`: `version: 1.2.0+7`. The part after `+` is Android's
+   version code and must go up by one with every release.
+2. Add the release to `desktop/data/app.tawam.Desktop.metainfo.xml` (`<release version="1.2.0"
+   date="…">`, newest first) and write `fastlane/metadata/android/en-US/changelogs/7.txt` (the
+   version code; F-Droid shows it, at most 500 characters).
+3. Commit, then tag with the release notes as the tag's message, and push the tag:
+
+   ```bash
+   git tag -a v1.2.0 -m "What's new in 1.2.0"
+   ```
+
+   ```bash
+   git push origin v1.2.0
+   ```
+
+4. `.github/workflows/release.yml` checks that the tag matches `pubspec.yaml`, then builds:
+   - the signed APK (`tawam-1.2.0.apk`) and the Play bundle (`.aab`, a workflow artifact only)
+   - the Linux archive (`tawam-1.2.0-linux-x86_64.tar.gz`, built on the oldest supported Ubuntu
+     runner so it runs on older distros too)
+   - `SHA256SUMS` for both
+
+   and drafts a GitHub Release with them. A tag with a hyphen (`v1.2.0-rc1`) makes a pre-release.
+5. Install the APK and the archive from the draft on a real phone and desktop, then publish the
+   draft by hand. Upload the `.aab` to Play Console.
+
+To build the Linux archive locally: `just package-linux` (output in `dist/`).
+
+## F-Droid
+
+`packaging/fdroid/app.tawam.mobile.yml` is the draft for a merge request to
+[fdroiddata](https://gitlab.com/fdroid/fdroiddata). Before submitting, run it with
+`fdroid build -v -l app.tawam.mobile` in an fdroiddata checkout. F-Droid builds from the tag,
+with our signing config removed, and signs with its own key. The listing's texts and icon come
+from `fastlane/metadata/android/`. Review takes weeks: submit soon after the first release.
+

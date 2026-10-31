@@ -1,0 +1,16 @@
+Tawam connects your Android phone and your Linux or Windows desktop over your local network: end-to-end encrypted, no account, nothing in the cloud.
+
+<ul>
+<li>See your phone's notifications on the desktop, and reply to them</li>
+<li>Copy on one, paste on the other</li>
+<li>Send files and folders either way</li>
+<li>Open links shared from the phone on the desktop</li>
+<li>Mirror the phone's screen on the desktop, and control it from there</li>
+<li>Use the phone's camera as a webcam</li>
+<li>Control the phone's music from the desktop, and quiet the desktop's music for calls</li>
+<li>Click a phone number on the desktop to call it from the phone</li>
+</ul>
+
+Pair with a code or a QR code. You need Tawam on your desktop too: see https://tawam.app.
+
+Each permission is explained when Tawam asks for it, and each is optional: notifications access for notifications, accessibility for control from the desktop, the camera for the webcam. Password managers, banking apps and one-time codes are kept off the desktop.

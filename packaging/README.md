@@ -1,6 +1,12 @@
 # packaging
 
-- `flatpak/`: Flathub manifest and AppStream metadata (Linux ID `app.tawam.Desktop`)
-- `fdroid/`: F-Droid build metadata (Android ID `app.tawam.mobile`)
+- `linux/install.sh`: the installer in the Linux release archive (`just package-linux` builds the
+  archive in `dist/`). Installs for one user under `~/.local`, offers to open `tel:` links.
+- `fdroid/`: draft F-Droid build metadata (Android ID `app.tawam.mobile`) for the fdroiddata merge
+  request. The listing's texts and icon are in [`fastlane/metadata/android/`](../fastlane/metadata/android/).
+- `flatpak/icons/`: the desktop app's icons (Linux ID `app.tawam.Desktop`). The Flathub manifest
+  comes with Flatpak support in `tawamd` (the Background portal for starting at login).
 
-Filled in before the first store release.
+The launcher, AppStream metadata, D-Bus activation and systemd unit are in
+[`desktop/data/`](../desktop/data/). How releases are built and signed:
+[docs/releasing.md](../docs/releasing.md).

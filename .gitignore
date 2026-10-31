@@ -16,3 +16,6 @@
 *.jks
 *.keystore
 key.properties
+
+# Release archives (scripts/package-linux.sh)
+/dist/

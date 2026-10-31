@@ -143,5 +143,9 @@ build:
     cd {{app}} && flutter build linux --debug
     cd {{app}} && flutter build apk --debug
 
+# Linux release archive in dist/ (the release workflow runs this too)
+package-linux VERSION="":
+    scripts/package-linux.sh {{VERSION}}
+
 # Everything CI checks
 ci: fmt-check lint test
