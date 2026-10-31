@@ -11,10 +11,15 @@ name: Release
 #
 # The tag must match `version:` in app/pubspec.yaml (without the +build part).
 # A tag with a hyphen (v1.0.0-rc1) makes a pre-release.
+#
+# Run by hand (Actions → Release → Run workflow, or `gh workflow run release.yml`)
+# it builds everything from the branch, at pubspec.yaml's version, and keeps the
+# files on the run without drafting a release: a dry run before tagging.
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,13 +39,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - id: v
         run: |
-          tag="${GITHUB_REF_NAME#v}"
           pubspec="$(sed -n 's/^version: *\([^+]*\).*/\1/p' app/pubspec.yaml)"
-          if [ "$tag" != "$pubspec" ]; then
+          tag="${GITHUB_REF_NAME#v}"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$tag" != "$pubspec" ]; then
             echo "::error::Tag v$tag doesn't match app/pubspec.yaml's version $pubspec"
             exit 1
           fi
-          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$pubspec" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android (unsigned)
@@ -142,6 +147,8 @@ jobs:
 
   release:
     name: Draft the GitHub Release
+    # Only for tags: a run by hand is a dry run.
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     needs: [version, android, linux, windows]
     permissions:

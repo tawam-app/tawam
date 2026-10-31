@@ -113,6 +113,10 @@ Play/GitHub and F-Droid have to reinstall. Say so on the download page.
 
 To build the Linux archive locally: `just package-linux` (output in `dist/`).
 
+To try the whole build before tagging, run the workflow by hand: `gh workflow run release.yml`
+(or Actions → Release → Run workflow). It builds everything at `pubspec.yaml`'s version and keeps
+the files on the run, without drafting a release.
+
 ## F-Droid
 
 `packaging/fdroid/app.tawam.mobile.yml` is the draft for a merge request to

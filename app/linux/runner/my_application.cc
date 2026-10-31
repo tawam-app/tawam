@@ -268,9 +268,16 @@ MyApplication* my_application_new(WindowKind kind) {
 #else
   const gboolean unique = FALSE;
 #endif
+  // G_APPLICATION_DEFAULT_FLAGS is GLib 2.74+; the release archive is built
+  // against 2.72 (Ubuntu 22.04) so it runs on older distros too.
+#if GLIB_CHECK_VERSION(2, 74, 0)
+  const GApplicationFlags default_flags = G_APPLICATION_DEFAULT_FLAGS;
+#else
+  const GApplicationFlags default_flags = G_APPLICATION_FLAGS_NONE;
+#endif
   MyApplication* app = MY_APPLICATION(g_object_new(
       my_application_get_type(), "application-id", APPLICATION_ID, "flags",
-      unique ? G_APPLICATION_DEFAULT_FLAGS : G_APPLICATION_NON_UNIQUE,
+      unique ? default_flags : G_APPLICATION_NON_UNIQUE,
       nullptr));
   app->kind = kind;
   return app;
