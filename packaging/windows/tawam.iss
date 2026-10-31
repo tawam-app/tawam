@@ -13,6 +13,13 @@
 #ifndef Bundle
   #define Bundle "..\..\app\build\windows\x64\runner\Release"
 #endif
+; Windows' file version takes numbers only: 1.0.0-rc1 -> 1.0.0.
+#define Dash Pos("-", AppVersion)
+#if Dash > 0
+  #define NumericVersion Copy(AppVersion, 1, Dash - 1)
+#else
+  #define NumericVersion AppVersion
+#endif
 #define AppId "app.tawam.Desktop"
 ; The Tawam camera's DirectShow filter (app/windows/camera/camera.cpp).
 #define CameraClsid "{{DEF8EC6B-376D-4C97-80FF-0C0940DAF1DF}"
@@ -27,7 +34,7 @@ AppPublisherURL=https://tawam.app
 AppSupportURL=https://github.com/tawam-app/tawam/issues
 AppUpdatesURL=https://github.com/tawam-app/tawam/releases
 AppCopyright=Copyright (C) 2026 Kimagy. GPL-3.0-or-later.
-VersionInfoVersion={#AppVersion}
+VersionInfoVersion={#NumericVersion}
 DefaultDirName={autopf}\Tawam
 DisableProgramGroupPage=yes
 DisableDirPage=auto

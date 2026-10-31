@@ -44,8 +44,9 @@ if [ -n "$offline" ]; then
     version="$(basename "$apk_in" .apk | sed 's/^tawam-//; s/-unsigned$//')"
 else
     tag="v$version"
-    [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ] \
-        || { echo "Release $tag isn't a draft: signed releases aren't changed." >&2; exit 1; }
+    draft="$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null)" \
+        || { echo "No release $tag yet: wait for the release workflow (gh run list --workflow release.yml)." >&2; exit 1; }
+    [ "$draft" = true ] || { echo "Release $tag is published: signed releases aren't changed." >&2; exit 1; }
     gh release download "$tag" --dir "$work" \
         --pattern "tawam-$version-unsigned.apk" --pattern "tawam-$version-unsigned.aab" --pattern SHA256SUMS
     apk_in="$work/tawam-$version-unsigned.apk"
