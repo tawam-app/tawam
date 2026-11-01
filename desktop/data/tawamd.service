@@ -13,6 +13,10 @@ BusName=app.tawam.Desktop.Daemon
 ExecStart=/usr/bin/tawamd
 Restart=on-failure
 RestartSec=2
+# 4: the device key is in the Secret Service and the user didn't unlock it.
+# Restarting would only show the unlock dialog again; opening Tawam starts
+# tawamd again (D-Bus activation).
+RestartPreventExitStatus=4
 
 [Install]
 WantedBy=graphical-session.target

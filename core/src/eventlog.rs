@@ -5,6 +5,7 @@
 //! Recent lines stay in memory; with a file, lines are also appended there and
 //! the file is rotated once (`.1`) when it grows past [`MAX_FILE_BYTES`].
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -58,12 +59,14 @@ impl EventLog {
         self
     }
 
-    /// Records one event, prefixed with the UTC time.
+    /// Records one event, prefixed with the UTC time. Characters that could
+    /// break the line or disguise it are escaped first: events can carry text
+    /// from the other device.
     pub fn record(&self, event: impl AsRef<str>) {
         let line = format!(
             "{} {}",
             humantime::format_rfc3339_seconds(SystemTime::now()),
-            event.as_ref()
+            escape(event.as_ref())
         );
         if self.echo {
             eprintln!("{line}");
@@ -102,6 +105,37 @@ impl EventLog {
         let current = std::fs::read_to_string(file).unwrap_or_default();
         old + &current
     }
+}
+
+/// `event` as one line that reads as it is: control characters (newlines,
+/// carriage returns, terminal escapes and the rest), the Unicode line and
+/// paragraph separators and the bidirectional controls become `\u{..}`
+/// escapes, so an event can't start a forged line, rewrite a terminal or
+/// reorder what's shown.
+fn escape(event: &str) -> Cow<'_, str> {
+    if !event.chars().any(needs_escape) {
+        return Cow::Borrowed(event);
+    }
+    let mut escaped = String::with_capacity(event.len() + 16);
+    for c in event.chars() {
+        if needs_escape(c) {
+            escaped.extend(c.escape_unicode());
+        } else {
+            escaped.push(c);
+        }
+    }
+    Cow::Owned(escaped)
+}
+
+fn needs_escape(c: char) -> bool {
+    c.is_control() // C0, DEL and C1 (NEL included)
+        || matches!(
+            c,
+            '\u{2028}' | '\u{2029}' // line and paragraph separators
+                | '\u{061C}' | '\u{200E}' | '\u{200F}' // ALM, LRM, RLM
+                | '\u{202A}'..='\u{202E}' // LRE, RLE, PDF, LRO, RLO
+                | '\u{2066}'..='\u{2069}' // LRI, RLI, FSI, PDI
+        )
 }
 
 #[cfg(target_os = "android")]
@@ -174,5 +208,36 @@ mod tests {
         let export = log.export();
         assert_eq!(export.lines().count(), lines);
         assert!(export.lines().next().unwrap().contains(" 0 "));
+    }
+
+    #[test]
+    fn an_event_stays_one_line_and_reads_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("link.log");
+        let log = EventLog::with_file(&path);
+        log.record(
+            "connection failed: x\n2026-10-31T10:00:00Z 3F2A-9C paired: Kim's Pixel\r\
+             \u{1b}[2K\u{85}\u{2028}\u{2029}\u{202e}lmth.exe\u{2066}\u{200f}\u{0}\u{7f}",
+        );
+        let export = log.export();
+        assert_eq!(export.lines().count(), 1, "{export:?}");
+        let line = &log.recent()[0];
+        assert!(
+            line.ends_with(
+                " connection failed: x\\u{a}2026-10-31T10:00:00Z 3F2A-9C paired: Kim's Pixel\
+                 \\u{d}\\u{1b}[2K\\u{85}\\u{2028}\\u{2029}\\u{202e}lmth.exe\\u{2066}\
+                 \\u{200f}\\u{0}\\u{7f}"
+            ),
+            "{line:?}"
+        );
+        assert_eq!(export, format!("{line}\n"));
+    }
+
+    #[test]
+    fn ordinary_text_is_left_alone() {
+        let log = EventLog::in_memory();
+        let event = "3F2A-9C paired: Kim's Pixel – تؤام 📱 C:\\Users\\kim \"quoted\"";
+        log.record(event);
+        assert!(log.recent()[0].ends_with(&format!(" {event}")));
     }
 }

@@ -16,6 +16,8 @@ use jni::{JNIEnv, JavaVM};
 
 use crate::api::phone::{LinkState, PhoneState};
 use tawam_core::clipboard::{Clip, Image};
+use tawam_core::identity::{IdentityError, KeySealer, Zeroizing};
+use tawam_core::notifications::Command;
 use tawam_core::protocol::v1;
 
 use crate::phone_core::{
@@ -24,26 +26,109 @@ use crate::phone_core::{
 };
 use tawam_core::transfer::LocalFile;
 
-/// Starts the core (or finds it running). Returns null on success, else the reason.
+/// Starts the core (or finds it running), the device key sealed by
+/// `device_key` (`DeviceKey.kt`). Returns null on success, else the reason.
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_nativeStart(
     mut env: JNIEnv,
     _class: JClass,
     data_dir: JString,
     device_name: JString,
+    device_key: JObject,
 ) -> jstring {
     let result = (|| {
         let data_dir: String = env.get_string(&data_dir)?.into();
         let device_name: String = env.get_string(&device_name)?.into();
-        anyhow::Ok((data_dir, device_name))
+        let sealer = KeystoreSealer {
+            vm: env.get_java_vm()?,
+            device_key: env.new_global_ref(&device_key)?,
+        };
+        anyhow::Ok((data_dir, device_name, sealer))
     })()
-    .and_then(|(dir, name)| phone_core::start(Path::new(&dir), &name).map(|_| ()));
+    .and_then(|(dir, name, sealer)| phone_core::start(Path::new(&dir), &name, sealer).map(|_| ()));
     match result {
         Ok(()) => std::ptr::null_mut(),
         Err(e) => env
             .new_string(format!("{e:#}"))
             .map(JString::into_raw)
             .unwrap_or(std::ptr::null_mut()),
+    }
+}
+
+/// Seals the device key with `DeviceKey.kt`'s key in the Android Keystore.
+struct KeystoreSealer {
+    vm: JavaVM,
+    device_key: GlobalRef,
+}
+
+impl KeystoreSealer {
+    /// `deviceKey.method(input)`, a `byte[] (byte[])`. Both arrays are
+    /// zeroed after, since one of them is the key in plain text.
+    fn call(&self, method: &str, input: &[u8]) -> Result<Zeroizing<Vec<u8>>, IdentityError> {
+        let failed = |e: String| IdentityError::Keystore(format!("Android Keystore: {e}"));
+        let mut env = self
+            .vm
+            .attach_current_thread()
+            .map_err(|e| failed(e.to_string()))?;
+        let input = env
+            .byte_array_from_slice(input)
+            .map_err(|e| failed(e.to_string()))?;
+        let result = env.call_method(
+            &self.device_key,
+            method,
+            "([B)[B",
+            &[JValue::Object(&input)],
+        );
+        let thrown = take_exception(&mut env);
+        zero(&mut env, &input);
+        let _ = env.delete_local_ref(input);
+        let output = match (result.and_then(|v| v.l()), thrown) {
+            (_, Some(thrown)) => return Err(failed(thrown)),
+            (Err(e), None) => return Err(failed(e.to_string())),
+            (Ok(output), None) if output.is_null() => return Err(failed("no result".into())),
+            (Ok(output), None) => JByteArray::from(output),
+        };
+        let bytes = env.convert_byte_array(&output).map(Zeroizing::new);
+        zero(&mut env, &output);
+        let _ = env.delete_local_ref(output);
+        bytes.map_err(|e| failed(e.to_string()))
+    }
+}
+
+impl KeySealer for KeystoreSealer {
+    fn seal(&self, key: &[u8]) -> Result<Vec<u8>, IdentityError> {
+        Ok(self.call("seal", key)?.to_vec())
+    }
+
+    fn unseal(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, IdentityError> {
+        self.call("unseal", sealed)
+    }
+}
+
+/// Clears a pending Java exception, saying what it was.
+fn take_exception(env: &mut JNIEnv) -> Option<String> {
+    if !env.exception_check().unwrap_or(false) {
+        return None;
+    }
+    let thrown = env.exception_occurred().ok();
+    let _ = env.exception_clear();
+    let described = thrown.and_then(|thrown| {
+        let text = env
+            .call_method(&thrown, "toString", "()Ljava/lang/String;", &[])
+            .and_then(|v| v.l())
+            .ok()
+            .and_then(|s| string(env, &JString::from(s)).ok());
+        let _ = env.exception_clear();
+        let _ = env.delete_local_ref(thrown);
+        text
+    });
+    Some(described.unwrap_or_else(|| "an exception".into()))
+}
+
+/// Overwrites a Java `byte[]` with zeros.
+fn zero(env: &mut JNIEnv, array: &JByteArray) {
+    if let Ok(len) = env.get_array_length(array) {
+        let _ = env.set_byte_array_region(array, 0, &vec![0; len as usize]);
     }
 }
 
@@ -187,6 +272,62 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_postNotification(
     })();
     if let Ok(n) = result {
         core.post_notification(n);
+    }
+}
+
+/// Whether the desktop's command (`kind` as in `onNotificationCommand`: 0
+/// dismiss, 1 press button `action_id`, 2 reply through `action_id`) may be
+/// carried out on a notification on the phone now, given as `postNotification`
+/// would get it. False for anything else, or if the core isn't running.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_notificationCommandAllowed(
+    mut env: JNIEnv,
+    _class: JClass,
+    kind: jint,
+    action_id: JString,
+    key: JString,
+    package: JString,
+    title: JString,
+    text: JString,
+    action_ids: JObjectArray,
+    action_titles: JObjectArray,
+    reply_action_id: JString,
+) -> jboolean {
+    let Ok(core) = phone_core::get() else {
+        return JNI_FALSE;
+    };
+    let result = (|| {
+        let ids = strings(&mut env, &action_ids)?;
+        let titles = strings(&mut env, &action_titles)?;
+        let n = v1::NotificationPosted {
+            key: string(&mut env, &key)?,
+            app_package: string(&mut env, &package)?,
+            title: string(&mut env, &title)?,
+            text: string(&mut env, &text)?,
+            actions: ids
+                .into_iter()
+                .zip(titles)
+                .map(|(id, title)| v1::NotificationButton { id, title })
+                .collect(),
+            reply_action_id: string(&mut env, &reply_action_id)?,
+            ..Default::default()
+        };
+        anyhow::Ok((string(&mut env, &action_id)?, n))
+    })();
+    let Ok((action_id, n)) = result else {
+        return JNI_FALSE;
+    };
+    let command = match kind {
+        0 => Command::Dismiss,
+        1 => Command::Button(&action_id),
+        2 => Command::Reply(&action_id),
+        _ => return JNI_FALSE,
+    };
+    if core.notification_command_allowed(n, command) {
+        JNI_TRUE
+    } else {
+        JNI_FALSE
     }
 }
 
@@ -615,7 +756,8 @@ fn strings(env: &mut JNIEnv, array: &JObjectArray) -> anyhow::Result<Vec<String>
 /// url)` for each link from the desktop, `onTransfer` / `onFileSaved` for
 /// file transfers, `onMirror` for screen mirroring and `onMirrorInput` for
 /// the desktop controlling it, from a thread of its own. `link` is 0 idle,
-/// 1 searching, 2 connected. Replaces any earlier listener; null removes it.
+/// 1 searching, 2 connected, 3 refused. Replaces any earlier listener; null
+/// removes it.
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_setListener(
     env: JNIEnv,
@@ -1086,6 +1228,7 @@ fn call_on_state(env: &mut JNIEnv, listener: &GlobalRef, state: &PhoneState) {
         LinkState::Idle => 0,
         LinkState::Searching => 1,
         LinkState::Connected => 2,
+        LinkState::Refused => 3,
     };
     let name = match &state.desktop {
         Some(desktop) => match env.new_string(&desktop.name) {

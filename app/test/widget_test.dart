@@ -40,6 +40,7 @@ void main() {
   bool? canWriteDownloads;
   bool? notificationAccess;
   bool? makerSettings;
+  String? startError;
   final filesDir = Directory.systemTemp.createTempSync('tawam-files-');
   final setup = FakeSetup();
   setUpAll(() {
@@ -62,6 +63,7 @@ void main() {
             'hasNotificationAccess' => notificationAccess,
             'hasMakerSettings' => makerSettings,
             'filesDir' => filesDir.path,
+            'startError' => startError,
             'isControlServiceOn' => false,
             'networkInfo' => {
               'lan': true,
@@ -85,6 +87,7 @@ void main() {
     );
     api.calls.clear();
     system.clear();
+    startError = null;
   });
 
   test('formatBytes', () {
@@ -99,6 +102,18 @@ void main() {
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     expect(find.text('Your phone and desktop, twinned.'), findsOneWidget);
     // No phone core running: no connection panel.
+    expect(find.byKey(const Key('pair')), findsNothing);
+  });
+
+  testWidgets('says why when the phone core couldn\'t start', (tester) async {
+    startError =
+        'loading the device identity: the keystore that holds the device key '
+        'failed: Android Keystore: KeyStoreException';
+    await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
+    await tester.pumpAndSettle();
+    expect(find.text('Tawam couldn\'t start'), findsOneWidget);
+    expect(find.text(startError!), findsOneWidget);
+    expect(find.text('Your phone and desktop, twinned.'), findsNothing);
     expect(find.byKey(const Key('pair')), findsNothing);
   });
 
@@ -179,6 +194,35 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Unpair'));
     await tester.pumpAndSettle();
     expect(api.unpairs, 1);
+  });
+
+  testWidgets('refused, the desktop stays paired until forgotten by hand', (
+    tester,
+  ) async {
+    api.current = const PhoneState(
+      started: true,
+      deviceId: 'WXYZ',
+      desktop: desktop,
+      link: LinkState.refused,
+      attempt: 0,
+    );
+    final unpairs = api.unpairs;
+    await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
+    await tester.pumpAndSettle();
+    expect(find.text('Workstation didn’t accept this phone'), findsOneWidget);
+    expect(find.byKey(const Key('send-files')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('forget-desktop')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(api.unpairs, unpairs);
+
+    await tester.tap(find.byKey(const Key('forget-desktop')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('forget-confirm')));
+    await tester.pumpAndSettle();
+    expect(api.unpairs, unpairs + 1);
   });
 
   group('desktop', () {

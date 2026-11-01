@@ -6,6 +6,12 @@
     native <methods>;
 }
 
+# Rust seals and unseals the device key through DeviceKey (KeystoreSealer).
+-keep class app.tawam.mobile.DeviceKey {
+    byte[] seal(byte[]);
+    byte[] unseal(byte[]);
+}
+
 # Rust calls the listener's methods on whatever listener Kotlin registered.
 -keep interface app.tawam.mobile.TawamCore$Listener { *; }
 -keep class * implements app.tawam.mobile.TawamCore$Listener {

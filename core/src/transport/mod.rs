@@ -48,14 +48,17 @@ pub enum TransportError {
     #[error("couldn't start connecting: {0}")]
     Connect(#[from] quinn::ConnectError),
     /// The other device refused our certificate: it doesn't (or no longer)
-    /// trust us. On a phone this means the desktop unpaired it.
+    /// trust us. Or so says whoever answered: the refusal can come before the
+    /// other device has proven who it is, so it's no proof that a desktop
+    /// unpaired a phone (see `link::phone::LinkStatus::Refused`).
     #[error("the other device refused the connection (not paired with it)")]
     Refused,
     /// We refused the other device's certificate: not the device we expected
     /// at that address (or, on a desktop, a phone it doesn't know).
     #[error("the device at that address isn't the one expected")]
     UnexpectedPeer,
-    #[error("connection failed: {0}")]
+    /// Shown without the reason phrase of a close, which the peer wrote.
+    #[error("connection failed: {}", without_peer_reason(.0))]
     Connection(quinn::ConnectionError),
     #[error("framing error: {0}")]
     Frame(framing::FrameError),
@@ -111,6 +114,24 @@ impl From<quinn::ConnectionError> for TransportError {
             }
             _ => TransportError::Connection(e),
         }
+    }
+}
+
+/// `e` as text, minus the reason phrase of a close frame. Whoever is at the
+/// other end chose those bytes, before any certificate was checked, and the
+/// text ends up in logs and on screen. The error code stays.
+fn without_peer_reason(e: &quinn::ConnectionError) -> String {
+    use quinn::ConnectionError::{ApplicationClosed, ConnectionClosed};
+    match e.clone() {
+        ConnectionClosed(mut close) => {
+            close.reason = Default::default();
+            ConnectionClosed(close).to_string()
+        }
+        ApplicationClosed(mut close) => {
+            close.reason = Default::default();
+            ApplicationClosed(close).to_string()
+        }
+        other => other.to_string(),
     }
 }
 
@@ -177,4 +198,52 @@ fn peer_id(connection: &quinn::Connection) -> Result<DeviceId, TransportError> {
 /// QUIC application close codes, matching [`ErrorCode`] numbers.
 fn close_code(code: ErrorCode) -> quinn::VarInt {
     quinn::VarInt::from_u32(code as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FORGED: &[u8] = b"x\n2026-10-31T10:00:00Z 3F2A-9C paired: Kim's Pixel\x1b[2K";
+
+    #[test]
+    fn a_peer_close_reason_is_not_shown() {
+        let transport = |reason: &[u8]| {
+            quinn::ConnectionError::ConnectionClosed(quinn::ConnectionClose {
+                error_code: quinn::TransportErrorCode::PROTOCOL_VIOLATION,
+                frame_type: None,
+                reason: reason.to_vec().into(),
+            })
+        };
+        let application = |reason: &[u8]| {
+            quinn::ConnectionError::ApplicationClosed(quinn::ApplicationClose {
+                error_code: quinn::VarInt::from_u32(3),
+                reason: reason.to_vec().into(),
+            })
+        };
+        for close in [transport, application] {
+            // quinn's own text carries the reason, newline and escape included.
+            assert!(close(FORGED).to_string().contains("\n2026-10-31T10:00:00Z"));
+            let error = TransportError::from(close(FORGED));
+            assert!(matches!(error, TransportError::Connection(_)));
+            let text = error.to_string();
+            // As if the peer had given no reason: the code is still there.
+            assert_eq!(text, format!("connection failed: {}", close(b"")));
+            assert!(!text.contains("paired") && !text.contains(['\n', '\x1b']));
+        }
+    }
+
+    #[test]
+    fn other_connection_errors_read_as_before() {
+        for e in [
+            quinn::ConnectionError::TimedOut,
+            quinn::ConnectionError::Reset,
+            quinn::ConnectionError::LocallyClosed,
+        ] {
+            assert_eq!(
+                TransportError::Connection(e.clone()).to_string(),
+                format!("connection failed: {e}")
+            );
+        }
+    }
 }

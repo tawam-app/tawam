@@ -22,7 +22,7 @@ use tawam_core::diagnose::Facts;
 use tawam_core::discovery::{parse_manual_address, Browser};
 use tawam_core::dnd;
 use tawam_core::eventlog::EventLog;
-use tawam_core::identity::{load_or_create, FileKeyStore};
+use tawam_core::identity::{load_or_create, KeySealer, SealedKeyStore};
 use tawam_core::link::phone::{LinkStatus, PhoneLink};
 use tawam_core::link::LinkConfig;
 use tawam_core::links;
@@ -227,13 +227,18 @@ struct CurrentLink {
 }
 
 /// Starts the core, or returns the running one. State lives in
-/// `data_dir/tawam/`. Safe to call from several threads and more than once.
-pub fn start(data_dir: &Path, device_name: &str) -> anyhow::Result<&'static PhoneCore> {
+/// `data_dir/tawam/`; `sealer` seals the device key (the Android Keystore).
+/// Safe to call from several threads and more than once.
+pub fn start(
+    data_dir: &Path,
+    device_name: &str,
+    sealer: impl KeySealer,
+) -> anyhow::Result<&'static PhoneCore> {
     let _guard = STARTING.lock().expect("start lock poisoned");
     if let Some(core) = CORE.get() {
         return Ok(core);
     }
-    let core = PhoneCore::open(&data_dir.join("tawam"), device_name)?;
+    let core = PhoneCore::open(&data_dir.join("tawam"), device_name, sealer)?;
     let core = CORE.get_or_init(|| core);
     core.log(format!(
         "core {} started on {device_name} ({})",
@@ -323,9 +328,10 @@ pub fn subscribe_clipboard() -> watch::Receiver<(u64, Option<Clip>)> {
 }
 
 impl PhoneCore {
-    fn open(dir: &Path, device_name: &str) -> anyhow::Result<Self> {
+    fn open(dir: &Path, device_name: &str, sealer: impl KeySealer) -> anyhow::Result<Self> {
         std::fs::create_dir_all(dir).context("creating the data directory")?;
-        let identity = load_or_create(&FileKeyStore::new(dir.join("identity.json")))
+        // Only the sealed key is on disk; a plain-text one is replaced.
+        let identity = load_or_create(&SealedKeyStore::new(dir.join("identity.json"), sealer))
             .context("loading the device identity")?;
         let trust = TrustStore::open(dir.join("peers.json")).context("opening the trust store")?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -734,6 +740,21 @@ impl PhoneCore {
         }
         self.log(format!("{what} from the desktop"));
         queue_notification_command(command);
+    }
+
+    /// Whether Android may carry out the desktop's `command` on `n`, a
+    /// notification on the phone now, given as the listener would post it:
+    /// only if the phone would send it now (feature on, app allowed, not
+    /// hidden for a code), and only through a button or reply it would send.
+    pub fn notification_command_allowed(
+        &self,
+        n: v1::NotificationPosted,
+        command: notifications::Command,
+    ) -> bool {
+        let settings = self.settings();
+        settings.notifications
+            && settings.app_notifications(&n.app_package)
+            && notifications::command_allowed(n, settings.notification_hide_codes, command)
     }
 
     /// Android's Do Not Disturb, as the notification listener reads it (on
@@ -1170,9 +1191,20 @@ impl PhoneCore {
             ..PhoneState::not_started()
         };
         match status {
-            LinkStatus::Searching { attempt } => {
-                state.link = LinkState::Searching;
-                state.attempt = *attempt;
+            // Refused is still paired: the link keeps trying, and only the
+            // user forgets the desktop.
+            LinkStatus::Searching { .. } | LinkStatus::Refused => {
+                let refused = *status == LinkStatus::Refused;
+                let attempt = match status {
+                    LinkStatus::Searching { attempt } => *attempt,
+                    _ => 0,
+                };
+                state.link = if refused {
+                    LinkState::Refused
+                } else {
+                    LinkState::Searching
+                };
+                state.attempt = attempt;
                 if current.connected {
                     current.connected = false;
                     self.notifications.lock().expect("lock").on_disconnect();
@@ -1182,8 +1214,11 @@ impl PhoneCore {
                     self.log(format!("lost connection to {name}"));
                     self.mirror_link_lost();
                     self.media_disconnected();
-                } else if *attempt > 0 && attempt % LOG_EVERY_ATTEMPTS == 0 {
+                } else if attempt > 0 && attempt % LOG_EVERY_ATTEMPTS == 0 {
                     self.log(format!("still looking for {name} (attempt {attempt})"));
+                }
+                if refused {
+                    self.log(format!("{name} didn't accept this phone"));
                 }
             }
             LinkStatus::Connected { addr, rtt } => {
@@ -1308,7 +1343,7 @@ fn desktop_info(peer: &TrustedPeer) -> DesktopInfo {
 mod tests {
     use std::time::Duration;
 
-    use tawam_core::identity::DeviceIdentity;
+    use tawam_core::identity::{DeviceIdentity, FileKeyStore, IdentityError, KeyStore, Zeroizing};
     use tawam_core::link::desktop::DesktopHub;
     use tawam_core::transport::desktop::Desktop;
 
@@ -1343,6 +1378,19 @@ mod tests {
         .expect("a file message in time")
     }
 
+    /// Stands in for the Android Keystore: seals by flipping bits.
+    struct TestSealer;
+
+    impl KeySealer for TestSealer {
+        fn seal(&self, key: &[u8]) -> Result<Vec<u8>, IdentityError> {
+            Ok(key.iter().map(|b| !b).collect())
+        }
+
+        fn unseal(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, IdentityError> {
+            Ok(Zeroizing::new(sealed.iter().map(|b| !b).collect()))
+        }
+    }
+
     // One test: the core is a process-wide singleton.
     #[tokio::test(flavor = "multi_thread")]
     async fn singleton_pairs_connects_and_unpairs() {
@@ -1351,10 +1399,29 @@ mod tests {
         assert!(get().is_err());
 
         let dir = tempfile::tempdir().unwrap();
-        let core = start(dir.path(), "Test phone").unwrap();
-        assert!(std::ptr::eq(core, start(dir.path(), "again").unwrap()));
+        // A plain-text key from before keys were sealed: replaced, never used.
+        let old = tawam_core::identity::load_or_create(&FileKeyStore::new(
+            dir.path().join("tawam/identity.json"),
+        ))
+        .unwrap();
+        let core = start(dir.path(), "Test phone", TestSealer).unwrap();
+        assert!(std::ptr::eq(
+            core,
+            start(dir.path(), "again", TestSealer).unwrap()
+        ));
         assert!(state().started);
         assert_eq!(state().link, LinkState::Idle);
+        assert_ne!(core.phone.id(), old.id());
+        let file = std::fs::read(dir.path().join("tawam/identity.json")).unwrap();
+        let reloaded = SealedKeyStore::new(dir.path().join("tawam/identity.json"), TestSealer)
+            .load()
+            .unwrap()
+            .unwrap();
+        assert_eq!(reloaded.id(), core.phone.id());
+        let key = reloaded.key_der();
+        assert!(!file.windows(key.len()).any(|w| w == key));
+        let file = String::from_utf8(file).unwrap();
+        assert!(file.contains("\"sealed_key\"") && !file.contains("\"key\""));
 
         let desktop_dir = tempfile::tempdir().unwrap();
         let desktop = Desktop::bind(
@@ -1487,8 +1554,36 @@ mod tests {
         );
         let hidden = next_posted().await;
         assert_eq!(hidden.text, notifications::HIDDEN_TEXT);
-        assert_eq!(hidden.actions[0].title, "Copy ••••••");
+        assert!(hidden.actions.is_empty());
         assert_eq!(core.notification_apps().len(), 3);
+        // Android carries out the desktop's commands only on what it was sent.
+        let with_buttons = |key: &str, package: &str| v1::NotificationPosted {
+            actions: vec![v1::NotificationButton {
+                id: "0".into(),
+                title: "Mark as read".into(),
+            }],
+            reply_action_id: "1".into(),
+            ..note(key, package)
+        };
+        let chat = with_buttons("0|com.example.chat|1|null|1", "com.example.chat");
+        use notifications::Command;
+        assert!(core.notification_command_allowed(chat.clone(), Command::Dismiss));
+        assert!(core.notification_command_allowed(chat.clone(), Command::Button("0")));
+        assert!(core.notification_command_allowed(chat.clone(), Command::Reply("1")));
+        assert!(!core.notification_command_allowed(chat.clone(), Command::Button("1")));
+        assert!(!core.notification_command_allowed(
+            with_buttons("0|com.example.game|1|null|1", "com.example.game"),
+            Command::Button("0")
+        ));
+        assert!(!core.notification_command_allowed(
+            with_buttons("0|com.x8bit.bitwarden|1|null|1", "com.x8bit.bitwarden"),
+            Command::Dismiss
+        ));
+        let with_code = v1::NotificationPosted {
+            text: "Your code is 482913".into(),
+            ..chat.clone()
+        };
+        assert!(!core.notification_command_allowed(with_code, Command::Dismiss));
         let mut commands = subscribe_notification_commands();
         hub.send_reliable(
             &phone_id,

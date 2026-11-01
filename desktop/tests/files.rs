@@ -1,12 +1,13 @@
 //! File drop through `tawamd`, end to end on a private bus: a real phone link
 //! sends a file in (saved to the download folder, a "Received" notification
-//! whose "Show in folder" reaches the file manager), and a D-Bus client sends
-//! a folder out to the phone.
+//! whose "Show in folder" reaches the file manager), then a script, which
+//! "Open" only shows, and a D-Bus client sends a folder out to the phone.
 //! Linux only: these run a private dbus-daemon.
 #![cfg(target_os = "linux")]
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -262,6 +263,52 @@ async fn files_both_ways_through_tawamd() {
     })
     .await;
     assert!(shown[0].starts_with("file://") && shown[0].ends_with("/Downloads/Tawam/photo.jpg"));
+
+    // A script named to read as "Scanhs.pdf": it lands without the bidi
+    // override and without an exec bit, and "Open" shows it in the file
+    // manager rather than running it.
+    let script = dir.path().join("script");
+    std::fs::write(&script, b"true\n").unwrap();
+    engine.send(vec![
+        LocalFile::from_path(&script, "Scan\u{202E}fdp.sh").unwrap(),
+    ]);
+    let list = transfers_until(&client, |l| {
+        l.first()
+            .is_some_and(|t| t.name == "Scanfdp.sh" && t.state == "done")
+    })
+    .await;
+    assert!(list[0].incoming);
+    let saved_script = downloads.join("Scanfdp.sh");
+    assert_eq!(std::fs::read(&saved_script).unwrap(), b"true\n");
+    let mode = std::fs::metadata(&saved_script)
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o111, 0, "no exec bit");
+    let script_note = eventually("the script's notification", || {
+        let seen = seen.lock().unwrap();
+        seen.notes
+            .iter()
+            .find(|(_, _, body, _)| body == "Scanfdp.sh")
+            .map(|(id, ..)| *id)
+    })
+    .await;
+    services
+        .emit_signal(
+            None::<()>,
+            NOTIFY_PATH,
+            NOTIFY_IFACE,
+            "ActionInvoked",
+            &(script_note, "default"),
+        )
+        .await
+        .unwrap();
+    let shown = eventually("the file manager shows the script", || {
+        let seen = seen.lock().unwrap();
+        (seen.shown_in_folder.len() > 1).then(|| seen.shown_in_folder.clone())
+    })
+    .await;
+    assert!(shown[1].ends_with("/Downloads/Tawam/Scanfdp.sh"));
 
     // Desktop → phone over D-Bus: a folder, with its name.
     let album = dir.path().join("Album");

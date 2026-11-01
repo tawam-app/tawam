@@ -253,26 +253,42 @@ fn has_code_digits(s: &str) -> bool {
 }
 
 /// Replaces what a notification says with a note that it's hidden, keeping
-/// its app and buttons. The desktop shows the app's name as the title.
-/// A button with as many digits as a code (any script, even next to letters)
-/// keeps its place but has them masked: "Copy 482913" becomes "Copy ••••••".
+/// its app. The desktop shows the app's name as the title. Its buttons and
+/// reply go too: the desktop can't act on it ([`command_allowed`]).
 pub fn hide_contents(n: &mut v1::NotificationPosted) {
     n.title.clear();
     n.text = HIDDEN_TEXT.into();
+    n.actions.clear();
     n.reply_action_id.clear();
-    for a in &mut n.actions {
-        if a.title.chars().filter(|c| c.is_numeric()).count() >= 4 {
-            a.title = a
-                .title
-                .chars()
-                .map(|c| if c.is_numeric() { '•' } else { c })
-                .collect();
-        }
-    }
 }
 
 /// What a hidden notification says on the desktop.
 pub const HIDDEN_TEXT: &str = "Contents hidden: it may contain a code. See your phone.";
+
+/// What the desktop asks the phone to do with one of its notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Command<'a> {
+    Dismiss,
+    /// Press the button with this id.
+    Button(&'a str),
+    /// Reply through the action with this id.
+    Reply(&'a str),
+}
+
+/// Whether the desktop may do `command` with `n`, a notification on the phone
+/// now, as the phone would send it (`hide_codes` is the user's setting): only
+/// with one that would go with its contents shown, and only through a button
+/// or reply it would go with. One hidden for a code takes no command at all.
+pub fn command_allowed(mut n: v1::NotificationPosted, hide_codes: bool, command: Command) -> bool {
+    if (hide_codes && shows_code(&n)) || !clamp(&mut n) {
+        return false;
+    }
+    match command {
+        Command::Dismiss => true,
+        Command::Button(id) => n.actions.iter().any(|a| a.id == id),
+        Command::Reply(id) => !id.is_empty() && n.reply_action_id == id,
+    }
+}
 
 /// The phone's side: which notifications the desktop has, and what to send.
 #[derive(Default)]
@@ -638,20 +654,53 @@ mod tests {
         );
         assert!(shows_code(&n));
         hide_contents(&mut n);
-        let titles: Vec<&str> = n.actions.iter().map(|a| a.title.as_str()).collect();
-        assert_eq!(
-            titles,
-            [
-                "Copy ••••••",
-                "复制••••••",
-                "نسخ ••••••",
-                "Snooze 10 min",
-                "Mark as read"
-            ]
+        assert!(n.actions.is_empty(), "no buttons on a hidden notification");
+    }
+
+    #[test]
+    fn commands_only_through_what_the_desktop_was_sent() {
+        let mut n = note("0|com.example.chat|1|null|1", "Sam");
+        n.actions = (0..5)
+            .map(|i| v1::NotificationButton {
+                id: i.to_string(),
+                title: format!("Button {i}"),
+            })
+            .collect();
+        n.reply_action_id = "7".into();
+        let allowed = |command| command_allowed(n.clone(), true, command);
+        assert!(allowed(Command::Dismiss));
+        assert!(allowed(Command::Button("0")));
+        assert!(allowed(Command::Button("2")));
+        assert!(
+            !allowed(Command::Button("3")),
+            "past the buttons the desktop gets"
         );
-        assert!(clamp(&mut n));
-        let ids: Vec<&str> = n.actions.iter().map(|a| a.id.as_str()).collect();
-        assert_eq!(ids, ["0", "1", "2"], "the same buttons, in their places");
+        assert!(!allowed(Command::Button("9")), "no such button");
+        assert!(!allowed(Command::Button("7")), "the reply isn't a button");
+        assert!(allowed(Command::Reply("7")));
+        assert!(!allowed(Command::Reply("0")), "a button isn't the reply");
+        assert!(!allowed(Command::Reply("")));
+
+        let mut no_reply = n.clone();
+        no_reply.reply_action_id.clear();
+        assert!(!command_allowed(no_reply, true, Command::Reply("")));
+
+        let mut no_key = n.clone();
+        no_key.key = "k".repeat(MAX_KEY + 1);
+        assert!(!command_allowed(no_key, true, Command::Dismiss));
+
+        // One hidden for a code takes nothing, not even a dismissal; with
+        // hiding off it goes as it is, and takes what it's sent with.
+        let mut code = n.clone();
+        code.text = "Your verification code is 482913".into();
+        for command in [Command::Dismiss, Command::Button("0"), Command::Reply("7")] {
+            assert!(!command_allowed(code.clone(), true, command), "{command:?}");
+            assert!(command_allowed(code.clone(), false, command), "{command:?}");
+        }
+        let mut on_button = n.clone();
+        on_button.text = "Your verification code is ready".into();
+        on_button.actions[0].title = "Copy 482913".into();
+        assert!(!command_allowed(on_button, true, Command::Button("1")));
     }
 
     #[test]

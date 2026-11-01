@@ -14,6 +14,8 @@ object TawamCore {
     const val LINK_IDLE = 0
     const val LINK_SEARCHING = 1
     const val LINK_CONNECTED = 2
+    /** Still paired, but the desktop didn't accept this phone (phone_core's LinkState::Refused). */
+    const val LINK_REFUSED = 3
 
     // sendClipboard results (phone_core::ClipboardSend).
     const val CLIPBOARD_SENT = 0
@@ -132,10 +134,16 @@ object TawamCore {
         System.loadLibrary("tawam_bridge")
     }
 
+    /** Why the core didn't start (say the Android Keystore failed), or null. Shown on the home screen. */
+    @Volatile
+    var startError: String? = null
+        private set
+
     /** Starts the core, or does nothing if it's running. False if it couldn't start. */
     fun start(context: Context): Boolean {
-        val error = nativeStart(context.filesDir.absolutePath, deviceName(context))
+        val error = nativeStart(context.filesDir.absolutePath, deviceName(context), DeviceKey())
         if (error != null) Log.e(TAG, "core didn't start: $error")
+        startError = error
         return error == null
     }
 
@@ -180,6 +188,25 @@ object TawamCore {
         silent: Boolean,
         icon: ByteArray?,
     )
+
+    /**
+     * Whether the desktop's command ([kind] one of NOTIFY_DISMISS, NOTIFY_ACTION,
+     * NOTIFY_REPLY, through [actionId]) may be carried out on a notification on
+     * the phone now, given as [postNotification] would get it: only if it would
+     * be sent (and not hidden for a code), through a button or reply it would
+     * be sent with.
+     */
+    @JvmStatic external fun notificationCommandAllowed(
+        kind: Int,
+        actionId: String,
+        key: String,
+        packageName: String,
+        title: String,
+        text: String,
+        actionIds: Array<String>,
+        actionTitles: Array<String>,
+        replyActionId: String?,
+    ): Boolean
 
     /** A notification left the phone. */
     @JvmStatic external fun removeNotification(key: String)
@@ -279,7 +306,7 @@ object TawamCore {
     /** Replaces the listener; it's called with the current state right away. Null removes it. */
     @JvmStatic external fun setListener(listener: Listener?)
 
-    @JvmStatic private external fun nativeStart(dataDir: String, deviceName: String): String?
+    @JvmStatic private external fun nativeStart(dataDir: String, deviceName: String, deviceKey: DeviceKey): String?
 
     private fun deviceName(context: Context): String =
         Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME)

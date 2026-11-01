@@ -49,6 +49,14 @@ const WM_SET: u32 = WM_APP + 1;
 /// Other apps hold the clipboard briefly while they write it; try this often.
 const OPEN_TRIES: u32 = 10;
 
+/// Larger images from a phone aren't offered as a bitmap ([`png_to_dib`]):
+/// a PNG's size is whatever its header says, and a few bytes can claim any.
+/// 64 megapixels, twice an 8K screenshot.
+const MAX_PIXELS: u64 = 64 << 20;
+/// Nor ones taking more than this to decode; the decoder's own buffers are
+/// held to it too.
+const MAX_DECODED: usize = 256 << 20;
+
 pub struct Clipboard {
     /// The message-only window, as an integer (`HWND` isn't `Send`).
     window: isize,
@@ -404,11 +412,27 @@ fn dib_to_png(dib: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// A PNG as a 32-bit bottom-up `CF_DIB`, for apps that only paste bitmaps.
+/// `None`, logged, for one over [`MAX_PIXELS`] or [`MAX_DECODED`].
 fn png_to_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
+    let limits = png::Limits { bytes: MAX_DECODED };
+    let mut decoder = png::Decoder::new_with_limits(std::io::Cursor::new(png_bytes), limits);
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()?];
+    let mut reader = match decoder.read_info() {
+        Ok(reader) => reader,
+        Err(png::DecodingError::LimitsExceeded) => return too_large(),
+        Err(_) => return None,
+    };
+    // The size is the header's say-so: checked before anything's allocated.
+    let pixels = u64::from(reader.info().width) * u64::from(reader.info().height);
+    let Some(size) = reader
+        .output_buffer_size()
+        .filter(|&size| pixels <= MAX_PIXELS && size <= MAX_DECODED)
+    else {
+        return too_large();
+    };
+    let mut buf = Vec::new();
+    buf.try_reserve_exact(size).ok()?;
+    buf.resize(size, 0);
     let info = reader.next_frame(&mut buf).ok()?;
     let (width, height) = (info.width as usize, info.height as usize);
     let channels = match info.color_type {
@@ -428,7 +452,9 @@ fn png_to_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
         biSizeImage: (width * height * 4) as u32,
         ..Default::default()
     };
-    let mut dib = Vec::with_capacity(header.biSize as usize + width * height * 4);
+    let mut dib = Vec::new();
+    dib.try_reserve_exact(header.biSize as usize + width * height * 4)
+        .ok()?;
     dib.extend_from_slice(unsafe {
         std::slice::from_raw_parts(
             &header as *const BITMAPINFOHEADER as *const u8,
@@ -448,6 +474,12 @@ fn png_to_dib(png_bytes: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(dib)
+}
+
+/// [`png_to_dib`] refusing an image for its size.
+fn too_large<T>() -> Option<T> {
+    eprintln!("clipboard: image not offered as a bitmap: over 64 megapixels or 256 MB decoded");
+    None
 }
 
 #[cfg(test)]
@@ -473,6 +505,45 @@ mod tests {
         let again = dib_to_png(&dib).unwrap();
         let dib_again = png_to_dib(&again).unwrap();
         assert_eq!(dib, dib_again);
+    }
+
+    #[test]
+    fn png_claiming_terabytes_is_refused() {
+        // A header saying 10000 × 2000000000 RGBA (80 TB), and an empty
+        // zlib stream: 68 bytes.
+        let mut png_bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png_bytes, 10_000, 2_000_000_000);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_chunk(
+                    png::chunk::IDAT,
+                    &[
+                        0x78, 0x01, 0x01, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00, 0x00, 0x01,
+                    ],
+                )
+                .unwrap();
+        }
+        assert!(png_to_dib(&png_bytes).is_none());
+    }
+
+    #[test]
+    fn png_over_64_megapixels_is_refused() {
+        // One bit a pixel: 64 MB decoded, but its bitmap would take 256.
+        let (width, height) = (8193, 8193);
+        let mut png_bytes = Vec::new();
+        {
+            let mut encoder = png::Encoder::new(&mut png_bytes, width, height);
+            encoder.set_color(png::ColorType::Grayscale);
+            encoder.set_depth(png::BitDepth::One);
+            let mut writer = encoder.write_header().unwrap();
+            writer
+                .write_image_data(&vec![0; (width as usize).div_ceil(8) * height as usize])
+                .unwrap();
+        }
+        assert!(png_to_dib(&png_bytes).is_none());
     }
 
     #[test]

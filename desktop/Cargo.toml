@@ -54,6 +54,8 @@ windows = { version = "0.62", features = [
   "Win32_Media_Audio",
   "Win32_Security",
   "Win32_Security_Authorization",
+  # The device key, sealed with DPAPI (src/windows/keyring.rs).
+  "Win32_Security_Cryptography",
   "Win32_Storage_EnhancedStorage",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",

@@ -86,12 +86,15 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
   secret-visibility notifications are never forwarded. Password managers, authenticators, banks
   and wallets are off until the user turns them on (a list of known apps plus words like "bank"
   in the package name; best effort). Notifications that look like one-time codes (4–8 digits
-  next to a word like "code" or "verification") go with their text hidden, unless the user turns
-  that off.
+  next to a word like "code" or "verification") go with their text hidden and without their
+  buttons, unless the user turns that off.
 - Android 15+ redacts sensitive notification contents (one-time codes etc.) for listeners like
   Tawam; we don't ask to bypass that.
 - The desktop can only dismiss, press a button on, or reply to notifications of apps the user still
-  allows, and only to ones that are still on the phone. Logs record only that it happened.
+  allows, and only to ones that are still on the phone. Android checks each command against the
+  notification as it is on the phone now: one the phone wouldn't send (Tawam's own, ongoing,
+  local-only, secret-visibility) or would send hidden for a code takes none, and only a button or
+  reply the desktop would be sent with can be used. Logs record only that it happened.
 - Files from the other device are taken only from a confirmed peer, only into the Tawam folder
   (`~/Downloads/Tawam`, `Download/Tawam`), with every name cleaned (no `..`, no absolute paths,
   no hidden files), never overwriting, and only after a BLAKE3 check of the whole file. Nothing
@@ -102,8 +105,34 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
 
 | Platform | Private key | Trusted peers |
 | --- | --- | --- |
-| Android | Generated in Rust, then encrypted with an AES-256-GCM key that lives in the **Android Keystore** (non-exportable, StrongBox when available). Only the ciphertext is on disk, in app-private storage, excluded from cloud backup (`android:allowBackup="false"`, data extraction rules) | App-private storage, excluded from backup |
-| Linux | **Secret Service** (GNOME Keyring / KWallet) via `oo7`, using the Secret portal under Flatpak. Fallback when no secret service exists: a file with mode `0600` in `$XDG_DATA_HOME/tawam/`, with a warning in diagnostics | `$XDG_DATA_HOME/tawam/peers.json`, mode `0600` |
+| Android | Generated in Rust, then sealed (AES-256-GCM) with a key that lives in the **Android Keystore** and never leaves it: in StrongBox when the phone has one, else in the phone's regular Keystore (the TEE on most phones) (`DeviceKey.kt`). `filesDir/tawam/identity.json` holds only the certificate and the sealed key (IV, ciphertext, tag), in app-private storage excluded from backup (`android:allowBackup="false"`, data extraction rules). A copy of the file is useless off the phone; code running as Tawam on it can still unseal the key. A plain-text key file from an earlier build is deleted unread and a new identity made (pair again). If the Keystore can't seal or unseal the key, the core doesn't start and the home screen says why: no new identity is made over a key it can't unseal | App-private storage, excluded from backup |
+| Linux | **Secret Service**, else a file with mode `0600`: see below | `$XDG_DATA_HOME/tawam/peers.json`, mode `0600` |
+| Windows | Sealed with **DPAPI** for the current user (`CryptProtectData`, never showing UI). `%LOCALAPPDATA%\Tawam\identity.json` holds only the certificate and the sealed key: useless to other users and on other machines, but any program running as the user can unseal it. A plain-text key file from an earlier build is deleted unread and a new identity made (pair again). If DPAPI can't unseal the key, `tawamd` doesn't start | `%LOCALAPPDATA%\Tawam\peers.json`, in the user's own folder |
+
+On Linux, `tawamd` keeps the key in the **Secret Service** (GNOME Keyring, KWallet, KeePassXC…),
+talking to it over the session bus (`desktop/src/keyring.rs`):
+
+- The key is one item, labelled "Tawam device key", in the default keyring, with attributes
+  `xdg:schema` = `app.tawam.DeviceKey` and `state` = the state folder.
+  `$XDG_DATA_HOME/tawam/identity.json` then holds only the certificate and says the key is in the
+  Secret Service. A locked keyring shows its unlock dialog.
+- The Secret Service has no per-app access control: while the keyring is unlocked, any program of
+  the user that can talk to it can read or replace the item, including sandboxed (Flatpak) apps
+  that were granted `org.freedesktop.secrets` and can't read the state folder. The key crosses the
+  session bus unencrypted (a "plain" session), between `tawamd` and the Secret Service.
+- The calls get 5 s in all, plus up to 30 s for each dialog the user has to answer, so the Secret
+  Service can't hold `tawamd` up for long.
+- Once the key is there, if the Secret Service doesn't answer, stays locked, no longer has the key
+  or has another one, `tawamd` doesn't start (the error says why): it never makes a new identity
+  while the old one may still be there. After an unlock dialog the user dismissed or left
+  unanswered, systemd doesn't restart it, so the dialog doesn't keep coming back; opening Tawam
+  starts it again. To start over with a new identity (and pair again), delete `identity.json`.
+- **Fallback**, when no Secret Service takes the key (none running, no answer in time, an error,
+  or the user doesn't unlock it): the key is kept in `identity.json` in plain text, mode `0600`,
+  readable only by the user, as ssh keys are, and `tawamd` logs a warning. Each start tries again
+  to move it into the Secret Service, which replaces the file.
+- Without `identity.json`, `tawamd` makes a new identity, replacing whatever the item held for
+  that folder. A leftover `identity.json.tmp` from an interrupted write is deleted.
 
 Why not keep the key inside the Keystore and sign there: rustls would have to call into the Keystore
 for every handshake signature through JNI. Possible later; wrapping the key gets most of the benefit

@@ -6,7 +6,9 @@
 //! silently), the new connection replaces the old one.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use quinn::{Connection, RecvStream, SendStream};
 use tokio::sync::mpsc;
@@ -21,6 +23,7 @@ use crate::identity::DeviceId;
 use crate::outbox::{DeliveryId, Outbox, OutboxError};
 use crate::protocol::v1::{Pong, Unpair};
 use crate::protocol::{Body, Envelope};
+use crate::transport::TransportError;
 use crate::transport::desktop::{Accepted, Desktop};
 use crate::transport::session::Session;
 use crate::trust::TrustedPeer;
@@ -53,9 +56,63 @@ pub enum DesktopEvent {
         stream: RecvStream,
     },
     /// A connection attempt that didn't make it (refused, timed out, bad pairing).
+    /// At most one a minute per remote address and 20 a minute in all:
+    /// anyone who can reach the port can make attempts fail.
     ConnectionFailed {
         reason: String,
     },
+    /// `count` more attempts failed than were reported one by one. Sent a
+    /// minute after the first of them.
+    FailuresSuppressed {
+        count: u64,
+    },
+}
+
+/// How failed attempts are reported: see [`FailureLimit`].
+const FAILURE_WINDOW: Duration = Duration::from_secs(60);
+const FAILURES_PER_WINDOW: usize = 20;
+
+/// Decides which failed attempts get a [`DesktopEvent::ConnectionFailed`]:
+/// at most one per remote address in any [`FAILURE_WINDOW`], and
+/// [`FAILURES_PER_WINDOW`] in all. The rest are only counted.
+#[derive(Default)]
+struct FailureLimit {
+    /// When each address last had a failure reported, for those reported
+    /// within the last window. An address is in here at most once, so this
+    /// is also how many were reported in the last window.
+    reported: HashMap<IpAddr, Instant>,
+    /// Failures not reported since the last summary.
+    suppressed: u64,
+}
+
+#[derive(Debug, PartialEq)]
+enum Verdict {
+    Report,
+    /// Counted. `first` if it's the first since the last summary: the next
+    /// summary is due a window from now.
+    Suppress {
+        first: bool,
+    },
+}
+
+impl FailureLimit {
+    fn check(&mut self, from: IpAddr, now: Instant) -> Verdict {
+        self.reported
+            .retain(|_, at| now.saturating_duration_since(*at) < FAILURE_WINDOW);
+        if self.reported.len() < FAILURES_PER_WINDOW && !self.reported.contains_key(&from) {
+            self.reported.insert(from, now);
+            return Verdict::Report;
+        }
+        self.suppressed += 1;
+        Verdict::Suppress {
+            first: self.suppressed == 1,
+        }
+    }
+
+    /// How many were suppressed since the last summary; starts counting again.
+    fn take_suppressed(&mut self) -> u64 {
+        std::mem::take(&mut self.suppressed)
+    }
 }
 
 enum PeerCommand {
@@ -82,6 +139,7 @@ pub struct DesktopHub {
     next_generation: Mutex<u64>,
     events: mpsc::UnboundedSender<DesktopEvent>,
     accept_task: Mutex<Option<JoinHandle<()>>>,
+    failures: Mutex<FailureLimit>,
 }
 
 impl DesktopHub {
@@ -101,12 +159,14 @@ impl DesktopHub {
             next_generation: Mutex::new(0),
             events,
             accept_task: Mutex::new(None),
+            failures: Mutex::new(FailureLimit::default()),
         });
         let accepting = hub.clone();
         let task = tokio::spawn(async move {
             while let Some(incoming) = accepting.desktop.accept().await {
                 let hub = accepting.clone();
                 tokio::spawn(async move {
+                    let from = incoming.remote_address().ip();
                     match incoming.establish().await {
                         Ok(Accepted::Paired { session, peer }) => {
                             hub.emit(DesktopEvent::Paired(peer));
@@ -116,9 +176,7 @@ impl DesktopHub {
                             hub.serve(session, Some(confirmed)).await;
                         }
                         Err(e) if e.is_abandoned() => {}
-                        Err(e) => hub.emit(DesktopEvent::ConnectionFailed {
-                            reason: e.to_string(),
-                        }),
+                        Err(e) => hub.connection_failed(from, &e),
                     }
                 });
             }
@@ -209,6 +267,34 @@ impl DesktopHub {
 
     fn emit(&self, event: DesktopEvent) {
         let _ = self.events.send(event);
+    }
+
+    /// Reports an attempt from `from` that failed, unless [`FailureLimit`]
+    /// says it's one too many; those are summed up a window later.
+    fn connection_failed(self: &Arc<Self>, from: IpAddr, error: &TransportError) {
+        let verdict = self
+            .failures
+            .lock()
+            .expect("lock")
+            .check(from, Instant::now());
+        match verdict {
+            Verdict::Report => self.emit(DesktopEvent::ConnectionFailed {
+                reason: error.to_string(),
+            }),
+            Verdict::Suppress { first: true } => {
+                let hub = Arc::downgrade(self);
+                tokio::spawn(async move {
+                    tokio::time::sleep(FAILURE_WINDOW).await;
+                    if let Some(hub) = hub.upgrade() {
+                        let count = hub.failures.lock().expect("lock").take_suppressed();
+                        if count > 0 {
+                            hub.emit(DesktopEvent::FailuresSuppressed { count });
+                        }
+                    }
+                });
+            }
+            Verdict::Suppress { first: false } => {}
+        }
     }
 
     /// Registers this connection as the phone's current one, replacing any older one.
@@ -380,5 +466,61 @@ impl DesktopHub {
             End::Replaced => {}
             End::Lost | End::Shutdown => self.emit(DesktopEvent::Disconnected { peer }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+
+    fn ip(last: u8) -> IpAddr {
+        IpAddr::V4(Ipv4Addr::new(192, 168, 1, last))
+    }
+
+    const REPORT: Verdict = Verdict::Report;
+    const FIRST: Verdict = Verdict::Suppress { first: true };
+    const MORE: Verdict = Verdict::Suppress { first: false };
+
+    #[test]
+    fn one_failure_a_window_per_address() {
+        let mut limit = FailureLimit::default();
+        let t0 = Instant::now();
+        let second = Duration::from_secs(1);
+        assert_eq!(limit.check(ip(7), t0), REPORT);
+        assert_eq!(limit.check(ip(7), t0 + second), FIRST);
+        assert_eq!(limit.check(ip(7), t0 + 59 * second), MORE);
+        // Others aren't held up by it.
+        assert_eq!(limit.check(ip(8), t0 + 59 * second), REPORT);
+        assert_eq!(limit.take_suppressed(), 2);
+        assert_eq!(limit.check(ip(7), t0 + FAILURE_WINDOW), REPORT);
+        assert_eq!(limit.check(ip(7), t0 + FAILURE_WINDOW), FIRST);
+        assert_eq!(limit.take_suppressed(), 1);
+        assert_eq!(limit.take_suppressed(), 0);
+    }
+
+    #[test]
+    fn at_most_so_many_failures_a_window_in_all() {
+        let mut limit = FailureLimit::default();
+        let t0 = Instant::now();
+        let second = Duration::from_secs(1);
+        for i in 0..FAILURES_PER_WINDOW {
+            let at = t0 + second * i as u32;
+            assert_eq!(limit.check(ip(i as u8), at), REPORT);
+        }
+        // A flood from ever-new addresses (spoofed, say) gets no further.
+        let busy = t0 + 30 * second;
+        assert_eq!(limit.check(ip(100), busy), FIRST);
+        for last in 101..=250 {
+            assert_eq!(limit.check(ip(last), busy), MORE);
+        }
+        assert_eq!(limit.take_suppressed(), 151);
+        // As the first reports age out, room comes back one by one.
+        assert_eq!(limit.check(ip(200), t0 + FAILURE_WINDOW), REPORT);
+        assert_eq!(limit.check(ip(201), t0 + FAILURE_WINDOW), FIRST);
+        assert_eq!(limit.check(ip(201), t0 + FAILURE_WINDOW + second), REPORT);
+        // Only addresses reported within the window are remembered.
+        assert_eq!(limit.reported.len(), FAILURES_PER_WINDOW);
     }
 }

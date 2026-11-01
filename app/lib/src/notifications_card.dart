@@ -151,7 +151,7 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
           title: const Text('Hide one-time codes'),
           subtitle: const Text(
             'Notifications that look like a login or verification code show '
-            'on the desktop without their text',
+            'on the desktop without their text or buttons',
           ),
           value: _hideCodes ?? true,
           onChanged: _hideCodes == null

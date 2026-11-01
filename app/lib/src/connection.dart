@@ -23,6 +23,7 @@ TawamMarkState markStateFor(PhoneState state) => switch (state.link) {
   LinkState.searching when state.attempt >= _offlineAfterAttempts =>
     TawamMarkState.offline,
   LinkState.searching => TawamMarkState.searching,
+  LinkState.refused => TawamMarkState.offline,
 };
 
 /// The phone's home: pairing when unpaired; once paired, how the link is
@@ -166,7 +167,15 @@ class _LinkBand extends StatelessWidget {
     final lastConnected = state.lastConnectedMs == null
         ? null
         : 'Last together ${timeAgo(DateTime.fromMillisecondsSinceEpoch(state.lastConnectedMs!))}.';
+    // A refusal is no proof the desktop unpaired this phone (anyone on the
+    // network can send one), so the pairing stays until the user forgets it.
+    final refused = state.link == LinkState.refused;
     final (title, detail) = switch (mark) {
+      _ when refused => (
+        '${desktop.name} didn’t accept this phone',
+        'If it was unpaired there, forget it here and pair again. Until '
+            'then, Tawam keeps trying.',
+      ),
       TawamMarkState.connected => (
         'Together with ${desktop.name}',
         [
@@ -218,7 +227,15 @@ class _LinkBand extends StatelessWidget {
               ),
             ),
           ],
-          if (mark == TawamMarkState.offline) ...[
+          if (refused) ...[
+            const SizedBox(height: Space.s),
+            TextButton.icon(
+              key: const Key('forget-desktop'),
+              icon: const Icon(Icons.link_off_rounded),
+              label: Text('Forget ${desktop.name}'),
+              onPressed: () => _forget(context, desktop.name),
+            ),
+          ] else if (mark == TawamMarkState.offline) ...[
             const SizedBox(height: Space.s),
             TextButton.icon(
               key: const Key('open-diagnostics'),
@@ -230,6 +247,31 @@ class _LinkBand extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// Asks, then forgets the desktop that didn't accept this phone.
+  Future<void> _forget(BuildContext context, String name) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Forget $name?'),
+        content: Text(
+          'This phone forgets $name. To connect again, pair again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('forget-confirm'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Forget'),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) await unpair();
   }
 }
 

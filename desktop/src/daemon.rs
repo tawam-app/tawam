@@ -1414,10 +1414,14 @@ impl Daemon {
             return;
         };
         match action {
-            "default" | "open" if paths.len() == 1 => files::open(first),
+            "default" | "open" if paths.len() == 1 && !files::might_run(first) => {
+                files::open(first)
+            }
             // Several files: their folder.
-            "default" | "open" => files::open(first.parent().unwrap_or(first)),
-            "show" => {
+            "default" | "open" if paths.len() > 1 => files::open(first.parent().unwrap_or(first)),
+            // A program or script is shown, not opened: one click shouldn't
+            // run what a phone sent.
+            "default" | "open" | "show" => {
                 let daemon = self.clone();
                 tokio::spawn(async move {
                     let _ = daemon.show_transfer(&id).await;
@@ -1751,6 +1755,10 @@ impl Daemon {
                 }
                 DesktopEvent::ConnectionFailed { reason } => {
                     self.log(format!("connection failed: {reason}"));
+                    continue;
+                }
+                DesktopEvent::FailuresSuppressed { count } => {
+                    self.log(format!("connection failed: {count} more suppressed"));
                     continue;
                 }
             }

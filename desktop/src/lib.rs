@@ -6,7 +6,8 @@
 //!
 //! The daemon itself ([`daemon`]) is the same on both; what differs is behind
 //! the platform modules: the clipboard, notifications, files, links, the tray,
-//! the file managers' menus, the media players and Do Not Disturb. Windows' own are in `src/windows/`.
+//! the file managers' menus, the media players, Do Not Disturb and where the
+//! device key is kept ([`keyring`]). Windows' own are in `src/windows/`.
 
 pub mod clipboard;
 pub mod daemon;
@@ -19,6 +20,8 @@ pub mod files;
 #[cfg(windows)]
 #[path = "windows/ipc.rs"]
 pub mod ipc;
+#[cfg_attr(windows, path = "windows/keyring.rs")]
+pub mod keyring;
 pub mod links;
 #[cfg_attr(windows, path = "windows/media.rs")]
 pub mod mpris;

@@ -39,8 +39,16 @@ pub enum LinkStatus {
         addr: SocketAddr,
         rtt: Option<Duration>,
     },
-    /// The pairing is over: unpaired from either side, or the desktop refused
-    /// us. The desktop is no longer in the trust store; pair again to continue.
+    /// The last attempt was refused: "the desktop didn't accept this phone".
+    /// It may have unpaired this phone while it was away, but anyone on the
+    /// network can send such a refusal before the desktop has proven who it
+    /// is, so it's no proof: the pairing (and the outbox) is kept and the link
+    /// keeps trying, `Connected` again once the desktop answers. Forgetting
+    /// the desktop is up to the user ([`PhoneLink::unpair`]).
+    Refused,
+    /// The pairing is over: unpaired on this phone, or by the desktop over a
+    /// connection. The desktop is no longer in the trust store; pair again to
+    /// continue.
     Unpaired,
     /// [`PhoneLink::shutdown`] was called.
     Stopped,
@@ -345,8 +353,8 @@ enum End {
     UnpairedByDesktop,
     /// We sent `Unpair`; linger so the desktop gets to read it.
     UnpairedByUs,
-    /// The desktop refused us when reconnecting (it unpaired while we were away).
-    Refused,
+    /// The desktop isn't in the trust store (any more).
+    NotPaired,
     Shutdown,
 }
 
@@ -378,9 +386,14 @@ impl Supervisor {
     async fn run(mut self) {
         let mut backoff = Backoff::new(self.config.max_backoff);
         let mut attempt = 0;
+        // Whether the last attempt was refused; the status says so until an
+        // attempt ends otherwise.
+        let mut refused = false;
         loop {
             attempt += 1;
-            self.status.send_replace(LinkStatus::Searching { attempt });
+            if !refused {
+                self.status.send_replace(LinkStatus::Searching { attempt });
+            }
             let tried = candidate_addrs(
                 self.phone.last_addr(&self.desktop),
                 &self.manual,
@@ -406,17 +419,24 @@ impl Supervisor {
                 Ok(session) => {
                     *self.failure.lock().expect("lock") = None;
                     attempt = 0;
+                    refused = false;
                     backoff.reset();
                     self.serve(session).await
                 }
-                // The desktop itself refused us: it no longer trusts this phone
-                // (unpaired while we were away). Forget it to match.
-                Err(TransportError::Refused) => {
-                    self.forget();
-                    End::Refused
-                }
-                Err(TransportError::NotPaired) => End::Refused,
+                Err(TransportError::NotPaired) => End::NotPaired,
                 Err(e) => {
+                    // A certificate refusal: the desktop may have unpaired this
+                    // phone while it was away. But it can come from anyone who
+                    // answers, before the desktop has proven who it is, so it's
+                    // no reason to forget the desktop: say so, keep the pairing
+                    // and keep trying. Unpairing is up to the user.
+                    let was_refused = refused;
+                    refused = matches!(e, TransportError::Refused);
+                    if refused && !was_refused {
+                        self.status.send_replace(LinkStatus::Refused);
+                    } else if was_refused && !refused {
+                        self.status.send_replace(LinkStatus::Searching { attempt });
+                    }
                     let kind = if tried.is_empty() {
                         FailureKind::NoAddress
                     } else {
@@ -440,7 +460,7 @@ impl Supervisor {
             };
             match end {
                 End::Lost => {}
-                End::UnpairedByDesktop | End::UnpairedByUs | End::Refused => {
+                End::UnpairedByDesktop | End::UnpairedByUs | End::NotPaired => {
                     self.status.send_replace(LinkStatus::Unpaired);
                     return self.wait_for_shutdown().await;
                 }
@@ -686,7 +706,7 @@ impl Supervisor {
         *self.connection.lock().expect("lock") = None;
         bulk_task.abort();
         match end {
-            End::Lost | End::UnpairedByDesktop | End::Refused => sender.abort(),
+            End::Lost | End::UnpairedByDesktop | End::NotPaired => sender.abort(),
             End::UnpairedByUs | End::Shutdown => sender.close().await,
         }
         // Only now: dropping an unfinished reader tells the desktop to stop

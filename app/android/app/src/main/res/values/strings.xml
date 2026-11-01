@@ -5,6 +5,7 @@
     <string name="your_desktop">your desktop</string>
     <string name="status_connected">Connected to %1$s</string>
     <string name="status_searching">Looking for %1$s…</string>
+    <string name="status_refused">%1$s didn\'t accept this phone</string>
     <string name="status_starting">Starting…</string>
     <string name="send_clipboard">Send clipboard</string>
     <string name="send_to_desktop">Send to desktop</string>

@@ -190,7 +190,7 @@ core, which forwards them unchanged. Decoding happens only on the desktop.
 
 | Data | Android | Linux |
 | --- | --- | --- |
-| Device private key | Encrypted with a non-exportable Android Keystore AES key, stored in app-private files | Secret Service (via the Secret portal under Flatpak); `0600` file fallback |
+| Device private key | Sealed with a non-exportable Android Keystore AES-256-GCM key; `filesDir/tawam/identity.json` holds the certificate and the sealed key | Secret Service, `identity.json` holding just the certificate; a `0600` file when no Secret Service takes it ([security.md](security.md#keys-and-secrets-at-rest)). Windows: sealed with DPAPI |
 | Trusted peers (fingerprints, names) | `filesDir/tawam/peers.json` | `$XDG_DATA_HOME/tawam/peers.json` |
 | Outbox | `filesDir/tawam/outbox/` | `$XDG_DATA_HOME/tawam/outbox/` (with `tawamd`'s other state) |
 | Settings | Shared via core (`settings.json`) so service and UI agree | same |

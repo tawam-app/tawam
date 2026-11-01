@@ -178,9 +178,10 @@ impl Phone {
 
     /// Reconnects to a paired desktop, trying addresses best first (see
     /// [`candidate_addrs`]): the last one that worked, then `manual`, then
-    /// `discovered`. A different device at an address is skipped; a refusal
-    /// from the desktop itself ends the search, since every other address
-    /// would be the same desktop saying the same thing.
+    /// `discovered`. A different device at an address is skipped, and so is a
+    /// refusal: it can come from whoever answers there, before the desktop
+    /// has proven who it is, so the desktop may still be at another address.
+    /// `Refused` only if no address connected and one of them refused.
     pub async fn reconnect(
         &self,
         desktop: DeviceId,
@@ -189,17 +190,21 @@ impl Phone {
     ) -> Result<Session, TransportError> {
         let last = self.last_addr(&desktop);
         let mut last_error = TransportError::Unreachable;
+        let mut refused = false;
         for addr in candidate_addrs(last, manual, discovered) {
             match tokio::time::timeout(PER_ADDRESS_TIMEOUT, self.connect(addr, desktop)).await {
                 Ok(Ok(session)) => return Ok(session),
-                Ok(Err(e @ (TransportError::Refused | TransportError::NotPaired))) => {
-                    return Err(e);
-                }
+                Ok(Err(TransportError::NotPaired)) => return Err(TransportError::NotPaired),
+                Ok(Err(TransportError::Refused)) => refused = true,
                 Ok(Err(e)) => last_error = e,
                 Err(_) => last_error = TransportError::Timeout,
             }
         }
-        Err(last_error)
+        Err(if refused {
+            TransportError::Refused
+        } else {
+            last_error
+        })
     }
 
     /// Connects to a paired desktop at one address.

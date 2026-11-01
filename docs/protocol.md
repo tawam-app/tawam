@@ -57,8 +57,8 @@ The display name lives in TXT rather than the instance name, so names with space
 Arabic never collide or need escaping.
 
 To reconnect, the phone tries addresses in this order (`discovery::candidate_addrs`), stopping at the
-first that answers, or at the first certificate refusal (another address is the same desktop
-saying the same thing):
+first that connects. A certificate refusal doesn't stop it: it can come from whoever answers at
+that address, before the desktop has proven who it is (see [Unpairing](#unpairing)):
 
 1. The **last-known address** for that desktop, at once, without waiting for mDNS: it's right most
    of the time and much faster.
@@ -66,7 +66,8 @@ saying the same thing):
 3. Addresses from **mDNS** for the desktop whose short ID matches; IPv4 before IPv6.
 
 Discovery only suggests addresses. The TLS pin checks the full device ID, so a spoofed mDNS record
-costs one failed attempt and nothing more. On Android, browsing needs a
+costs failed attempts (and, if it refuses the phone, a "didn't accept this phone" notice meanwhile)
+but never the pairing. On Android, browsing needs a
 `WifiManager.MulticastLock`, held by the app while it looks for desktops.
 
 ## Identity
@@ -122,8 +123,10 @@ path uses a PAKE:
 ### Unpairing
 
 Either side sends `Unpair {}` if connected, then deletes the peer. A device that receives a
-connection from an unknown or removed ID (outside pairing mode) closes it with error `UNKNOWN_PEER`;
-the phone shows "This desktop no longer trusts this phone — pair again".
+connection from an unknown or removed ID (outside pairing mode) closes it with error `UNKNOWN_PEER`.
+The phone shows "<desktop> didn't accept this phone" with a button to forget it, but keeps the
+pairing (and its outbox) and keeps trying: anyone on the network can send such a refusal before the
+desktop has proven who it is, so it's no proof that the desktop unpaired the phone.
 
 ## Connection lifecycle
 
@@ -281,8 +284,9 @@ built yet are sketched here and get their messages when they're built.
   desktop → phone when the user dismisses it there (outbox-backed). A dismissal from the desktop
   isn't echoed back.
 - `NotificationAction { key, action_id }`, `NotificationReply { key, action_id, text }` (text up to
-  4 KiB): desktop → phone, outbox-backed. The phone acts only on notifications still there, of apps
-  still allowed.
+  4 KiB): desktop → phone, outbox-backed. The phone acts on these and on dismissals only for
+  notifications still there, of apps still allowed, that it would send now and not hidden for a
+  code, and only through a button or reply it would send with them.
 - Rules: `core/src/notifications.rs`.
 
 **Do Not Disturb** (implemented; Envelope field 34)

@@ -15,6 +15,10 @@ pub enum LinkState {
     /// Paired, trying to reach the desktop.
     Searching,
     Connected,
+    /// Paired, but the last attempt was refused: "the desktop didn't accept
+    /// this phone". No proof it unpaired this phone, so the pairing is kept
+    /// and the link keeps trying; the user can forget the desktop (`unpair`).
+    Refused,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

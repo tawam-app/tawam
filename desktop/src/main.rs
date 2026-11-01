@@ -25,7 +25,7 @@ use std::time::Duration;
 use tawam_core::Platform;
 use tawam_core::discovery::{Advertisement, Advertiser};
 use tawam_core::eventlog::EventLog;
-use tawam_core::identity::{FileKeyStore, load_or_create};
+use tawam_core::identity::DeviceIdentity;
 use tawam_core::link::LinkConfig;
 use tawam_core::outbox::Outbox;
 use tawam_core::protocol::LocalInfo;
@@ -49,6 +49,30 @@ const PLATFORM: Platform = if cfg!(windows) {
 
 /// How long phones get to read our goodbye before we exit.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(600);
+
+/// Exit status when the device key is in the Secret Service and the user
+/// didn't unlock it: tawamd.service doesn't restart on it
+/// (`RestartPreventExitStatus`), which would only show the dialog again.
+#[cfg(not(windows))]
+const EXIT_KEYRING_LOCKED: u8 = 4;
+
+/// Why `tawamd` stopped, and the exit status that says so.
+struct Exit {
+    message: String,
+    status: u8,
+}
+
+impl From<String> for Exit {
+    fn from(message: String) -> Self {
+        Self { message, status: 1 }
+    }
+}
+
+impl From<&str> for Exit {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
 
 struct Args {
     state: Option<PathBuf>,
@@ -87,15 +111,17 @@ fn parse_args() -> Result<Args, String> {
 #[tokio::main]
 async fn main() -> ExitCode {
     let result = if std::env::args().nth(1).as_deref() == Some("send") {
-        send(std::env::args().skip(2).collect()).await
+        send(std::env::args().skip(2).collect())
+            .await
+            .map_err(Exit::from)
     } else {
         run().await
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("tawamd: {e}");
-            ExitCode::FAILURE
+            eprintln!("tawamd: {}", e.message);
+            ExitCode::from(e.status)
         }
     }
 }
@@ -144,7 +170,7 @@ async fn send(args: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-async fn run() -> Result<(), String> {
+async fn run() -> Result<(), Exit> {
     let args = parse_args()?;
     let state = args
         .state
@@ -157,8 +183,7 @@ async fn run() -> Result<(), String> {
     let name = args.name.unwrap_or_else(tawam_desktop::device_name);
 
     let instance = claim_instance().await?;
-    let identity = load_or_create(&FileKeyStore::new(state.join("identity.json")))
-        .map_err(|e| format!("device identity: {e}"))?;
+    let (identity, key_note) = instance.identity(&state).await?;
     let trust =
         TrustStore::open(state.join("peers.json")).map_err(|e| format!("paired devices: {e}"))?;
     let id = identity.id();
@@ -181,6 +206,9 @@ async fn run() -> Result<(), String> {
         Outbox::open(state.join("outbox")),
         event_log(&state),
     );
+    if let Some(note) = key_note {
+        daemon.log(note);
+    }
     daemon.load_settings(SettingsFile::new(state.join("settings.json")));
     if let Err(e) = daemon.watch_clipboard() {
         daemon.log(format!("clipboard sync unavailable: {e}"));
@@ -247,6 +275,25 @@ async fn claim_instance() -> Result<Instance, String> {
 
 #[cfg(not(windows))]
 impl Instance {
+    /// This desktop's identity, its key in the Secret Service
+    /// (`tawam_desktop::keyring`), and what to log about where the key is.
+    async fn identity(
+        &self,
+        state: &std::path::Path,
+    ) -> Result<(DeviceIdentity, Option<String>), Exit> {
+        match tawam_desktop::keyring::load_or_create(&self.bus, state).await {
+            Ok(loaded) => Ok((loaded.identity, loaded.note)),
+            Err(failed) => Err(Exit {
+                message: format!("device identity: {failed}"),
+                status: if failed.stayed_locked {
+                    EXIT_KEYRING_LOCKED
+                } else {
+                    1
+                },
+            }),
+        }
+    }
+
     /// Notifications, Do Not Disturb, media and files through the desktop's
     /// D-Bus services, then `app.tawam.Desktop.Daemon` on the bus.
     async fn serve(&self, daemon: &Arc<Daemon>, state: &std::path::Path) -> Result<(), String> {
@@ -300,6 +347,18 @@ async fn claim_instance() -> Result<Instance, String> {
 
 #[cfg(windows)]
 impl Instance {
+    /// This desktop's identity, its key sealed with DPAPI
+    /// (`tawam_desktop::keyring`).
+    async fn identity(
+        &self,
+        state: &std::path::Path,
+    ) -> Result<(DeviceIdentity, Option<String>), Exit> {
+        use tawam_core::identity::{SealedKeyStore, load_or_create};
+        let store = SealedKeyStore::new(state.join("identity.json"), tawam_desktop::keyring::Dpapi);
+        let identity = load_or_create(&store).map_err(|e| format!("device identity: {e}"))?;
+        Ok((identity, None))
+    }
+
     /// Toasts, Do Not Disturb, media and files, then the interface for
     /// clients over loopback.
     async fn serve(&self, daemon: &Arc<Daemon>, state: &std::path::Path) -> Result<(), String> {

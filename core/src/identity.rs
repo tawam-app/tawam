@@ -5,13 +5,15 @@
 //! name, address or certificate field.
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use data_encoding::{BASE32_NOPAD, BASE64URL_NOPAD, HEXLOWER};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ED25519, PublicKeyData};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
+/// What a [`KeySealer`] hands back the private key in: wiped from memory on drop.
+pub use zeroize::Zeroizing;
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 use crate::fsutil;
 
@@ -29,6 +31,10 @@ pub enum IdentityError {
     Corrupt(String),
     #[error("couldn't read or write the identity: {0}")]
     Io(#[from] std::io::Error),
+    /// The platform's keystore (Android Keystore, Secret Service, DPAPI)
+    /// couldn't keep or give back the private key.
+    #[error("the keystore that holds the device key failed: {0}")]
+    Keystore(String),
 }
 
 /// SHA-256 of a device's SubjectPublicKeyInfo. The only thing trust is pinned to.
@@ -171,9 +177,10 @@ impl fmt::Debug for DeviceIdentity {
     }
 }
 
-/// Where the identity is kept. Platforms provide secure implementations
-/// (Android Keystore wrapping, Linux Secret Service); [`FileKeyStore`] is the
-/// fallback and [`MemoryKeyStore`] is for tests.
+/// Where the identity is kept: [`SealedKeyStore`] on Android (Keystore) and
+/// Windows (DPAPI); on Linux, `tawamd` keeps the key in the Secret Service,
+/// with [`FileKeyStore`] as the fallback (desktop/src/keyring.rs).
+/// [`MemoryKeyStore`] is for tests.
 pub trait KeyStore {
     fn load(&self) -> Result<Option<DeviceIdentity>, IdentityError>;
     fn save(&self, identity: &DeviceIdentity) -> Result<(), IdentityError>;
@@ -197,7 +204,8 @@ struct StoredIdentity {
     key: String,
 }
 
-/// Identity in a JSON file readable only by the current user (mode 0600).
+/// Identity in a JSON file readable only by the current user (mode 0600),
+/// private key included, in plain text: only for where no keystore answers.
 pub struct FileKeyStore {
     path: PathBuf,
 }
@@ -217,7 +225,7 @@ impl KeyStore for FileKeyStore {
         };
         let stored: StoredIdentity =
             serde_json::from_slice(&bytes).map_err(|e| IdentityError::Corrupt(e.to_string()))?;
-        if stored.version != 1 {
+        if stored.version != PLAIN_VERSION {
             return Err(IdentityError::Corrupt(format!(
                 "unknown version {}",
                 stored.version
@@ -233,13 +241,179 @@ impl KeyStore for FileKeyStore {
 
     fn save(&self, identity: &DeviceIdentity) -> Result<(), IdentityError> {
         let stored = StoredIdentity {
-            version: 1,
+            version: PLAIN_VERSION,
             cert: BASE64URL_NOPAD.encode(identity.cert_der()),
             key: BASE64URL_NOPAD.encode(identity.key_der()),
         };
         let json = Zeroizing::new(serde_json::to_vec_pretty(&stored).expect("identity serializes"));
         fsutil::write_private(&self.path, &json)?;
         Ok(())
+    }
+}
+
+/// `version` of a [`FileKeyStore`] file: the private key in plain text.
+const PLAIN_VERSION: u32 = 1;
+
+/// `version` of a [`SealedKeyStore`] file.
+const SEALED_VERSION: u32 = 2;
+
+/// Encrypts the private key with a key the platform keeps to itself (the
+/// Android Keystore, Windows' DPAPI), for [`SealedKeyStore`].
+pub trait KeySealer {
+    /// Encrypts `key`; only [`unseal`](Self::unseal), on this device, can undo it.
+    fn seal(&self, key: &[u8]) -> Result<Vec<u8>, IdentityError>;
+    /// Decrypts what [`seal`](Self::seal) made.
+    fn unseal(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, IdentityError>;
+}
+
+/// On-disk form of a [`SealedKeyStore`]: the certificate and the sealed key.
+#[derive(Serialize, Deserialize)]
+struct SealedIdentity {
+    version: u32,
+    cert: String,
+    sealed_key: String,
+}
+
+/// Just the `version` of an identity file.
+#[derive(Deserialize)]
+struct Version {
+    version: u32,
+}
+
+/// Identity in a JSON file (mode 0600) holding the certificate and the
+/// private key as [`KeySealer`] sealed it: never the key itself.
+///
+/// A plain-text identity file ([`FileKeyStore`]'s) found there is deleted
+/// unread, and a new identity made in its place. A sealed key that doesn't
+/// unseal is an error, never a reason to make a new identity.
+pub struct SealedKeyStore<S> {
+    path: PathBuf,
+    sealer: S,
+}
+
+impl<S: KeySealer> SealedKeyStore<S> {
+    pub fn new(path: impl Into<PathBuf>, sealer: S) -> Self {
+        Self {
+            path: path.into(),
+            sealer,
+        }
+    }
+}
+
+impl<S: KeySealer> KeyStore for SealedKeyStore<S> {
+    fn load(&self) -> Result<Option<DeviceIdentity>, IdentityError> {
+        remove_leftover_temp(&self.path)?;
+        let bytes = match std::fs::read(&self.path) {
+            Ok(bytes) => Zeroizing::new(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        let corrupt = |e: serde_json::Error| IdentityError::Corrupt(e.to_string());
+        match serde_json::from_slice::<Version>(&bytes)
+            .map_err(corrupt)?
+            .version
+        {
+            PLAIN_VERSION => {
+                std::fs::remove_file(&self.path)?;
+                return Ok(None);
+            }
+            SEALED_VERSION => {}
+            version => {
+                return Err(IdentityError::Corrupt(format!("unknown version {version}")));
+            }
+        }
+        let stored: SealedIdentity = serde_json::from_slice(&bytes).map_err(corrupt)?;
+        let cert = decode(&stored.cert)?;
+        let mut key = self.sealer.unseal(&decode(&stored.sealed_key)?)?;
+        DeviceIdentity::from_parts(cert, std::mem::take(&mut *key)).map(Some)
+    }
+
+    fn save(&self, identity: &DeviceIdentity) -> Result<(), IdentityError> {
+        let stored = SealedIdentity {
+            version: SEALED_VERSION,
+            cert: BASE64URL_NOPAD.encode(identity.cert_der()),
+            sealed_key: BASE64URL_NOPAD.encode(&self.sealer.seal(identity.key_der())?),
+        };
+        let json = serde_json::to_vec_pretty(&stored).expect("identity serializes");
+        fsutil::write_private(&self.path, &json)?;
+        Ok(())
+    }
+}
+
+/// `version` of an identity file that holds only the certificate, the key
+/// being in the platform's keyring (Linux: the Secret Service).
+const KEYRING_VERSION: u32 = 3;
+
+/// An identity file that says the key is in the keyring. Nothing secret.
+#[derive(Serialize, Deserialize)]
+struct KeyringMarker {
+    version: u32,
+    in_keyring: bool,
+    cert: String,
+}
+
+/// Where an identity file says the private key is.
+#[derive(Debug, PartialEq, Eq)]
+pub enum KeyLocation {
+    /// There's no identity file.
+    Nowhere,
+    /// In the file itself, in plain text: [`FileKeyStore`] reads it.
+    File,
+    /// In the platform's keyring; the file holds just the certificate.
+    Keyring { cert: Vec<u8> },
+}
+
+/// Reads the identity file at `path` just far enough to say where its key is.
+pub fn key_location(path: &Path) -> Result<KeyLocation, IdentityError> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => Zeroizing::new(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(KeyLocation::Nowhere),
+        Err(e) => return Err(e.into()),
+    };
+    let corrupt = |e: serde_json::Error| IdentityError::Corrupt(e.to_string());
+    match serde_json::from_slice::<Version>(&bytes)
+        .map_err(corrupt)?
+        .version
+    {
+        PLAIN_VERSION => Ok(KeyLocation::File),
+        KEYRING_VERSION => {
+            let marker: KeyringMarker = serde_json::from_slice(&bytes).map_err(corrupt)?;
+            if !marker.in_keyring {
+                return Err(IdentityError::Corrupt("in_keyring isn't true".into()));
+            }
+            Ok(KeyLocation::Keyring {
+                cert: decode(&marker.cert)?,
+            })
+        }
+        version => Err(IdentityError::Corrupt(format!("unknown version {version}"))),
+    }
+}
+
+/// Replaces the identity file at `path` with one that says `identity`'s key
+/// is in the keyring: the certificate only, never the key.
+pub fn save_keyring_marker(path: &Path, identity: &DeviceIdentity) -> Result<(), IdentityError> {
+    let marker = KeyringMarker {
+        version: KEYRING_VERSION,
+        in_keyring: true,
+        cert: BASE64URL_NOPAD.encode(identity.cert_der()),
+    };
+    let json = serde_json::to_vec_pretty(&marker).expect("marker serializes");
+    fsutil::write_private(path, &json)?;
+    Ok(())
+}
+
+fn decode(s: &str) -> Result<Vec<u8>, IdentityError> {
+    BASE64URL_NOPAD
+        .decode(s.as_bytes())
+        .map_err(|e| IdentityError::Corrupt(e.to_string()))
+}
+
+/// Deletes what a write of the identity file that never finished left
+/// beside it (`identity.json.tmp`): perhaps a key in plain text.
+pub fn remove_leftover_temp(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(fsutil::temp_path(path)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -345,6 +519,125 @@ mod tests {
         std::fs::write(&path, b"{ nope").unwrap();
         assert!(matches!(
             FileKeyStore::new(path).load(),
+            Err(IdentityError::Corrupt(_))
+        ));
+    }
+
+    /// Seals by flipping bits, so a test can tell a sealed key from the key.
+    struct TestSealer {
+        unseals: bool,
+    }
+
+    impl KeySealer for TestSealer {
+        fn seal(&self, key: &[u8]) -> Result<Vec<u8>, IdentityError> {
+            Ok(key.iter().map(|b| b ^ 0xa5).collect())
+        }
+
+        fn unseal(&self, sealed: &[u8]) -> Result<Zeroizing<Vec<u8>>, IdentityError> {
+            if !self.unseals {
+                return Err(IdentityError::Keystore("no such key".into()));
+            }
+            Ok(Zeroizing::new(sealed.iter().map(|b| b ^ 0xa5).collect()))
+        }
+    }
+
+    fn sealed_store(path: &Path, unseals: bool) -> SealedKeyStore<TestSealer> {
+        SealedKeyStore::new(path, TestSealer { unseals })
+    }
+
+    #[test]
+    fn sealed_store_persists_identity_without_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        let first = load_or_create(&sealed_store(&path, true)).unwrap();
+        let second = load_or_create(&sealed_store(&path, true)).unwrap();
+        assert_eq!(first.id(), second.id());
+        assert_eq!(first.key_der(), second.key_der());
+
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(file.contains("\"sealed_key\""));
+        assert!(!file.contains(&BASE64URL_NOPAD.encode(first.key_der())));
+        let raw = std::fs::read(&path).unwrap();
+        assert!(
+            !raw.windows(first.key_der().len())
+                .any(|w| w == first.key_der())
+        );
+    }
+
+    #[test]
+    fn sealed_store_deletes_a_plaintext_key_and_makes_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        let old = load_or_create(&FileKeyStore::new(&path)).unwrap();
+
+        let store = sealed_store(&path, true);
+        assert!(store.load().unwrap().is_none());
+        assert!(!path.exists());
+        let new = load_or_create(&store).unwrap();
+        assert_ne!(new.id(), old.id());
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(!file.contains(&BASE64URL_NOPAD.encode(old.key_der())));
+        assert!(!file.contains(&BASE64URL_NOPAD.encode(new.key_der())));
+    }
+
+    #[test]
+    fn a_sealed_key_that_wont_unseal_is_an_error_not_a_new_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        load_or_create(&sealed_store(&path, true)).unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        assert!(matches!(
+            load_or_create(&sealed_store(&path, false)),
+            Err(IdentityError::Keystore(_))
+        ));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn sealed_store_removes_a_leftover_temp_file_and_rejects_unknown_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        let temp = dir.path().join("identity.json.tmp");
+        std::fs::write(&temp, b"{\"version\":1,\"cert\":\"\",\"key\":\"\"}").unwrap();
+        std::fs::write(&path, b"{\"version\":9}").unwrap();
+        assert!(matches!(
+            sealed_store(&path, true).load(),
+            Err(IdentityError::Corrupt(_))
+        ));
+        assert!(!temp.exists());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn keyring_marker_holds_the_certificate_but_not_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("identity.json");
+        assert_eq!(key_location(&path).unwrap(), KeyLocation::Nowhere);
+        let identity = load_or_create(&FileKeyStore::new(&path)).unwrap();
+        assert_eq!(key_location(&path).unwrap(), KeyLocation::File);
+
+        save_keyring_marker(&path, &identity).unwrap();
+        assert_eq!(
+            key_location(&path).unwrap(),
+            KeyLocation::Keyring {
+                cert: identity.cert_der().to_vec()
+            }
+        );
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(!file.contains(&BASE64URL_NOPAD.encode(identity.key_der())));
+        // Nothing that reads a key from the file takes it for one.
+        assert!(FileKeyStore::new(&path).load().is_err());
+        assert!(sealed_store(&path, true).load().is_err());
+
+        std::fs::write(&path, b"{\"version\":3,\"in_keyring\":false,\"cert\":\"\"}").unwrap();
+        assert!(matches!(
+            key_location(&path),
+            Err(IdentityError::Corrupt(_))
+        ));
+        std::fs::write(&path, b"{\"version\":2}").unwrap();
+        assert!(matches!(
+            key_location(&path),
             Err(IdentityError::Corrupt(_))
         ));
     }

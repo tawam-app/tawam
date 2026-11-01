@@ -17,6 +17,87 @@ pub use crate::win::files::*;
 /// Most files one send may gather from folders.
 const MAX_GATHERED: usize = 10_000;
 
+/// Extensions Windows runs, or hands to something that runs code, when a
+/// file is opened.
+const WINDOWS_PROGRAMS: &[&str] = &[
+    "exe",
+    "msi",
+    "msp",
+    "bat",
+    "cmd",
+    "com",
+    "scr",
+    "pif",
+    "cpl",
+    "ps1",
+    "psm1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "lnk",
+    "url",
+    "reg",
+    "jar",
+    "msc",
+    "appx",
+    "msix",
+    "appxbundle",
+    "msixbundle",
+    "application",
+    "gadget",
+    "inf",
+    "scf",
+    "py",
+    "pyw",
+];
+
+/// Extensions Linux desktops run, or offer to, when a file is opened (`exe`
+/// through Wine, where it's installed).
+const LINUX_PROGRAMS: &[&str] = &[
+    "desktop", "sh", "run", "bin", "appimage", "jar", "exe", "msi",
+];
+
+/// Whether opening `path` could run it: a program, script or shortcut by its
+/// extension, or, off Windows, a file with an exec bit. "Open" on a
+/// "Received" notification shows such a file in its folder instead.
+pub fn might_run(path: &Path) -> bool {
+    might_run_on(path, cfg!(windows))
+}
+
+/// [`might_run`] by Windows' rules or Linux', so tests cover both anywhere.
+fn might_run_on(path: &Path, windows: bool) -> bool {
+    let programs = if windows {
+        WINDOWS_PROGRAMS
+    } else {
+        LINUX_PROGRAMS
+    };
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    // Windows ignores trailing dots and spaces: `x.exe.` runs as `x.exe`.
+    let name = name.trim_end_matches(['.', ' ']);
+    let listed = name
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| programs.iter().any(|p| ext.eq_ignore_ascii_case(p)));
+    listed || (!windows && has_exec_bit(path))
+}
+
+#[cfg(unix)]
+fn has_exec_bit(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn has_exec_bit(_path: &Path) -> bool {
+    false
+}
+
 /// The files to send for what the user picked: files as they are, folders
 /// with everything in them (named `folder/sub/file`). Symlinks and special
 /// files are skipped.
@@ -288,5 +369,60 @@ mod tests {
         assert!(gather(&[dir.path().join("missing")]).is_err());
         assert!(free_space(dir.path()).is_some_and(|f| f > 0));
         assert!(free_space(&dir.path().join("not/yet/made")).is_some());
+    }
+
+    #[test]
+    fn programs_and_scripts_are_told_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"x").unwrap();
+            path
+        };
+        for ext in WINDOWS_PROGRAMS {
+            assert!(might_run_on(&file(&format!("a.{ext}")), true), "{ext}");
+        }
+        for name in [
+            "Scan.EXE",
+            "x.exe.",
+            "x.Lnk ",
+            "a.pdf.scr",
+            "setup.MsixBundle",
+        ] {
+            assert!(might_run_on(&file(name), true), "{name}");
+        }
+        for ext in LINUX_PROGRAMS {
+            assert!(might_run_on(&file(&format!("a.{ext}")), false), "{ext}");
+        }
+        for name in ["Tool.AppImage", "install.SH", "x.desktop."] {
+            assert!(might_run_on(&file(name), false), "{name}");
+        }
+        // Ordinary files still open.
+        for name in [
+            "photo.jpg",
+            "Scanfdp.pdf",
+            "notes.txt",
+            "README",
+            "exe",
+            "a.exe.pdf",
+        ] {
+            let path = file(name);
+            assert!(!might_run_on(&path, true), "{name}");
+            assert!(!might_run_on(&path, false), "{name}");
+        }
+        // Each system's own list.
+        assert!(!might_run_on(&file("run.sh"), true));
+        assert!(!might_run_on(&file("script.py"), false));
+        assert!(might_run_on(&file("script.py"), true));
+        assert!(might_run_on(&file("tool.exe"), false), "Wine runs it");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let program = file("program");
+            assert!(!might_run_on(&program, false));
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o744)).unwrap();
+            assert!(might_run_on(&program, false));
+            assert!(!might_run_on(&program, true), "Windows has no exec bit");
+        }
     }
 }

@@ -2,7 +2,8 @@
 //!
 //! The desktop advertises `_tawam._udp` over mDNS; the phone browses for it.
 //! Discovery only suggests addresses: whoever answers must still pass the TLS
-//! pin, so a spoofed mDNS record can't do more than waste one connection attempt.
+//! pin, so a spoofed mDNS record can't do more than waste connection attempts
+//! (and, if it refuses the phone, show "didn't accept this phone" meanwhile).
 //!
 //! On Android, browsing also needs a `WifiManager.MulticastLock` held by the app
 //! (Kotlin side), or the OS filters incoming multicast.

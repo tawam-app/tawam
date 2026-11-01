@@ -421,11 +421,18 @@ async fn reconnect_skips_a_stale_address() {
 }
 
 #[tokio::test]
-async fn reconnect_stops_at_a_refusal() {
+async fn reconnect_tries_every_address_then_reports_a_refusal() {
     let world = world();
     pair_by_qr(&world).await;
     world.desktop.forget(&world.phone.id()).unwrap();
-    let _accepting = accept_one(&world.desktop);
+    // A refusal is no proof it's the desktop, so the remembered address
+    // refusing doesn't stop the announced one being tried: both are refused.
+    let desktop = world.desktop.clone();
+    let _accepting = tokio::spawn(async move {
+        while let Some(incoming) = desktop.accept().await {
+            let _ = incoming.establish().await;
+        }
+    });
     let started = std::time::Instant::now();
     let err = world
         .phone

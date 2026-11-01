@@ -8,14 +8,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tawam_core::Platform;
-use tawam_core::identity::DeviceIdentity;
+use tawam_core::identity::{DeviceId, DeviceIdentity};
 use tawam_core::link::desktop::{DesktopEvent, DesktopHub};
 use tawam_core::link::phone::{FailureKind, LinkStatus, PhoneLink};
 use tawam_core::link::{Heartbeat, LinkConfig, OpenBulkError};
 use tawam_core::outbox::Outbox;
 use tawam_core::protocol::{Body, Envelope, Hello, LocalInfo};
+use tawam_core::transport::TransportError;
 use tawam_core::transport::desktop::Desktop;
 use tawam_core::transport::phone::Phone;
+use tawam_core::transport::tls::{self, PeerPolicy};
 use tawam_core::trust::TrustStore;
 use tempfile::TempDir;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -517,7 +519,7 @@ async fn unpair_from_the_phone_reaches_the_desktop() {
 }
 
 #[tokio::test]
-async fn unpaired_while_away_is_noticed_on_return() {
+async fn unpaired_while_away_shows_as_refused_until_forgotten() {
     let mut world = World::paired().await;
     let link = world.link();
     status_becomes(&link, connected).await;
@@ -528,11 +530,120 @@ async fn unpaired_while_away_is_noticed_on_return() {
     status_becomes(&link, |s| matches!(s, LinkStatus::Searching { .. })).await;
     world.hub.desktop().forget(&world.phone.id()).unwrap();
 
-    // Back in range: the desktop refuses it, so the phone forgets too.
+    // Back in range: the desktop refuses it. A refusal is no proof, so the
+    // phone says so but keeps the desktop until the user forgets it.
     world.proxy.set_black_hole(false);
     link.nudge();
+    status_becomes(&link, |s| *s == LinkStatus::Refused).await;
+    assert_eq!(world.phone.trusted_peers().len(), 1);
+
+    link.unpair();
     status_becomes(&link, |s| *s == LinkStatus::Unpaired).await;
     assert!(world.phone.trusted_peers().is_empty());
+}
+
+/// A QUIC server that isn't the desktop, as anyone on the network can run (and
+/// announce under the desktop's ID): it turns the phone down with a TLS alert
+/// (no common ALPN) before showing any certificate.
+fn start_impostor() -> quinn::Endpoint {
+    #[derive(Debug)]
+    struct AnyPhone;
+    impl PeerPolicy for AnyPhone {
+        fn allow(&self, _: &DeviceId) -> bool {
+            true
+        }
+    }
+    let identity = DeviceIdentity::generate().unwrap();
+    let mut tls = tls::server_config(&identity, Arc::new(AnyPhone)).unwrap();
+    tls.alpn_protocols = vec![b"not-tawam".to_vec()];
+    let quic = quinn::crypto::rustls::QuicServerConfig::try_from(tls).unwrap();
+    let endpoint = quinn::Endpoint::server(
+        quinn::ServerConfig::with_crypto(Arc::new(quic)),
+        SocketAddr::new(LOCALHOST, 0),
+    )
+    .unwrap();
+    let accepting = endpoint.clone();
+    tokio::spawn(async move {
+        while let Some(incoming) = accepting.accept().await {
+            let _ = incoming.await;
+        }
+    });
+    endpoint
+}
+
+#[tokio::test]
+async fn a_forged_refusal_keeps_the_pairing_and_the_outbox() {
+    let mut world = World::paired().await;
+    let impostor = start_impostor();
+    let impostor_addr = impostor.local_addr().unwrap();
+    // Without a link, the phone's own check: the impostor's alert reads as a refusal.
+    world.proxy.retarget(impostor_addr);
+    let err = world
+        .phone
+        .connect(world.proxy.addr, world.desktop_id())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, TransportError::Refused), "{err:?}");
+
+    let link = world.link();
+    link.send_reliable(feature_message("reply")).unwrap();
+    status_becomes(&link, |s| *s == LinkStatus::Refused).await;
+    // It keeps trying, and stays "refused" without forgetting anything.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(link.status(), LinkStatus::Refused);
+    assert_eq!(world.phone.trusted_peers().len(), 1);
+    assert_eq!(world.phone_outbox.pending(&world.desktop_id()).len(), 1);
+
+    // The desktop answers again: connected, and the queued message goes out.
+    world
+        .proxy
+        .retarget(world.hub.desktop().local_addr().unwrap());
+    link.nudge();
+    status_becomes(&link, connected).await;
+    let envelope = next_message(&mut world.events).await;
+    assert_eq!(envelope.body, Some(feature_message("reply")));
+}
+
+#[tokio::test]
+async fn a_refusal_at_one_address_doesnt_hide_the_desktop_at_another() {
+    let world = World::paired().await;
+    let impostor = start_impostor();
+    // The remembered address now leads to the impostor; the desktop's own
+    // address is typed in, so it comes next.
+    world.proxy.retarget(impostor.local_addr().unwrap());
+    let desktop = world.hub.desktop().local_addr().unwrap();
+    let session = world
+        .phone
+        .reconnect(world.desktop_id(), &[desktop], &[])
+        .await
+        .unwrap();
+    assert_eq!(session.peer(), world.desktop_id());
+}
+
+/// Anyone who can reach the desktop can make attempts fail, as often as they
+/// like; each failure would be a line in its log. One address gets one
+/// report a minute, not one per attempt.
+#[tokio::test]
+async fn failed_attempts_from_one_address_are_reported_once_a_minute() {
+    let mut world = World::paired().await;
+    world.hub.desktop().forget(&world.phone.id()).unwrap();
+    for _ in 0..5 {
+        let attempt = world
+            .phone
+            .reconnect(world.desktop_id(), &[world.proxy.addr], &[])
+            .await;
+        assert!(
+            matches!(attempt, Err(TransportError::Refused)),
+            "{attempt:?}"
+        );
+    }
+    let event = next(&mut world.events).await;
+    assert!(
+        matches!(event, DesktopEvent::ConnectionFailed { .. }),
+        "{event:?}"
+    );
+    let quiet = tokio::time::timeout(Duration::from_secs(1), world.events.recv()).await;
+    assert!(quiet.is_err(), "unexpected event: {quiet:?}");
 }
 
 #[tokio::test]

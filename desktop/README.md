@@ -101,7 +101,8 @@ Files from a phone go to `~/Downloads/Tawam` (the `XDG_DOWNLOAD_DIR` from `user-
 `Tawam`), or the folder picked in the window's settings, never overwriting anything; folders keep their structure. While coming they're hidden
 `.name.….tawam-part` files, kept across drops and restarts so the transfer resumes. When a transfer
 is in, a notification offers **Open** and **Show in folder** (`org.freedesktop.FileManager1`,
-which Nautilus, Dolphin and Nemo serve; else the folder opens). Unfinished incoming transfers are
+which Nautilus, Dolphin and Nemo serve; else the folder opens); **Open** on a program or script
+(`.desktop`, `.sh`, `.AppImage`, an exec bit, …) shows it in its folder instead of running it. Unfinished incoming transfers are
 listed in `$XDG_DATA_HOME/tawam/transfers/`. Sending: **Send files** next to a phone in the window,
 the tray menu, dropping files on the window (with several phones it asks which), right-clicking
 files in a file manager, `tawamd send [--to ID] FILE...`, or `SendFiles` over D-Bus; folders are

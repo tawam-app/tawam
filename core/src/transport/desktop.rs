@@ -195,6 +195,11 @@ pub struct IncomingConnection {
 }
 
 impl IncomingConnection {
+    /// Where the attempt comes from (as the packets say; not checked).
+    pub fn remote_address(&self) -> SocketAddr {
+        self.incoming.remote_address()
+    }
+
     /// Finishes TLS, `Hello`, and pairing if the phone is new.
     pub async fn establish(self) -> Result<Accepted, TransportError> {
         tokio::time::timeout(HANDSHAKE_TIMEOUT, self.run())

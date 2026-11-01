@@ -81,10 +81,35 @@ pub fn fits(total: u64, free: u64) -> bool {
     total.saturating_add(KEEP_FREE) <= free
 }
 
-/// Turns a name from the other side into a safe relative path: each part
-/// cleaned (see [`clean_name`]), empty and `.`/`..` parts dropped, at most
-/// [`MAX_DEPTH`] folders deep. Never absolute, never empty.
+/// Characters that change how a name reads without showing themselves: bidi
+/// controls (`Scan` RLO `fdp.exe` reads as `Scanexe.pdf`) and invisible
+/// format characters. The joiners ZWJ and ZWNJ stay: Persian, Indic scripts
+/// and emoji need them, and they reorder nothing.
+fn is_hidden_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}' // soft hyphen
+            | '\u{61C}' // Arabic letter mark
+            | '\u{180E}' // Mongolian vowel separator
+            | '\u{200B}' // zero width space
+            | '\u{200E}'..='\u{200F}' // left-to-right and right-to-left marks
+            | '\u{202A}'..='\u{202E}' // bidi embeddings and overrides
+            | '\u{2060}'..='\u{2064}' // word joiner, invisible operators
+            | '\u{2066}'..='\u{206F}' // bidi isolates, deprecated format characters
+            | '\u{FEFF}' // zero width no-break space
+            | '\u{FFF9}'..='\u{FFFB}' // interlinear annotation
+            | '\u{E0000}'..='\u{E007F}' // tags
+    )
+}
+
+/// Turns a name from the other side into a safe relative path: bidi and
+/// invisible format characters removed (see [`is_hidden_format`]), then each
+/// part cleaned (see [`clean_name`]), empty and `.`/`..` parts dropped, at
+/// most [`MAX_DEPTH`] folders deep. Never absolute, never empty.
 pub fn clean_path(name: &str) -> PathBuf {
+    // First, so none can shield a leading dot or a trailing space from
+    // clean_name.
+    let name: String = name.chars().filter(|&c| !is_hidden_format(c)).collect();
     let parts: Vec<String> = name.split(['/', '\\']).filter_map(clean_name).collect();
     let Some((file, folders)) = parts.split_last() else {
         return PathBuf::from("file");
@@ -97,11 +122,23 @@ pub fn clean_path(name: &str) -> PathBuf {
 /// One folder or file name, cleaned: no control characters, separators or
 /// NUL; no leading dots (no hidden files, no `..`); no trailing dots or
 /// spaces; at most [`MAX_NAME`] bytes, keeping the extension. `None` if
-/// nothing is left.
+/// nothing is left. On Windows also: `:` (a drive, as in `D:x`, or a
+/// stream) and `<>"|?*` become `_`, and a device name (`NUL`, `COM1.txt`,
+/// …) gets a `_` in front.
 pub fn clean_name(name: &str) -> Option<String> {
+    clean_name_on(name, cfg!(windows))
+}
+
+/// [`clean_name`] with or without Windows' rules, so tests cover both
+/// anywhere.
+fn clean_name_on(name: &str, windows: bool) -> Option<String> {
     let name: String = name
         .chars()
         .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | '\0'))
+        .map(|c| match c {
+            ':' | '<' | '>' | '"' | '|' | '?' | '*' if windows => '_',
+            c => c,
+        })
         .collect();
     let name = name
         .trim_start_matches(['.', ' '])
@@ -109,8 +146,48 @@ pub fn clean_name(name: &str) -> Option<String> {
     if name.is_empty() {
         return None;
     }
-    if name.len() <= MAX_NAME {
+    let name = shorten(name);
+    if !windows {
+        return Some(name);
+    }
+    // Shortening can leave a trailing dot or space, which Windows drops.
+    let name = name.trim_end_matches(['.', ' ']);
+    if !is_device_name(name) {
         return Some(name.to_string());
+    }
+    // Starting with `_`, it's no device whatever shortening cuts.
+    Some(
+        shorten(&format!("_{name}"))
+            .trim_end_matches(['.', ' '])
+            .to_string(),
+    )
+}
+
+/// Whether Windows takes `name` for a device rather than a file: `CON`,
+/// `NUL`, `COM1`, … in any case, even with an extension or spaces before it.
+fn is_device_name(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or(name).trim_end_matches(' ');
+    let base = base.to_ascii_uppercase();
+    if ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&base.as_str()) {
+        return true;
+    }
+    let port = base
+        .strip_prefix("COM")
+        .or_else(|| base.strip_prefix("LPT"));
+    port.is_some_and(|n| {
+        let mut digits = n.chars();
+        matches!(
+            (digits.next(), digits.next()),
+            (Some('0'..='9' | '¹' | '²' | '³'), None)
+        )
+    })
+}
+
+/// At most [`MAX_NAME`] bytes: a longer name loses the end of its stem,
+/// keeping a short extension.
+fn shorten(name: &str) -> String {
+    if name.len() <= MAX_NAME {
+        return name.to_string();
     }
     // Too long: shorten the stem, keep a short extension.
     let (stem, ext) = match name.rsplit_once('.') {
@@ -122,10 +199,10 @@ pub fn clean_name(name: &str) -> Option<String> {
     while !stem.is_char_boundary(end) {
         end -= 1;
     }
-    Some(match ext {
+    match ext {
         Some(ext) => format!("{}.{ext}", &stem[..end]),
         None => stem[..end].to_string(),
-    })
+    }
 }
 
 /// Where a file of transfer `id` is kept while it's coming: a hidden file
@@ -161,6 +238,17 @@ pub fn unique_path(dir: &Path, rel: &Path) -> PathBuf {
         .map(|n| folder.join(format!("{stem} ({n}){ext}")))
         .find(|p| !p.exists())
         .expect("some number is free")
+}
+
+/// Marks a received file as from the internet: Mark-of-the-Web, a
+/// `Zone.Identifier` stream saying zone 3, so Windows warns before running
+/// it as it does for a download. Best effort: FAT and exFAT disks have no
+/// streams.
+#[cfg(windows)]
+pub async fn mark_from_internet(path: &Path) {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let _ = tokio::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n").await;
 }
 
 /// Splits files to send into offers within [`MAX_FILES`] and [`MAX_OFFER`],
@@ -347,10 +435,12 @@ mod tests {
         );
         assert_eq!(clean_path("../../etc/passwd"), Path::new("etc/passwd"));
         assert_eq!(clean_path("/abs/olute"), Path::new("abs/olute"));
-        assert_eq!(
-            clean_path("C:\\Windows\\x.dll"),
-            Path::new("C:/Windows/x.dll")
-        );
+        let drive = if cfg!(windows) {
+            "C_/Windows/x.dll"
+        } else {
+            "C:/Windows/x.dll"
+        };
+        assert_eq!(clean_path("C:\\Windows\\x.dll"), Path::new(drive));
         assert_eq!(clean_path(".bashrc"), Path::new("bashrc"));
         assert_eq!(clean_path("a\u{0}b\nc. "), Path::new("abc"));
         assert_eq!(clean_path(".."), Path::new("file"));
@@ -363,6 +453,61 @@ mod tests {
             cleaned.len() <= MAX_NAME && cleaned.ends_with(".gz"),
             "{cleaned}"
         );
+    }
+
+    #[test]
+    fn names_are_safe_on_windows() {
+        fn win(name: &str) -> Option<String> {
+            clean_name_on(name, true)
+        }
+        assert_eq!(win("D:x").as_deref(), Some("D_x"));
+        assert_eq!(win("C:").as_deref(), Some("C_"));
+        assert_eq!(win("a.txt:stream").as_deref(), Some("a.txt_stream"));
+        assert_eq!(win("a<b>c\"d|e?f*g").as_deref(), Some("a_b_c_d_e_f_g"));
+        let devices = [
+            "CON",
+            "nul",
+            "Aux.txt",
+            "COM1",
+            "lpt9.tar.gz",
+            "COM¹",
+            "NUL .txt",
+            "conin$",
+        ];
+        for device in devices {
+            assert_eq!(win(device), Some(format!("_{device}")), "{device}");
+        }
+        for name in ["CONSOLE", "COM10", "LPT", "nul_", "_NUL", "x.NUL"] {
+            assert_eq!(win(name).as_deref(), Some(name));
+        }
+        // Shortening leaves no device name or trailing space behind.
+        let cleaned = win(&format!("NUL{}x.y.txt", " ".repeat(300))).unwrap();
+        assert!(
+            cleaned.starts_with("_NUL") && cleaned.len() <= MAX_NAME,
+            "{cleaned}"
+        );
+        let spaced = format!("NUL{}{}", " ".repeat(252), "x".repeat(10));
+        assert_eq!(win(&spaced).as_deref(), Some("_NUL"));
+        // Other systems keep them.
+        assert_eq!(clean_name_on("D:x<y>?", false).as_deref(), Some("D:x<y>?"));
+        assert_eq!(clean_name_on("NUL.txt", false).as_deref(), Some("NUL.txt"));
+        // Whatever the other side sends, the file stays in the folder.
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "D:x",
+            "C:\\x.dll",
+            "\\\\?\\C:\\x",
+            "\\\\host\\share\\x",
+            "NUL",
+        ] {
+            let rel = clean_path(name);
+            assert!(
+                rel.components().all(|c| matches!(c, Component::Normal(_))),
+                "{name}"
+            );
+            assert!(unique_path(dir.path(), &rel).starts_with(dir.path()));
+            assert!(part_path(dir.path(), &rel, &[1; 16]).starts_with(dir.path()));
+        }
     }
 
     #[test]
@@ -391,6 +536,26 @@ mod tests {
         assert_eq!(check_offer(&empty), Err(FileRefusal::Invalid));
         assert!(fits(10, KEEP_FREE + 10));
         assert!(!fits(11, KEEP_FREE + 10));
+    }
+
+    #[test]
+    fn names_lose_bidi_and_invisible_characters() {
+        // Would read as "Scanexe.pdf".
+        assert_eq!(clean_path("Scan\u{202E}fdp.exe"), Path::new("Scanfdp.exe"));
+        let hidden = "a\u{AD}\u{61C}\u{180E}\u{200B}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\
+                      \u{202D}\u{2060}\u{2064}\u{2066}\u{2067}\u{2068}\u{2069}\u{206F}\u{FEFF}\
+                      \u{FFF9}\u{FFFB}\u{E0001}\u{E0041}\u{E007F}b.txt";
+        assert_eq!(clean_path(hidden), Path::new("ab.txt"));
+        // Removed before the rest, so they shield no dot or space.
+        assert_eq!(clean_path("\u{200B}.bashrc"), Path::new("bashrc"));
+        assert_eq!(clean_path("x.exe .\u{2060}"), Path::new("x.exe"));
+        assert_eq!(clean_path("\u{2066}..\u{2069}/x"), Path::new("x"));
+        assert_eq!(clean_path("\u{202E}"), Path::new("file"));
+        // Joiners stay: words and emoji need them.
+        assert_eq!(
+            clean_path("می\u{200C}خواهم 👩\u{200D}💻.txt"),
+            Path::new("می\u{200C}خواهم 👩\u{200D}💻.txt")
+        );
     }
 
     #[test]

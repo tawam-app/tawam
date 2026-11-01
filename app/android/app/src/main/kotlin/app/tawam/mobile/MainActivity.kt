@@ -100,6 +100,8 @@ class MainActivity : FlutterActivity() {
                     }
                     // Where the app keeps its own small files (appearance).
                     "filesDir" -> result.success(filesDir.absolutePath)
+                    // Why the core didn't start, for the home screen; null if it did.
+                    "startError" -> result.success(TawamCore.startError)
                     // The home screen's buttons: the window has focus, so the
                     // clipboard can be read.
                     "sendClipboard" -> {

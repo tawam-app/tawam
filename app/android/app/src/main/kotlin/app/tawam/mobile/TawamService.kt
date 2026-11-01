@@ -134,6 +134,8 @@ class TawamService : Service() {
             else -> when (link) {
             TawamCore.LINK_CONNECTED -> getString(R.string.status_connected, name)
             TawamCore.LINK_SEARCHING -> getString(R.string.status_searching, name)
+            // Tapping opens the app, which offers to forget the desktop.
+            TawamCore.LINK_REFUSED -> getString(R.string.status_refused, name)
             else -> getString(R.string.status_starting)
             }
         }

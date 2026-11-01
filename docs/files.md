@@ -88,7 +88,9 @@ already has before appending to it.
   hash checks out it's renamed to its name, or `name (1).ext`, `name (2).ext`, … if that's taken.
 - Names from the other side are untrusted. Each path part is cleaned: no `/`, `\`, NUL or control
   characters, not `.` or `..`, at most 255 bytes, and leading dots and trailing dots or spaces
-  are removed. At most 8 folder levels. A name with nothing left becomes `file`.
+  are removed. At most 8 folder levels. A name with nothing left becomes `file`. On Windows
+  `:` and `<>"|?*` also become `_` (so `D:x` can't name another drive), and a device name like
+  `NUL` or `COM1.txt` gets a `_` in front.
 - Space is checked against the offer's total before accepting, leaving 1 GiB free.
 
 ## Security
@@ -97,6 +99,15 @@ Only confirmed peers can send (the link already drops data from unconfirmed ones
 only in the Tawam folder, never overwrite, and never run: the desktop opens a file only when the
 user presses "Open". Logs record sizes and counts, not names. Receiving can be turned off on each
 device.
+
+A name can't hide its extension behind bidi controls: those and invisible format characters are
+removed before the rest of the cleaning, so `Scan` RLO `fdp.exe` arrives as `Scanfdp.exe`, not
+reading as `Scanexe.pdf` (the joiners ZWJ and ZWNJ stay). Tawam never sets an exec bit on a
+received file, and on Windows it gives each one Mark-of-the-Web (a `Zone.Identifier` stream, zone
+3), so Windows warns before running it. "Open" on a "Received" notification shows a program or script in its folder instead of
+opening it: on Windows by its extension (`exe`, `msi`, `bat`, `cmd`, `scr`, `ps1`, `js`, `lnk`,
+`jar`, …; `desktop/src/files.rs` has the list), on Linux a `.desktop`, `.sh`, `.run`, `.bin`,
+`.AppImage` or `.jar` file or any file with an exec bit. Everything else opens as before.
 
 ## Build order
 

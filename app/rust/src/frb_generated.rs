@@ -3422,6 +3422,7 @@ impl SseDecode for crate::api::phone::LinkState {
             0 => crate::api::phone::LinkState::Idle,
             1 => crate::api::phone::LinkState::Searching,
             2 => crate::api::phone::LinkState::Connected,
+            3 => crate::api::phone::LinkState::Refused,
             _ => unreachable!("Invalid variant for LinkState: {}", inner),
         };
     }
@@ -4294,6 +4295,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::phone::LinkState {
             Self::Idle => 0.into_dart(),
             Self::Searching => 1.into_dart(),
             Self::Connected => 2.into_dart(),
+            Self::Refused => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -4738,6 +4740,7 @@ impl SseEncode for crate::api::phone::LinkState {
                 crate::api::phone::LinkState::Idle => 0,
                 crate::api::phone::LinkState::Searching => 1,
                 crate::api::phone::LinkState::Connected => 2,
+                crate::api::phone::LinkState::Refused => 3,
                 _ => {
                     unimplemented!("");
                 }

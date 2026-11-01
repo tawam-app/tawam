@@ -1062,6 +1062,10 @@ async fn receive_one(
     }
     file.sync_all().await.map_err(|_| ReceiveFailure::Local)?;
     drop(file);
+    // Before the rename (the stream moves with the file), so it never has
+    // its name unmarked.
+    #[cfg(windows)]
+    files::mark_from_internet(part).await;
     let path = files::unique_path(dir, rel);
     tokio::fs::rename(part, &path)
         .await

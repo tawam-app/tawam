@@ -17,6 +17,10 @@ abstract final class AndroidSystem {
   /// The app's private files folder.
   static Future<String?> filesDir() => _call<String>('filesDir');
 
+  /// Why the phone core didn't start (say the Android Keystore failed), or
+  /// null if it did.
+  static Future<String?> startError() => _call<String>('startError');
+
   static Future<void> requestNotificationPermission() =>
       _call<void>('requestNotificationPermission');
 

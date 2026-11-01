@@ -52,6 +52,7 @@ if [ "$action" = uninstall ]; then
     find "$data/icons/hicolor" -name "$app_id*" -delete 2>/dev/null || true
     refresh
     echo "Tawam is uninstalled. Pairings and settings stay in $data/tawam; delete it to forget them."
+    echo "The device key may be in your keyring, as \"Tawam device key\": without $data/tawam it's no longer used, and you can delete it there."
     exit 0
 fi
 

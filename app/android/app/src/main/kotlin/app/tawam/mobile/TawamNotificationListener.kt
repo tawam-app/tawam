@@ -56,14 +56,8 @@ class TawamNotificationListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
-        val ranking = Ranking()
-        val importance = if (rankingMap?.getRanking(sbn.key, ranking) == true) {
-            ranking.importance
-        } else {
-            NotificationManager.IMPORTANCE_DEFAULT
-        }
         PhoneMedia.notificationPosted(sbn)
-        forward(sbn, importance)
+        forward(sbn, importance(sbn.key, rankingMap))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap?, reason: Int) {
@@ -71,7 +65,17 @@ class TawamNotificationListener : NotificationListenerService() {
         TawamCore.removeNotification(sbn.key)
     }
 
-    private fun forward(sbn: StatusBarNotification, importance: Int) {
+    /** What [forward] sends of a notification, besides its app; reply is null if it can't be replied to. */
+    private class Forwarded(
+        val title: String,
+        val text: String,
+        val ids: Array<String>,
+        val titles: Array<String>,
+        val reply: String?,
+    )
+
+    /** What goes to the core of a notification, or null if it stays on the phone. */
+    private fun forwarded(sbn: StatusBarNotification, importance: Int): Forwarded? {
         val n = sbn.notification
         val skip = sbn.packageName == packageName ||
             // Ongoing ones (music, navigation, downloads, services) aren't messages.
@@ -81,14 +85,14 @@ class TawamNotificationListener : NotificationListenerService() {
             n.flags and Notification.FLAG_LOCAL_ONLY != 0 ||
             n.visibility == Notification.VISIBILITY_SECRET ||
             importance <= NotificationManager.IMPORTANCE_MIN
-        if (skip) return
+        if (skip) return null
         val extras = n.extras
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = (
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)
             )?.toString().orEmpty()
-        if (title.isBlank() && text.isBlank()) return
+        if (title.isBlank() && text.isBlank()) return null
 
         val ids = ArrayList<String>()
         val titles = ArrayList<String>()
@@ -103,21 +107,36 @@ class TawamNotificationListener : NotificationListenerService() {
                 }
             }
         }
+        return Forwarded(title, text, ids.toTypedArray(), titles.toTypedArray(), reply)
+    }
+
+    private fun forward(sbn: StatusBarNotification, importance: Int) {
+        val shown = forwarded(sbn, importance) ?: return
         val app = appInfo(sbn)
         val appName = app?.loadLabel(packageManager)?.toString() ?: sbn.packageName
         TawamCore.postNotification(
             sbn.key,
             sbn.packageName,
             appName,
-            title,
-            text,
+            shown.title,
+            shown.text,
             sbn.postTime,
-            ids.toTypedArray(),
-            titles.toTypedArray(),
-            reply,
+            shown.ids,
+            shown.titles,
+            shown.reply,
             importance < NotificationManager.IMPORTANCE_DEFAULT,
             app?.let { icon(sbn.packageName, it) },
         )
+    }
+
+    /** How much it interrupts, as Android ranks it; the default if it doesn't say. */
+    private fun importance(key: String, rankingMap: RankingMap?): Int {
+        val ranking = Ranking()
+        return if (rankingMap?.getRanking(key, ranking) == true) {
+            ranking.importance
+        } else {
+            NotificationManager.IMPORTANCE_DEFAULT
+        }
     }
 
     /** The posting app: Android puts it in the extras, which needs no package visibility. */
@@ -160,15 +179,39 @@ class TawamNotificationListener : NotificationListenerService() {
             setDnd(text == "on")
             return
         }
+        val sbn = try {
+            getActiveNotifications(arrayOf(key))?.firstOrNull { it.key == key }
+        } catch (e: RuntimeException) {
+            null
+        } ?: return // Gone on the phone meanwhile.
+        // Only on a notification the phone sends as it is now, and only through
+        // a button or reply it's sent with: never one kept on the phone (Tawam's
+        // own, local-only, secret, ongoing) or hidden for a code.
+        val ranking = try {
+            currentRanking
+        } catch (e: RuntimeException) {
+            null
+        }
+        val shown = forwarded(sbn, importance(key, ranking))
+        val allowed = shown != null && TawamCore.notificationCommandAllowed(
+            kind,
+            actionId,
+            key,
+            sbn.packageName,
+            shown.title,
+            shown.text,
+            shown.ids,
+            shown.titles,
+            shown.reply,
+        )
+        if (!allowed) {
+            Log.w(TAG, "refused a command for a notification the desktop wasn't sent")
+            return
+        }
         if (kind == TawamCore.NOTIFY_DISMISS) {
             cancelNotification(key)
             return
         }
-        val sbn = try {
-            getActiveNotifications(arrayOf(key))?.firstOrNull()
-        } catch (e: RuntimeException) {
-            null
-        } ?: return // Gone on the phone meanwhile.
         val action = actionId.toIntOrNull()?.let { sbn.notification.actions?.getOrNull(it) } ?: return
         try {
             if (kind == TawamCore.NOTIFY_REPLY) reply(action, text) else action.actionIntent?.send()

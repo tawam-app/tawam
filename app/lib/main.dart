@@ -20,6 +20,7 @@ import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/rust/frb_generated.dart';
 import 'package:tawam/src/settings.dart';
+import 'package:tawam/src/system.dart';
 import 'package:tawam/src/tawam_mark.dart';
 import 'package:tawam/src/ui.dart';
 
@@ -359,12 +360,32 @@ class _Title extends StatelessWidget {
 }
 
 /// No phone core and no daemon (a desktop build run as the phone, tests):
-/// the mark and tagline alone.
-class _NoCore extends StatelessWidget {
+/// the mark and tagline alone; or, on Android, why the core didn't start.
+class _NoCore extends StatefulWidget {
   const _NoCore();
 
   @override
+  State<_NoCore> createState() => _NoCoreState();
+}
+
+class _NoCoreState extends State<_NoCore> {
+  /// Why the phone core didn't start (say the Android Keystore failed).
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    AndroidSystem.startError().then((error) {
+      if (mounted && error != null) setState(() => _error = error);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final error = _error;
+    if (error != null) {
+      return MarkHero(title: 'Tawam couldn\'t start', message: error);
+    }
     return const MarkHero(
       title: 'Tawam',
       message: 'Your phone and desktop, twinned.',
