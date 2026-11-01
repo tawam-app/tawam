@@ -1,6 +1,7 @@
 package app.tawam.mobile
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -24,7 +25,7 @@ import java.io.FileOutputStream
 class SendFilesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val uris = sharedUris(intent)
+        val uris = sharedUris(intent).filter { allowed(it) }
         if (uris.isEmpty()) {
             // Text shared without a file: a link opens on the desktop, the
             // rest goes to its clipboard.
@@ -68,6 +69,18 @@ class SendFilesActivity : Activity() {
         Intent.ACTION_SEND_MULTIPLE ->
             intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
         else -> emptyList()
+    }
+
+    /**
+     * Only content another app shares: never a file path, nor one of Tawam's own
+     * providers. Either would be read with Tawam's permissions, so any app could
+     * send Tawam's private files (its key among them) to the desktop.
+     */
+    private fun allowed(uri: Uri): Boolean {
+        val owner = uri.authority?.let { packageManager.resolveContentProvider(it, 0) }?.packageName
+        val ok = uri.scheme == ContentResolver.SCHEME_CONTENT && owner != packageName
+        if (!ok) Log.w(TAG, "refused a shared ${uri.scheme} URI")
+        return ok
     }
 
     private fun open(uri: Uri): Shared? = try {

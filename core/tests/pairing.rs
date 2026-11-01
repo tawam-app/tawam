@@ -163,6 +163,66 @@ async fn qr_code_pairs_only_one_phone() {
 }
 
 #[tokio::test]
+async fn qr_pairing_also_closes_the_code_window() {
+    let world = world();
+    let code = world.desktop.open_code_pairing();
+    pair_by_qr(&world).await;
+
+    // Someone who read the code over the user's shoulder arrives after the
+    // phone paired by QR: the session is over, so the code is dead too.
+    let late = phone(&world._dir, "Thief");
+    let typed = PairingCode::parse(code.as_str()).unwrap();
+    let _accepting = accept_one(&world.desktop);
+    assert!(
+        late.pair_with_code(world.desktop_addr, &typed)
+            .await
+            .is_err()
+    );
+    assert_eq!(world.desktop.trusted_peers().len(), 1);
+}
+
+#[tokio::test]
+async fn code_pairing_also_closes_the_qr_window() {
+    let world = world();
+    let code = world.desktop.open_code_pairing();
+    let invite = world.desktop.open_pairing(vec![LOCALHOST]).unwrap();
+    let typed = PairingCode::parse(code.as_str()).unwrap();
+    let accepting = accept_one(&world.desktop);
+    world
+        .phone
+        .pair_with_code(world.desktop_addr, &typed)
+        .await
+        .unwrap();
+    accepting.await.unwrap().unwrap();
+
+    let late = phone(&world._dir, "Thief");
+    let _accepting = accept_one(&world.desktop);
+    assert!(late.pair_with_invite(&invite).await.is_err());
+    assert_eq!(world.desktop.trusted_peers().len(), 1);
+}
+
+#[tokio::test]
+async fn closed_pairing_refuses_the_code_and_the_qr_code() {
+    let world = world();
+    let code = world.desktop.open_code_pairing();
+    let invite = world.desktop.open_pairing(vec![LOCALHOST]).unwrap();
+    world.desktop.close_pairing();
+
+    let _accepting = accept_one(&world.desktop);
+    let err = world.phone.pair_with_invite(&invite).await.unwrap_err();
+    assert!(matches!(err, TransportError::Refused), "{err:?}");
+    let typed = PairingCode::parse(code.as_str()).unwrap();
+    let _accepting = accept_one(&world.desktop);
+    let err = world
+        .phone
+        .pair_with_code(world.desktop_addr, &typed)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, TransportError::Refused), "{err:?}");
+    assert!(world.desktop.trusted_peers().is_empty());
+}
+
+#[tokio::test]
 async fn phone_refuses_a_desktop_with_the_wrong_id() {
     let world = world();
     let mut invite = world.desktop.open_pairing(vec![LOCALHOST]).unwrap();

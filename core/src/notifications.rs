@@ -195,6 +195,17 @@ pub fn looks_like_code(title: &str, text: &str) -> bool {
     has_code_digits(&all) && CODE_WORDS.iter().any(|w| has_word(&all, w))
 }
 
+/// Whether a notification looks like it carries a one-time code, in what it
+/// says or on a button: a button counts only if it has the digits itself,
+/// like "Copy 482913" under "Your verification code is ready".
+pub fn shows_code(n: &v1::NotificationPosted) -> bool {
+    looks_like_code(&n.title, &n.text)
+        || n.actions.iter().any(|a| {
+            has_code_digits(&a.title)
+                && looks_like_code(&n.title, &format!("{}\n{}", n.text, a.title))
+        })
+}
+
 /// Whether `word` starts a word in `s` ("code" in "codes", not in "barcode").
 fn has_word(s: &str, word: &str) -> bool {
     s.match_indices(word).any(|(i, _)| {
@@ -243,10 +254,21 @@ fn has_code_digits(s: &str) -> bool {
 
 /// Replaces what a notification says with a note that it's hidden, keeping
 /// its app and buttons. The desktop shows the app's name as the title.
+/// A button with as many digits as a code (any script, even next to letters)
+/// keeps its place but has them masked: "Copy 482913" becomes "Copy ••••••".
 pub fn hide_contents(n: &mut v1::NotificationPosted) {
     n.title.clear();
     n.text = HIDDEN_TEXT.into();
     n.reply_action_id.clear();
+    for a in &mut n.actions {
+        if a.title.chars().filter(|c| c.is_numeric()).count() >= 4 {
+            a.title = a
+                .title
+                .chars()
+                .map(|c| if c.is_numeric() { '•' } else { c })
+                .collect();
+        }
+    }
 }
 
 /// What a hidden notification says on the desktop.
@@ -563,6 +585,73 @@ mod tests {
         hide_contents(&mut n);
         assert_eq!((n.title.as_str(), n.text.as_str()), ("", HIDDEN_TEXT));
         assert!(n.reply_action_id.is_empty());
+    }
+
+    #[test]
+    fn codes_on_buttons() {
+        let with_buttons = |text: &str, titles: &[&str]| v1::NotificationPosted {
+            text: text.into(),
+            actions: titles
+                .iter()
+                .enumerate()
+                .map(|(i, t)| v1::NotificationButton {
+                    id: i.to_string(),
+                    title: (*t).into(),
+                })
+                .collect(),
+            ..note("k", "")
+        };
+        assert!(shows_code(&with_buttons(
+            "Your verification code is 482913",
+            &["Copy 482913"]
+        )));
+        assert!(
+            shows_code(&with_buttons(
+                "Your verification code is ready",
+                &["Copy 482913"]
+            )),
+            "the code only on a button"
+        );
+        assert!(
+            !shows_code(&with_buttons("Missed call", &["Call 5551234"])),
+            "digits on a button, no code word"
+        );
+        // A code word or digits elsewhere don't make a button without digits
+        // count.
+        for (text, button) in [
+            ("Order 48291 has shipped", "Sign in to track"),
+            ("Review on Nov 1 2026", "Ping team"),
+            ("Invoice 2026 attached", "Verify sender"),
+        ] {
+            assert!(!shows_code(&with_buttons(text, &[button])), "{button}");
+        }
+
+        let mut n = with_buttons(
+            "验证码：482913",
+            &[
+                "Copy 482913",
+                "复制482913",
+                "نسخ ٤٨٢٩١٣",
+                "Snooze 10 min",
+                "Mark as read",
+            ],
+        );
+        assert!(shows_code(&n));
+        hide_contents(&mut n);
+        let titles: Vec<&str> = n.actions.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Copy ••••••",
+                "复制••••••",
+                "نسخ ••••••",
+                "Snooze 10 min",
+                "Mark as read"
+            ]
+        );
+        assert!(clamp(&mut n));
+        let ids: Vec<&str> = n.actions.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(ids, ["0", "1", "2"], "the same buttons, in their places");
     }
 
     #[test]

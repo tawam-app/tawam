@@ -1,6 +1,8 @@
 package app.tawam.mobile
 
 import android.app.Activity
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 
@@ -10,6 +12,10 @@ import android.os.Bundle
  * desktop, other text goes to its clipboard) and from the quick-settings
  * tile and the connection notification (with nothing: it reads the clipboard
  * once its window has focus, the only time Android allows that).
+ *
+ * Other apps can reach it only through the share sheet: reading the clipboard
+ * needs the unexported alias [readClipboard] names, so an app can't start it to
+ * send whatever is on the clipboard (a password, say) to the desktop.
  */
 class SendClipboardActivity : Activity() {
     private var done = false
@@ -18,6 +24,8 @@ class SendClipboardActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (intent?.action == Intent.ACTION_SEND) {
             PhoneLinks.share(this, intent.getStringExtra(Intent.EXTRA_TEXT))
+            finishNow()
+        } else if (componentName.className != READ_CLIPBOARD) {
             finishNow()
         }
     }
@@ -35,5 +43,14 @@ class SendClipboardActivity : Activity() {
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
+    }
+
+    companion object {
+        private const val READ_CLIPBOARD = "app.tawam.mobile.SendClipboardNow"
+
+        /** Opens it to send the clipboard: for the tile and the connection notification. */
+        fun readClipboard(context: Context): Intent =
+            Intent().setComponent(ComponentName(context, READ_CLIPBOARD))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }

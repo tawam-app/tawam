@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -124,7 +123,11 @@ object PhoneClipboard {
         }
     }
 
+    /**
+     * Whether the source app marked the clip sensitive. Password managers set
+     * this extra on every Android version, not just 13+ where the constant was
+     * added, so it is read by its literal key (ClipDescription.getExtras is API 24).
+     */
     private fun isSensitive(description: ClipDescription): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            description.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true
+        description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
 }

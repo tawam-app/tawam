@@ -198,6 +198,7 @@ async fn cancel_closes_the_window() {
         SocketAddr::from(([127, 0, 0, 1], 0)),
     )
     .unwrap();
+    let port = desktop.local_addr().unwrap().port();
     let daemon = Daemon::start(
         Arc::new(desktop),
         "Desk".into(),
@@ -210,9 +211,22 @@ async fn cancel_closes_the_window() {
     let client_conn = bus.connect().await;
     let client = TawamProxy::new(&client_conn).await.unwrap();
 
-    client.start_pairing().await.unwrap();
+    let pairing = client.start_pairing().await.unwrap();
     assert!(client.get_state().await.unwrap().pairing.open);
     client.cancel_pairing().await.unwrap();
     assert!(!client.get_state().await.unwrap().pairing.open);
+
+    // The cancelled code no longer pairs a phone.
+    let phone_dir = tempfile::tempdir().unwrap();
+    let phone = Phone::new(
+        DeviceIdentity::generate().unwrap(),
+        store(&phone_dir),
+        LocalInfo::new("Thief", Platform::Android),
+    )
+    .unwrap();
+    let code = PairingCode::parse(&pairing.code).unwrap();
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    assert!(phone.pair_with_code(addr, &code).await.is_err());
+    assert!(client.get_state().await.unwrap().devices.is_empty());
     daemon.shutdown();
 }

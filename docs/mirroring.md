@@ -51,7 +51,8 @@ sequenceDiagram
   copies them into a packet. The answer says go on, make a keyframe, or stop.
 - **Core (`core/src/media.rs`).** Each side queues at most 6 frames (about 100 ms at 60 fps).
   Live video is better late frames dropped than shown late: when the queue backs up, frames are
-  dropped until the next keyframe; codec config (SPS, PPS) is never dropped. The phone's queue
+  dropped until the next keyframe; codec config (SPS, PPS) is never dropped for that, but only
+  the newest 4 config packets wait (older ones are stale). The phone's queue
   backs up when the network is slow; the desktop's when the window decodes slowly, and then the
   desktop asks the phone for a keyframe (`MediaControl`).
 - **Desktop (`desktop/src/daemon/mirror.rs`).** One screen session at a time (and one camera session beside it, [webcam.md](webcam.md)). `tawamd` writes each packet's

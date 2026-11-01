@@ -307,6 +307,8 @@ impl Daemon {
     }
 
     pub fn cancel_pairing(&self) {
+        // Revoke the code and QR secret in the core too, not just in the UI.
+        self.hub.desktop().close_pairing();
         self.close_pairing(None);
     }
 

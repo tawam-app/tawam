@@ -641,7 +641,7 @@ impl PhoneCore {
         if !settings.notifications || !settings.app_notifications(&n.app_package) {
             return;
         }
-        if settings.notification_hide_codes && notifications::looks_like_code(&n.title, &n.text) {
+        if settings.notification_hide_codes && notifications::shows_code(&n) {
             notifications::hide_contents(&mut n);
         }
         let link = self.lock_link();
@@ -1458,6 +1458,10 @@ mod tests {
         core.post_notification(note("0|com.example.chat|1|null|1", "com.example.chat"));
         core.post_notification(v1::NotificationPosted {
             text: "Your code is 482913".into(),
+            actions: vec![v1::NotificationButton {
+                id: "copy".into(),
+                title: "Copy 482913".into(),
+            }],
             ..note("0|com.example.chat|2|null|1", "com.example.chat")
         });
         let mut next_posted = async || {
@@ -1483,6 +1487,7 @@ mod tests {
         );
         let hidden = next_posted().await;
         assert_eq!(hidden.text, notifications::HIDDEN_TEXT);
+        assert_eq!(hidden.actions[0].title, "Copy ••••••");
         assert_eq!(core.notification_apps().len(), 3);
         let mut commands = subscribe_notification_commands();
         hub.send_reliable(

@@ -101,8 +101,10 @@ Windows is past v1.0's scope; this port is a preview built from the same pieces.
   `tawamd.log` there (no journal). One per user, by a named mutex. It has no console window.
 - There's no session bus, so the same D-Bus interface runs over a private connection per client:
   `tawamd` listens on a random loopback port and writes it, with a random token, to
-  `daemon-address` in its state folder (only this user can read it); a client sends the token
-  before the D-Bus handshake ([ipc.rs](../desktop/src/windows/ipc.rs)). The interface is served on
+  `daemon-address` in its state folder (only this user can read it). Before the D-Bus handshake
+  each side proves it knows the token with an HMAC over both sides' nonces, `tawamd` first, so the
+  token never goes on the wire and a client won't talk to another user's program on the port of a
+  `tawamd` that has quit ([ipc.rs](../desktop/src/windows/ipc.rs)). The interface is served on
   each connection before it starts reading, so a call that comes at once isn't dropped. The token
   is the only check: zbus isn't given the client's credentials, which it can't read from an
   elevated client, so `tawamd send` works from an admin prompt too.

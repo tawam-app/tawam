@@ -290,8 +290,9 @@ void Mirror::Run(HANDLE pipe, unsigned generation) {
 void Mirror::Show(const VideoFrame& frame) {
   const uint8_t* rgba = frame.rgba;
   uint32_t width = frame.width, height = frame.height;
-  if (camera_ != nullptr && direction_ != 0) {
-    const int direction = direction_;
+  // Read once: the main thread may change it while this frame turns.
+  const int direction = direction_;
+  if (camera_ != nullptr && direction != 0) {
     const bool sideways = direction == 1 || direction == 3 || direction == 6 ||
                           direction == 7;
     const uint32_t w = frame.width, h = frame.height;
@@ -310,7 +311,8 @@ void Mirror::Show(const VideoFrame& frame) {
           case 4: sx = w - 1 - x; sy = y; break;          // horiz
           case 5: sx = x; sy = h - 1 - y; break;          // vert
           case 6: sx = y; sy = x; break;                  // ul-lr
-          default: sx = w - 1 - y; sy = h - 1 - x; break; // ur-ll
+          case 7: sx = w - 1 - y; sy = h - 1 - x; break;  // ur-ll
+          default: sx = x; sy = y; break;                 // identity
         }
         *to++ = from[static_cast<size_t>(sy) * w + sx];
       }

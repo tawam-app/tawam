@@ -34,10 +34,17 @@
         tools:node="replace" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove" />
 
+    <!-- No backups: app-private storage holds the device's private key and the
+         trusted peers (docs/security.md). allowBackup and fullBackupContent cover
+         Auto Backup and adb backup up to Android 11; dataExtractionRules covers
+         cloud backup and device-to-device transfer on Android 12+. -->
     <application
         android:label="Tawam"
         android:name=".TawamApp"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -77,6 +84,12 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- The same, reading the clipboard: only Tawam's tile and notification
+             may open it this way. -->
+        <activity-alias
+            android:name=".SendClipboardNow"
+            android:targetActivity=".SendClipboardActivity"
+            android:exported="false" />
         <!-- Sends shared files to the desktop (SendFilesActivity.kt). -->
         <activity
             android:name=".SendFilesActivity"

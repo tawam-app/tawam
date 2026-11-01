@@ -39,6 +39,15 @@ impl fmt::Debug for DesktopState {
     }
 }
 
+impl DesktopState {
+    /// Ends the pairing session: neither the QR secret nor the code pairs a
+    /// phone any more, and unknown phones are refused at the handshake again.
+    fn close_pairing(&self) {
+        *lock(&self.pairing) = None;
+        *lock(&self.code) = None;
+    }
+}
+
 impl PeerPolicy for DesktopState {
     /// Paired phones (confirmed or not) may connect; unknown ones only while a
     /// pairing window is open.
@@ -129,6 +138,12 @@ impl Desktop {
         let code = window.code().clone();
         *lock(&self.state.code) = Some(window);
         code
+    }
+
+    /// Closes both pairing windows (QR and code) before their 2 minutes are up,
+    /// e.g. when the user cancels: the shown code and QR secret stop working.
+    pub fn close_pairing(&self) {
+        self.state.close_pairing();
     }
 
     pub fn trusted_peers(&self) -> Vec<TrustedPeer> {
@@ -227,6 +242,9 @@ impl IncomingConnection {
             fail(&mut send, &connection, code, "pairing failed").await;
             return Err(e.into());
         }
+        // One pairing uses up the whole session: the other method's code or QR
+        // secret must not pair a second phone.
+        state.close_pairing();
 
         let trusted = TrustedPeer::new(peer, peer_name(&hello), peer_platform(&hello));
         lock(&state.trust).add(trusted.clone())?;

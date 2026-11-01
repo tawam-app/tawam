@@ -34,6 +34,11 @@ pub const CAMERA_MAX_SIZE: u32 = 1280;
 /// frames a second.
 pub const QUEUE_LIMIT: usize = 6;
 
+/// Config packets waiting at most. A new one comes only with a new encoder (a
+/// new picture size), so when more wait the oldest is stale and goes; without
+/// a limit, a peer sending nothing but config would grow the queue forever.
+const MAX_CONFIG: usize = 4;
+
 /// A new random session ID.
 pub fn new_session_id() -> Vec<u8> {
     let mut id = vec![0u8; SESSION_ID_LEN];
@@ -71,7 +76,8 @@ pub enum Pushed {
 }
 
 /// Frames on their way, oldest first, dropping stale ones (see the module
-/// docs). Config packets are never dropped: the decoder needs them.
+/// docs). Config packets are never dropped for backing up: the decoder needs
+/// them. Only the newest few (`MAX_CONFIG`) wait, though.
 pub struct FrameQueue {
     inner: Mutex<Inner>,
     /// A packet came in.
@@ -118,6 +124,11 @@ impl FrameQueue {
             inner.stats.frames += 1;
         }
         let pushed = if packet.config {
+            if inner.packets.iter().filter(|p| p.config).count() >= MAX_CONFIG
+                && let Some(oldest) = inner.packets.iter().position(|p| p.config)
+            {
+                inner.packets.remove(oldest);
+            }
             Pushed::Queued
         } else if packet.keyframe {
             if backed_up {
@@ -309,6 +320,17 @@ mod tests {
         assert_eq!(queue.push(key(6)), Pushed::Queued);
         assert_eq!(queue.push(frame(7)), Pushed::Queued);
         assert_eq!(drain(&queue), [0, 5, 6, 7]);
+    }
+
+    #[test]
+    fn only_the_newest_configs_wait() {
+        let queue = FrameQueue::new(3);
+        queue.push(config(0));
+        queue.push(key(1));
+        for n in 2..100 {
+            assert_eq!(queue.push(config(n)), Pushed::Queued);
+        }
+        assert_eq!(drain(&queue), [1, 96, 97, 98, 99]);
     }
 
     #[test]

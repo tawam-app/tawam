@@ -164,7 +164,7 @@ class TawamService : Service() {
         val sendClipboard = PendingIntent.getActivity(
             this,
             1,
-            Intent(this, SendClipboardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            SendClipboardActivity.readClipboard(this),
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL_ID)
