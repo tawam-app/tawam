@@ -99,11 +99,26 @@ Type: files; Name: "{userprograms}\Tawam.target"
 Type: files; Name: "{userappdata}\Microsoft\Windows\SendTo\Tawam - *.lnk"
 
 [Code]
-procedure StopTawam;
+// taskkill returns before the process has gone, and the uninstaller doesn't
+// retry a file still in use: repeat until there's nothing left to kill (128).
+procedure StopProgram(Name: String);
 var
-  Code: Integer;
+  Code, Tries: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM tawamd.exe /IM tawam.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Tries := 0;
+  repeat
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ' + Name, '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Tries := Tries + 1;
+    if Code = 0 then
+      Sleep(250);
+  until (Code <> 0) or (Tries >= 40);
+end;
+
+procedure StopTawam;
+begin
+  StopProgram('tawamd.exe');
+  StopProgram('tawam.exe');
+  Sleep(500);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
