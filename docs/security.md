@@ -71,6 +71,9 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
   request media sessions. A media session always needs on-phone consent (MediaProjection prompt,
   persistent notification while active). No generic remote-execution message exists, and none will.
 - **Per-feature toggles per device**, so a work laptop can get notifications but not the clipboard.
+- **Known limit:** a hostile paired phone can use up the desktop's memory and disk writes, because
+  incoming transfer offers and notifications have no limit yet. It costs availability, not data,
+  and unpairing the phone ends it.
 
 ### A5: other apps on the phone
 
