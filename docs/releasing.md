@@ -148,12 +148,13 @@ from `fastlane/metadata/android/`. Review takes weeks: submit soon after the fir
 
 ## Windows
 
-The installer installs for the current user, without administrator rights, to
-`%LOCALAPPDATA%\Programs\Tawam`. It offers to start tawamd at sign-in (the same `Run` value as
-the app's setting), to register the Tawam camera (`regsvr32`, the one step that asks for
-administrator), and to make Tawam open phone numbers (Windows only lets the user choose that, so
-it opens Settings). The uninstaller removes what tawamd wrote too: Send to entries, the toasts'
-app ID and, if registered, the camera.
+The installer asks who to install for: just this user, without administrator rights, to
+`%LOCALAPPDATA%\Programs\Tawam`, or all users, to Program Files. It offers to start tawamd at
+sign-in (the same `Run` value as the app's setting) and to make Tawam open phone numbers (Windows
+only lets the user choose that, so it opens Settings). The Tawam camera is offered for all users
+only: it's registered for the whole machine and loads into any app that lists cameras, so its DLL
+must sit in a folder only administrators can write. The uninstaller removes what tawamd wrote too:
+Send to entries, the toasts' app ID and, if registered, the camera.
 
 The installer isn't code-signed yet, so Windows SmartScreen warns before running it ("More info"
 → "Run anyway"). Signing needs a code-signing certificate, separate from the Android key; for an

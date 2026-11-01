@@ -74,7 +74,7 @@ flutter build windows --debug
 
 The build compiles `tawamd.exe` and puts it beside `tawam.exe` in
 `app/build/windows/x64/runner/Debug`, with `tawam_camera.dll` (the webcam's virtual camera;
-register it once with `regsvr32`, as an administrator, and the camera window shows how). Screen
+on a development build, register it once with `regsvr32`, as an administrator). Screen
 mirroring and the webcam work. The installer is built from `packaging/windows/tawam.iss` with
 Inno Setup (the release workflow does this). See the Windows section of
 [docs/architecture.md](docs/architecture.md).

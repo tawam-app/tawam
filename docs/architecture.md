@@ -128,8 +128,7 @@ Windows is past v1.0's scope; this port is a preview built from the same pieces.
   open), and the runner decodes with Media Foundation (`runner/video_decoder.cpp`,
   `runner/mirror.cpp`); see [mirroring.md](mirroring.md).
 - The webcam: the Tawam camera (`app/windows/camera/`, a DirectShow camera built from Softcam,
-  registered once with `regsvr32`); see [webcam.md](webcam.md).
-- Not on Windows yet: an installer (it would register the camera too).
+  registered by an all-users install); see [webcam.md](webcam.md).
 
 Why a separate daemon rather than a Flutter window that hides itself: the UI can crash, be closed or
 be updated without touching the connection, and other desktop tools get a stable D-Bus API. This is

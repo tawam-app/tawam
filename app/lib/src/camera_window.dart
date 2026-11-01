@@ -73,14 +73,6 @@ List<String> cameraSetupCommands(String osRelease) {
   ];
 }
 
-/// The command that registers the Tawam camera with Windows, for
-/// PowerShell as administrator: `tawam_camera.dll` beside [exe]
-/// (windows/camera/CMakeLists.txt).
-String registerWindowsCamera(String exe) {
-  final dll = '${exe.substring(0, exe.lastIndexOf('\\') + 1)}tawam_camera.dll';
-  return "regsvr32 '${dll.replaceAll("'", "''")}'";
-}
-
 /// The whole of a camera window (`tawam --camera ID`): asks phone [id] for its
 /// camera (it asks its user), shows it, and hands it to the Tawam camera
 /// device, where browsers and video call apps find it. tawamd hands over the
@@ -246,7 +238,7 @@ class _CameraWindowState extends State<CameraWindow> {
       final device = await widget.findDevice();
       if (device == null) {
         final setup = _windows
-            ? [registerWindowsCamera(Platform.resolvedExecutable)]
+            ? const <String>[]
             : cameraSetupCommands(await widget.osRelease());
         if (mounted) {
           setState(() {
@@ -472,13 +464,12 @@ class _SetupHelp extends StatelessWidget {
         const SizedBox(height: 8),
         if (windows) ...[
           Text(
-            'Other apps see your phone through a virtual camera, which '
-            'Windows needs to know about once. Run this in PowerShell as '
-            'administrator (right-click Start, then Terminal (Admin) or '
-            'Windows PowerShell (Admin)):',
+            'Other apps see your phone through a virtual camera, which is '
+            'set up for the whole computer. Run the Tawam installer again, '
+            'choose to install for all users, and tick “Register the Tawam '
+            'camera”. It asks for administrator.',
             style: textTheme.bodyMedium,
           ),
-          for (final c in commands) command(c),
           const SizedBox(height: 16),
           Text(
             'Apps that use DirectShow cameras find it: browsers, Zoom, OBS '

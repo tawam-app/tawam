@@ -4,8 +4,9 @@
   archive in `dist/`). Installs for one user under `~/.local`, offers to open `tel:` links.
 - `fdroid/`: draft F-Droid build metadata (Android ID `app.tawam.mobile`) for the fdroiddata merge
   request. The listing's texts and icon are in [`fastlane/metadata/android/`](../fastlane/metadata/android/).
-- `windows/tawam.iss`: the Windows installer (Inno Setup), built by the release workflow. Per
-  user, no administrator; offers autostart, the Tawam camera and phone numbers.
+- `windows/tawam.iss`: the Windows installer (Inno Setup), built by the release workflow. For one
+  user with no administrator, or all users; offers autostart and phone numbers, and the Tawam camera
+  for all users.
 - `flatpak/icons/`: the desktop app's icons (Linux ID `app.tawam.Desktop`). The Flathub manifest
   comes with Flatpak support in `tawamd` (the Background portal for starting at login).
 

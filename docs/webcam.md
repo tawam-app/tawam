@@ -131,8 +131,10 @@ refused at once and the window says so. Screen mirroring can run at the same tim
   Tawam's name and class ID, beside `tawam.exe`. The camera window decodes as the mirror window
   does, turns the picture, letterboxes it into 1280×720 BGR and hands it to the DLL's sender,
   which shares it with the camera through shared memory; the camera is loaded into the app that
-  uses it (a browser, Zoom). It's registered once, as an administrator: `regsvr32
-  tawam_camera.dll` (the window shows the command when it isn't). Apps that list DirectShow
+  uses it (a browser, Zoom). It's registered by the installer, for all-users installs only:
+  registration is for the whole machine, so the DLL must be where only administrators can write
+  (the window says so when it isn't registered; on a development build, `regsvr32
+  tawam_camera.dll` as an administrator). Apps that list DirectShow
   cameras find it: browsers, Zoom, OBS. Windows 11's own virtual cameras
   (`MFCreateVirtualCamera`, which Media Foundation-only apps such as Windows' Camera app list)
   are a later step. Only while the window sends is there a picture: an app that opens it

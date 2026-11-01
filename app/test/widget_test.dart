@@ -1176,19 +1176,8 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('camera-setup')), findsOneWidget);
-      expect(
-        find.textContaining('PowerShell as administrator'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('regsvr32'), findsOneWidget);
+      expect(find.textContaining('install for all users'), findsOneWidget);
       expect(find.textContaining('v4l2loopback'), findsNothing);
-    });
-
-    test('the camera registers from beside the app, quoted', () {
-      expect(
-        registerWindowsCamera(r"C:\Users\O'Neil\Tawam\tawam.exe"),
-        r"regsvr32 'C:\Users\O''Neil\Tawam\tawam_camera.dll'",
-      );
     });
 
     testWidgets('a camera window feeds the device, turned upright', (
