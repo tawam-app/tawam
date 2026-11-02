@@ -1536,6 +1536,18 @@ void main() {
       expect(find.textContaining('accessibility settings'), findsOneWidget);
       await control('off');
       expect(find.textContaining('Let your desktop control'), findsOneWidget);
+      // Cut short in a narrow window, so all of it is there on hover.
+      expect(
+        find.ancestor(
+          of: find.byKey(const Key('mirror-control-hint')),
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is Tooltip &&
+                (w.message?.contains('Let your desktop control') ?? false),
+          ),
+        ),
+        findsOneWidget,
+      );
 
       await control('ready');
       await tester.tap(find.byKey(const Key('mirror-back')));

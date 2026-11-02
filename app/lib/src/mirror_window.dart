@@ -490,10 +490,16 @@ class _MirrorWindowState extends State<MirrorWindow> {
                     Icon(Icons.touch_app_rounded, color: scheme.outline),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
-                        hint,
-                        key: const Key('mirror-control-hint'),
-                        style: Theme.of(context).textTheme.bodySmall,
+                      // A phone's window is narrow: all of it on hover.
+                      child: Tooltip(
+                        message: hint,
+                        child: Text(
+                          hint,
+                          key: const Key('mirror-control-hint'),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                       ),
                     ),
                     ...captures,

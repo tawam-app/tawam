@@ -182,7 +182,7 @@ a second track; silencing it in the window doesn't silence the recording.
 - Tried on a real phone and measured: delay (target under 100 ms on 5 GHz Wi-Fi), CPU on the desktop.
 - Adaptive bitrate; H.265.
 - Apps that block capture (banking, DRM video) show black: say so in the window.
-- Sound: tried from an Android 16 emulator to the Linux window and a recording (in the background, turning, permission refused), and from that emulator to the Windows window and a recording; not yet on a real phone. A still screen's keyframe can be up to about a second old, so a recording's sound may start that much after its picture.
+- Sound: tried from an Android 16 emulator to the Linux window and a recording (in the background, turning, permission refused), and from that emulator to the Windows window and to GNOME 48 on Debian 13, each with a recording; not yet on a real phone. A still screen's keyframe can be up to about a second old, so a recording's sound may start that much after its picture.
 - Whether Android shows its microphone dot while capturing: check on a real phone, and say so in the switch if it does.
 - Echo: playing on both phone and desktop; Android can't silence the phone from here without shell rights.
 - The desktop asks; the phone can't start it from its side yet.
