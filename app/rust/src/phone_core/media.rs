@@ -7,11 +7,19 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+use tawam_core::links;
 use tawam_core::media_control::{Incoming, Outgoing, MAX_ID};
 use tawam_core::protocol::{v1, Body};
 
 use super::mirror::wake;
 use super::{unix_ms, CurrentLink, PhoneCore, MAX_COMMANDS};
+
+/// Android apps that play what YouTube links lead to.
+const VIDEO_APPS: [&str; 3] = [
+    "com.google.android.youtube",
+    "com.google.android.apps.youtube.music",
+    "org.schabi.newpipe",
+];
 
 /// The desktop's user acted on one of the phone's players.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +55,8 @@ pub(super) struct PhoneMedia {
     call: v1::CallPhase,
     /// The phone's players as Android last read them, before the switch.
     local: Vec<v1::MediaPlayer>,
+    /// When it read them.
+    local_at_ms: i64,
     outgoing: Outgoing,
     /// The desktop's players.
     incoming: Incoming,
@@ -68,12 +78,34 @@ impl PhoneCore {
         }
     }
 
+    /// A shared video link, starting where the phone's video app is up to.
+    /// Android doesn't say which video a session is playing, so only while
+    /// one plays, which is when sharing from its own screen.
+    pub(super) fn at_playing_position(&self, link: String) -> String {
+        let Some(url) = links::Url::parse(&link).ok().filter(links::is_video) else {
+            return link;
+        };
+        let media = self.media.lock().expect("lock");
+        let playing = media.local.iter().find(|p| {
+            p.playing
+                && VIDEO_APPS
+                    .iter()
+                    .any(|app| p.id.split('/').next() == Some(*app))
+        });
+        let Some(player) = playing else {
+            return link;
+        };
+        let secs = (player.position_ms + unix_ms() - media.local_at_ms).max(0) / 1000;
+        links::at_video_time(&url, secs as u64).into()
+    }
+
     /// The phone's media sessions now.
     pub fn media_players(&self, players: Vec<v1::MediaPlayer>) {
         let link = self.lock_link();
         let connected = link.as_ref().is_some_and(|c| c.connected);
         let mut media = self.media.lock().expect("lock");
         media.local = players;
+        media.local_at_ms = unix_ms();
         let shared = self.shared_players(&media);
         let body = media.outgoing.players(shared, connected);
         drop(media);

@@ -57,6 +57,12 @@ message Envelope {
     CallState call_state = 80;
     MediaPlayers media_players = 81;
     MediaCommand media_command = 82;
+
+    BatteryStatus battery_status = 90;
+    PhoneControls phone_controls = 91;
+    SetPhoneControl set_phone_control = 92;
+    DesktopPower desktop_power = 93;
+    DesktopPowerInfo desktop_power_info = 94;
   }
 }
 
@@ -530,6 +536,9 @@ message MediaPlayer {
   string art_id = 14;
   // JPEG or PNG, at most 256 KiB.
   bytes art = 15;
+  // Never sent: where the sender's own player got it, for continuing it on
+  // the other device from a link.
+  string source_url = 16;
 }
 
 // Either way, state-like: all the sender's players (at most 8), whenever one
@@ -556,4 +565,61 @@ message MediaCommand {
   string player_id = 1;
   MediaAction action = 2;
   int64 position_ms = 3;
+}
+
+// Phone -> desktop, state-like: the battery, whenever it changes and after
+// each reconnect.
+message BatteryStatus {
+  uint32 percent = 1;  // 0-100
+  bool charging = 2;
+}
+
+enum RingerMode {
+  RINGER_MODE_UNSPECIFIED = 0;
+  RINGER_MODE_NORMAL = 1;
+  RINGER_MODE_VIBRATE = 2;
+  RINGER_MODE_SILENT = 3;
+}
+
+// Phone -> desktop, state-like: the phone's controls, whenever one changes and
+// after each reconnect. allowed false (and the rest empty): its user turned
+// them off.
+message PhoneControls {
+  bool allowed = 1;
+  RingerMode ringer = 2;
+  uint32 media_volume = 3;      // percent
+  bool torch_available = 4;     // false with no flash, or while a camera holds it
+  bool torch = 5;
+  optional uint32 brightness = 6;  // percent; unset until Android lets Tawam set it
+  bool ringing = 7;             // ringing to be found
+}
+
+// Desktop -> phone, only while connected (ringing an hour late is wrong).
+message SetPhoneControl {
+  oneof control {
+    bool ring = 1;
+    RingerMode ringer = 2;
+    uint32 media_volume = 3;  // percent
+    bool torch = 4;
+    uint32 brightness = 5;    // percent
+  }
+}
+
+enum DesktopPowerAction {
+  DESKTOP_POWER_ACTION_UNSPECIFIED = 0;
+  DESKTOP_POWER_ACTION_LOCK = 1;
+  DESKTOP_POWER_ACTION_SLEEP = 2;
+}
+
+// Phone -> desktop, only while connected: lock it or put it to sleep. Ignored
+// unless the desktop's user allowed it.
+message DesktopPower {
+  DesktopPowerAction action = 1;
+}
+
+// Desktop -> phone, state-like: after each reconnect, and when the switch
+// changes.
+message DesktopPowerInfo {
+  bool allowed = 1;            // takes DesktopPower
+  repeated string macs = 2;    // network cards, to wake it with a magic packet
 }

@@ -215,6 +215,7 @@ class DesktopNotificationsCard extends StatefulWidget {
 class _DesktopNotificationsCardState extends State<DesktopNotificationsCard> {
   DesktopNotificationSettings? _settings;
   DesktopDndSettings? _dnd;
+  bool? _batteryAlerts;
   String? _error;
 
   @override
@@ -228,6 +229,23 @@ class _DesktopNotificationsCardState extends State<DesktopNotificationsCard> {
       (s) => mounted ? setState(() => _dnd = s) : null,
       onError: (Object _) {},
     );
+    desktopBatteryAlerts().then(
+      (on) => mounted ? setState(() => _batteryAlerts = on) : null,
+      onError: (Object _) {},
+    );
+  }
+
+  Future<void> _changeBatteryAlerts(bool on) async {
+    final before = _batteryAlerts;
+    setState(() => _batteryAlerts = on);
+    try {
+      await setDesktopBatteryAlerts(enabled: on);
+    } on AnyhowException catch (e) {
+      if (!mounted) return;
+      setState(() => _batteryAlerts = before);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   Future<void> _changeDnd(bool mirror) async {
@@ -316,6 +334,16 @@ class _DesktopNotificationsCardState extends State<DesktopNotificationsCard> {
                 ),
                 value: dnd.enabled,
                 onChanged: _changeDnd,
+              ),
+            if (_batteryAlerts case final on?)
+              SwitchListTile(
+                key: const Key('desktop-battery-alerts'),
+                title: const Text('Battery alerts'),
+                subtitle: const Text(
+                  'Say when your phone’s battery is low or fully charged',
+                ),
+                value: on,
+                onChanged: _changeBatteryAlerts,
               ),
           ],
         ),

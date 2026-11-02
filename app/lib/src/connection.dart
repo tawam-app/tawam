@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/brand.dart';
+import 'package:tawam/src/controls_card.dart';
 import 'package:tawam/src/diagnostics.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/pair_band.dart';
@@ -117,6 +118,17 @@ class ConnectionPanel extends StatelessWidget {
                       ),
                     ),
                     const BatteryCard(),
+                    if (state.desktopPower ||
+                        (state.canWakeDesktop &&
+                            state.link != LinkState.connected)) ...[
+                      const SizedBox(height: Space.m),
+                      DesktopPowerActions(
+                        canControl: state.desktopPower,
+                        canWake:
+                            state.canWakeDesktop &&
+                            state.link != LinkState.connected,
+                      ),
+                    ],
                     const SizedBox(height: Space.m),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,

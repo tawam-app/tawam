@@ -412,6 +412,24 @@ static void mirror_call(FlMethodChannel* channel, FlMethodCall* call,
     }
     mirror_fit(m, fit[0], fit[1], fit[2]);
     response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+  } else if (g_strcmp0(method, "screenshot") == 0) {
+    // The newest frame: [width, height, RGBA bytes], or null before the first.
+    g_autoptr(FlValue) shot = nullptr;
+#ifdef TAWAM_GSTREAMER
+    if (m->texture != nullptr) {
+      MirrorTexture* texture = m->texture;
+      g_mutex_lock(&texture->lock);
+      if (texture->back->len > 0) {
+        shot = fl_value_new_list();
+        fl_value_append_take(shot, fl_value_new_int(texture->back_width));
+        fl_value_append_take(shot, fl_value_new_int(texture->back_height));
+        fl_value_append_take(
+            shot, fl_value_new_uint8_list(texture->back->data, texture->back->len));
+      }
+      g_mutex_unlock(&texture->lock);
+    }
+#endif
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(shot));
   } else if (g_strcmp0(method, "stop") == 0) {
 #ifdef TAWAM_GSTREAMER
     mirror_stop(m);

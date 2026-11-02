@@ -18,6 +18,7 @@ use crate::api::phone::{LinkState, PhoneState};
 use tawam_core::clipboard::{Clip, Image};
 use tawam_core::identity::{IdentityError, KeySealer, Zeroizing};
 use tawam_core::notifications::Command;
+use tawam_core::phone_controls::Command as ControlCommand;
 use tawam_core::protocol::v1;
 
 use crate::phone_core::{
@@ -340,6 +341,45 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_dndChanged(
 ) {
     if let Ok(core) = phone_core::get() {
         core.dnd_changed(on != 0);
+    }
+}
+
+/// Android's battery as read now (service start and each change).
+#[no_mangle]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_batteryChanged(
+    _env: JNIEnv,
+    _class: JClass,
+    percent: jint,
+    charging: jboolean,
+) {
+    if let Ok(core) = phone_core::get() {
+        core.battery_changed(percent.max(0) as u32, charging != 0);
+    }
+}
+
+/// The phone's controls as read now; `brightness` -1 while Tawam can't set it.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_phoneControlsChanged(
+    _env: JNIEnv,
+    _class: JClass,
+    ringer: jint,
+    media_volume: jint,
+    torch_available: jboolean,
+    torch: jboolean,
+    brightness: jint,
+    ringing: jboolean,
+) {
+    if let Ok(core) = phone_core::get() {
+        core.phone_controls_changed(v1::PhoneControls {
+            allowed: false,
+            ringer,
+            media_volume: media_volume.max(0) as u32,
+            torch_available: torch_available != 0,
+            torch: torch != 0,
+            brightness: u32::try_from(brightness).ok(),
+            ringing: ringing != 0,
+        });
     }
 }
 
@@ -857,6 +897,9 @@ fn notify_loop(vm: JavaVM, listener: GlobalRef, generation: u64) {
         for command in phone_core::take_media_commands() {
             call_on_media_command(&mut env, &listener, &command);
         }
+        for command in phone_core::take_control_commands() {
+            call_on_phone_control(&mut env, &listener, command);
+        }
         if let Some(shown) = phone_core::take_desktop_media() {
             call_on_desktop_media(&mut env, &listener, shown.as_ref());
         }
@@ -1142,6 +1185,29 @@ fn call_on_media_command(env: &mut JNIEnv, listener: &GlobalRef, command: &Media
         let _ = env.exception_clear();
     }
     let _ = env.delete_local_ref(id);
+}
+
+/// `onPhoneControl(int kind, int value)`, kind a `PhoneControls.KIND_*`.
+fn call_on_phone_control(env: &mut JNIEnv, listener: &GlobalRef, command: ControlCommand) {
+    let (kind, value): (jint, jint) = match command {
+        ControlCommand::Ring(on) => (0, on as jint),
+        ControlCommand::Ringer(mode) => (1, mode as jint),
+        ControlCommand::MediaVolume(percent) => (2, percent as jint),
+        ControlCommand::Torch(on) => (3, on as jint),
+        ControlCommand::Brightness(percent) => (4, percent as jint),
+    };
+    if env
+        .call_method(
+            listener,
+            "onPhoneControl",
+            "(II)V",
+            &[JValue::Int(kind), JValue::Int(value)],
+        )
+        .is_err()
+    {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
 }
 
 /// `onDesktopMedia(String app, String title, String artist, String album,

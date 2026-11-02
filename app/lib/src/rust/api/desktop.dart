@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'phone.dart';
 
 // These functions are ignored because they are not marked as `pub`: `not_running`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The daemon's state, then every change. Starts the daemon if D-Bus
 /// activation is set up; reports `running: false` while it's away.
@@ -48,6 +48,36 @@ Future<void> setDesktopNotifications({required bool enabled}) => RustLib
     .instance
     .api
     .crateApiDesktopSetDesktopNotifications(enabled: enabled);
+
+/// Asks a connected phone to ring, or sets one of its controls: `control` as
+/// in `tawam_core::phone_controls::Command::parse`.
+Future<void> setPhoneControl({
+  required String id,
+  required String control,
+  required int value,
+}) => RustLib.instance.api.crateApiDesktopSetPhoneControl(
+  id: id,
+  control: control,
+  value: value,
+);
+
+/// Whether phones may lock this desktop and put it to sleep.
+Future<bool> desktopPowerControl() =>
+    RustLib.instance.api.crateApiDesktopDesktopPowerControl();
+
+Future<void> setDesktopPowerControl({required bool enabled}) => RustLib
+    .instance
+    .api
+    .crateApiDesktopSetDesktopPowerControl(enabled: enabled);
+
+/// Whether this desktop says when a phone's battery is low or full.
+Future<bool> desktopBatteryAlerts() =>
+    RustLib.instance.api.crateApiDesktopDesktopBatteryAlerts();
+
+Future<void> setDesktopBatteryAlerts({required bool enabled}) => RustLib
+    .instance
+    .api
+    .crateApiDesktopSetDesktopBatteryAlerts(enabled: enabled);
 
 Future<DesktopDndSettings> desktopDndSettings() =>
     RustLib.instance.api.crateApiDesktopDesktopDndSettings();
@@ -147,6 +177,15 @@ Future<int> startMirror({required String id}) =>
     RustLib.instance.api.crateApiDesktopStartMirror(id: id);
 
 /// Ends screen mirroring.
+/// Starts saving the running screen session to an MP4; `stamp` is the date and
+/// time for its name.
+Future<void> startMirrorRecording({required String stamp}) =>
+    RustLib.instance.api.crateApiDesktopStartMirrorRecording(stamp: stamp);
+
+/// Stops saving it; the file, or empty if nothing went in.
+Future<String> stopMirrorRecording() =>
+    RustLib.instance.api.crateApiDesktopStopMirrorRecording();
+
 Future<void> stopMirror() => RustLib.instance.api.crateApiDesktopStopMirror();
 
 /// Opens the camera window for phone `id`.
@@ -475,6 +514,9 @@ enum LinkChoice {
 /// Screen mirroring as the mirror window shows it, or the phone's camera as
 /// the camera window does.
 class MirrorState {
+  /// Being saved to a file.
+  final bool recording;
+
   /// The phone's device ID; empty if there's been no session.
   final String phoneId;
 
@@ -505,6 +547,7 @@ class MirrorState {
   final int rotation;
 
   const MirrorState({
+    required this.recording,
     required this.phoneId,
     required this.state,
     required this.detail,
@@ -522,6 +565,7 @@ class MirrorState {
 
   @override
   int get hashCode =>
+      recording.hashCode ^
       phoneId.hashCode ^
       state.hashCode ^
       detail.hashCode ^
@@ -538,6 +582,7 @@ class MirrorState {
       identical(this, other) ||
       other is MirrorState &&
           runtimeType == other.runtimeType &&
+          recording == other.recording &&
           phoneId == other.phoneId &&
           state == other.state &&
           detail == other.detail &&
@@ -565,6 +610,13 @@ class PairedPhone {
   /// not since tawamd started.
   final PlatformInt64? lastSeenMs;
 
+  /// Battery percent while connected; none if it hasn't said.
+  final int? battery;
+  final bool charging;
+
+  /// Its controls; none while away, or if its user turned them off.
+  final PhoneControlsState? controls;
+
   const PairedPhone({
     required this.id,
     required this.shortId,
@@ -573,6 +625,9 @@ class PairedPhone {
     required this.confirmed,
     required this.connected,
     this.lastSeenMs,
+    this.battery,
+    required this.charging,
+    this.controls,
   });
 
   @override
@@ -583,7 +638,10 @@ class PairedPhone {
       platform.hashCode ^
       confirmed.hashCode ^
       connected.hashCode ^
-      lastSeenMs.hashCode;
+      lastSeenMs.hashCode ^
+      battery.hashCode ^
+      charging.hashCode ^
+      controls.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -596,7 +654,10 @@ class PairedPhone {
           platform == other.platform &&
           confirmed == other.confirmed &&
           connected == other.connected &&
-          lastSeenMs == other.lastSeenMs;
+          lastSeenMs == other.lastSeenMs &&
+          battery == other.battery &&
+          charging == other.charging &&
+          controls == other.controls;
 }
 
 class PairingWindow {
@@ -626,6 +687,52 @@ class PairingWindow {
           code == other.code &&
           link == other.link &&
           secondsLeft == other.secondsLeft;
+}
+
+class PhoneControlsState {
+  /// "normal", "vibrate" or "silent".
+  final String ringer;
+
+  /// Percent.
+  final int mediaVolume;
+  final bool torchAvailable;
+  final bool torch;
+
+  /// Percent; none until Android lets Tawam set it.
+  final int? brightness;
+
+  /// Ringing to be found.
+  final bool ringing;
+
+  const PhoneControlsState({
+    required this.ringer,
+    required this.mediaVolume,
+    required this.torchAvailable,
+    required this.torch,
+    this.brightness,
+    required this.ringing,
+  });
+
+  @override
+  int get hashCode =>
+      ringer.hashCode ^
+      mediaVolume.hashCode ^
+      torchAvailable.hashCode ^
+      torch.hashCode ^
+      brightness.hashCode ^
+      ringing.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PhoneControlsState &&
+          runtimeType == other.runtimeType &&
+          ringer == other.ringer &&
+          mediaVolume == other.mediaVolume &&
+          torchAvailable == other.torchAvailable &&
+          torch == other.torch &&
+          brightness == other.brightness &&
+          ringing == other.ringing;
 }
 
 /// Reply pressed on a phone's notification: ask for the text, then

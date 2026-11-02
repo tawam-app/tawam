@@ -114,6 +114,9 @@ object TawamCore {
         /** The desktop's user pressed a button on one of the phone's players (PhoneMedia.ACTION_*). */
         fun onMediaCommand(playerId: String, action: Int, positionMs: Long)
 
+        /** The desktop's user set one of the phone's controls (PhoneControls.KIND_*). */
+        fun onPhoneControl(kind: Int, value: Int)
+
         /**
          * What the desktop plays, for its media notification; [app] null when
          * there's nothing. [flags] are PhoneMedia's; [art] a JPEG or PNG, or null.
@@ -216,6 +219,19 @@ object TawamCore {
 
     /** Android didn't set Do Not Disturb to [on] as the desktop asked. */
     @JvmStatic external fun dndNotApplied(on: Boolean)
+
+    /** The battery as read now (service start, and each change). */
+    @JvmStatic external fun batteryChanged(percent: Int, charging: Boolean)
+
+    /** The controls as read now; [brightness] -1 while Tawam can't set it. */
+    @JvmStatic external fun phoneControlsChanged(
+        ringer: Int,
+        mediaVolume: Int,
+        torchAvailable: Boolean,
+        torch: Boolean,
+        brightness: Int,
+        ringing: Boolean,
+    )
 
     /**
      * Sends files to the desktop: [names], [sizes] and [fds] are parallel, and the

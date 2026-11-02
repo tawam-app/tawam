@@ -13,6 +13,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tawam_core::identity::DeviceId;
+use tawam_core::links;
 use tawam_core::media_control::{
     self as rules, CallAction, CallPause, Incoming, Lowered, LoweredFile, Outgoing, Player,
     RESUME_WITHIN_MS,
@@ -34,6 +35,8 @@ pub(super) struct MediaState {
     calls: CallPause<DeviceId>,
     /// The desktop's players as last read, before the switch.
     local: Vec<v1::MediaPlayer>,
+    /// When it read them.
+    local_at_ms: i64,
     /// The desktop's players going to each phone.
     outgoing: HashMap<DeviceId, Outgoing>,
     /// Each phone's players.
@@ -91,6 +94,7 @@ impl Daemon {
         let phones = self.confirmed_connected();
         let mut media = self.media.lock().expect("lock");
         media.local = players;
+        media.local_at_ms = unix_ms();
         let shared = self.shared_players(&media);
         for phone in phones {
             let out = media.outgoing.entry(phone).or_default();
@@ -102,10 +106,30 @@ impl Daemon {
 
     fn shared_players(&self, media: &MediaState) -> Vec<v1::MediaPlayer> {
         if self.settings().media_share {
-            media.local.clone()
+            let mut shared = media.local.clone();
+            // Where it came from stays here.
+            for player in &mut shared {
+                player.source_url.clear();
+            }
+            shared
         } else {
             Vec::new()
         }
+    }
+
+    /// A video link going to a phone, starting where this desktop's player of
+    /// the same video is up to.
+    pub(super) fn at_playing_position(&self, url: links::Url) -> links::Url {
+        let media = self.media.lock().expect("lock");
+        let playing = media.local.iter().find(|p| {
+            p.playing
+                && links::Url::parse(&p.source_url).is_ok_and(|from| links::same_video(&from, &url))
+        });
+        let Some(player) = playing else {
+            return url;
+        };
+        let secs = (player.position_ms + unix_ms() - media.local_at_ms).max(0) / 1000;
+        links::at_video_time(&url, secs as u64)
     }
 
     fn confirmed_connected(&self) -> Vec<DeviceId> {

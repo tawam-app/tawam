@@ -279,7 +279,7 @@ async fn links_both_ways_through_tawamd() {
         assert_eq!(seen.notes.len(), 2);
     }
     let log = client.get_log().await.unwrap();
-    assert!(log.contains("not http, https or mailto"), "{log}");
+    assert!(log.contains("not http, https, mailto or geo"), "{log}");
     assert!(log.contains("ignored (off)"), "{log}");
     assert!(!log.contains("example.com"), "the log never holds links");
 

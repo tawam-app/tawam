@@ -3,10 +3,12 @@
 //! Received links are untrusted: a paired phone that's been stolen shouldn't
 //! be able to open anything but a web page or an email draft, or open one
 //! without the user seeing it unless they chose that. The phone also takes
-//! numbers to call (`tel:`), which only fill in its dialer.
+//! numbers to call (`tel:`), which only fill in its dialer, and places
+//! (`geo:`), which open in its map app; the desktop, having no map app to rely
+//! on, opens a place on a web map. A video link can carry where it's up to.
 
 use serde::{Deserialize, Serialize};
-use url::Url;
+pub use url::Url;
 
 /// Longest link sent or opened.
 pub const MAX_LINK: usize = 8 * 1024;
@@ -114,7 +116,117 @@ pub fn call_link(text: &str) -> Option<Url> {
 /// A link the phone takes: one [`check`] passes, or a number to call
 /// ([`call_link`]), which it shows to tap and fills in its dialer.
 pub fn for_phone(link: &str) -> Option<Url> {
-    check(link).or_else(|| call_link(link))
+    check(link)
+        .or_else(|| call_link(link))
+        .or_else(|| geo_link(link))
+}
+
+/// A link the desktop takes: one [`check`] passes, or a place, as a web map.
+pub fn for_desktop(link: &str) -> Option<Url> {
+    check(link).or_else(|| geo_link(link).and_then(|geo| web_map(&geo)))
+}
+
+/// A place as a clean `geo:` link, from `geo:LAT,LON` with anything after it
+/// (an altitude, `?q=`, `?z=`) left out: only the numbers cross devices.
+pub fn geo_link(text: &str) -> Option<Url> {
+    let text = text.trim();
+    if text.len() > MAX_LINK || !text.get(..4)?.eq_ignore_ascii_case("geo:") {
+        return None;
+    }
+    let (lat, lon) = coordinates(&text[4..])?;
+    Url::parse(&format!("geo:{lat},{lon}")).ok()
+}
+
+/// Latitude and longitude from `LAT,LON[,ALT][;…][?…]`, if they're on Earth.
+/// The numbers come back as written, so nothing is lost to rounding.
+fn coordinates(text: &str) -> Option<(&str, &str)> {
+    let end = text.find([';', '?']).unwrap_or(text.len());
+    let mut parts = text[..end].split(',');
+    let (lat, lon) = (parts.next()?, parts.next()?);
+    let number = |s: &str| {
+        let plain = !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || b == b'.' || b == b'-');
+        plain.then(|| s.parse::<f64>().ok()).flatten()
+    };
+    let in_range = number(lat)?.abs() <= 90.0 && number(lon)?.abs() <= 180.0;
+    in_range.then_some((lat, lon))
+}
+
+/// A `geo:` link on a web map.
+fn web_map(geo: &Url) -> Option<Url> {
+    let (lat, lon) = coordinates(geo.path())?;
+    Url::parse(&format!(
+        "https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=15/{lat}/{lon}"
+    ))
+    .ok()
+}
+
+/// Shorter than this into a video, starting from the top is just as good.
+const MIN_VIDEO_TIME_SECS: u64 = 5;
+
+/// Which video a link is, for the sites whose links can say where to start:
+/// the site and the video's ID.
+fn video_id(url: &Url) -> Option<(&'static str, String)> {
+    let host = url.host_str()?.trim_start_matches("www.");
+    let first = url.path_segments()?.find(|s| !s.is_empty())?;
+    let id = match host {
+        "youtu.be" => ("youtube", first.to_string()),
+        "youtube.com" | "m.youtube.com" | "music.youtube.com" => {
+            let id = match first {
+                "watch" => url
+                    .query_pairs()
+                    .find(|(key, _)| key == "v")
+                    .map(|(_, value)| value.into_owned())?,
+                "shorts" | "live" => url
+                    .path_segments()?
+                    .filter(|s| !s.is_empty())
+                    .nth(1)?
+                    .into(),
+                _ => return None,
+            };
+            ("youtube", id)
+        }
+        "vimeo.com" if first.bytes().all(|b| b.is_ascii_digit()) => ("vimeo", first.to_string()),
+        _ => return None,
+    };
+    (!id.1.is_empty()).then_some(id)
+}
+
+/// Whether a link is to a video [`at_video_time`] can start part-way.
+pub fn is_video(url: &Url) -> bool {
+    video_id(url).is_some()
+}
+
+/// Whether two links are to the same video.
+pub fn same_video(a: &Url, b: &Url) -> bool {
+    video_id(a).is_some_and(|id| video_id(b) == Some(id))
+}
+
+/// `url`, starting `secs` in, if it's a video that can. Any start it already
+/// had goes: the time here is newer.
+pub fn at_video_time(url: &Url, secs: u64) -> Url {
+    let Some((site, _)) = video_id(url) else {
+        return url.clone();
+    };
+    if secs < MIN_VIDEO_TIME_SECS {
+        return url.clone();
+    }
+    let mut out = url.clone();
+    if site == "vimeo" {
+        out.set_fragment(Some(&format!("t={secs}s")));
+        return out;
+    }
+    let kept: Vec<(String, String)> = url
+        .query_pairs()
+        .filter(|(key, _)| key != "t" && key != "start")
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
+    out.query_pairs_mut()
+        .clear()
+        .extend_pairs(kept)
+        .append_pair("t", &format!("{secs}s"));
+    out
 }
 
 /// The one web link in shared text: all of it, or a single `http(s)` link
@@ -124,6 +236,9 @@ pub fn link_in(text: &str) -> Option<String> {
     let text = text.trim();
     if text.is_empty() || text.len() > MAX_SHARED_TEXT {
         return None;
+    }
+    if let Some(place) = geo_link(text) {
+        return Some(place.into());
     }
     let mut found: Option<Url> = None;
     for word in text.split_whitespace() {
@@ -301,5 +416,119 @@ mod tests {
             assert_eq!(LinkPolicy::parse(p.as_str()), Some(p));
         }
         assert_eq!(LinkPolicy::parse("always"), None);
+    }
+
+    #[test]
+    fn places_are_only_numbers() {
+        let clean = |t| geo_link(t).map(String::from);
+        assert_eq!(
+            clean("geo:30.0444,31.2357").as_deref(),
+            Some("geo:30.0444,31.2357")
+        );
+        assert_eq!(
+            clean(" GEO:-33.9,18.4,12?z=15 ").as_deref(),
+            Some("geo:-33.9,18.4")
+        );
+        assert_eq!(clean("geo:30,31?q=rm%20-rf").as_deref(), Some("geo:30,31"));
+        assert_eq!(clean("geo:0,0;u=35").as_deref(), Some("geo:0,0"));
+        for bad in [
+            "geo:",
+            "geo:30",
+            "geo:91,0",
+            "geo:0,181",
+            "geo:abc,def",
+            "geo:1e2,3",
+            "geo:inf,0",
+            "geo:NaN,0",
+            "geo:,",
+            "http:1,2",
+        ] {
+            assert_eq!(clean(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn each_side_opens_places_its_own_way() {
+        assert_eq!(
+            for_phone("geo:30.04,31.23?q=x")
+                .map(String::from)
+                .as_deref(),
+            Some("geo:30.04,31.23")
+        );
+        assert_eq!(
+            for_desktop("geo:30.04,31.23").map(String::from).as_deref(),
+            Some("https://www.openstreetmap.org/?mlat=30.04&mlon=31.23#map=15/30.04/31.23")
+        );
+        assert_eq!(for_desktop("tel:+15550100"), None);
+        assert_eq!(for_desktop("file:///etc/passwd"), None);
+    }
+
+    #[test]
+    fn shared_places_are_links() {
+        assert_eq!(
+            link_in("geo:30.04,31.23").as_deref(),
+            Some("geo:30.04,31.23")
+        );
+    }
+
+    #[test]
+    fn videos_start_where_they_were() {
+        let at = |link: &str, secs| String::from(at_video_time(&Url::parse(link).unwrap(), secs));
+        assert_eq!(
+            at("https://www.youtube.com/watch?v=abc&list=L", 90),
+            "https://www.youtube.com/watch?v=abc&list=L&t=90s"
+        );
+        assert_eq!(
+            at("https://www.youtube.com/watch?v=abc&t=10s", 90),
+            "https://www.youtube.com/watch?v=abc&t=90s"
+        );
+        assert_eq!(
+            at("https://youtu.be/abc?si=x", 90),
+            "https://youtu.be/abc?si=x&t=90s"
+        );
+        assert_eq!(
+            at("https://youtube.com/shorts/abc", 90),
+            "https://youtube.com/shorts/abc?t=90s"
+        );
+        assert_eq!(
+            at("https://vimeo.com/123", 90),
+            "https://vimeo.com/123#t=90s"
+        );
+    }
+
+    #[test]
+    fn other_links_keep_their_shape() {
+        let at = |link: &str, secs| String::from(at_video_time(&Url::parse(link).unwrap(), secs));
+        assert_eq!(
+            at("https://example.com/watch?v=abc", 90),
+            "https://example.com/watch?v=abc"
+        );
+        assert_eq!(
+            at("https://youtube.com/feed/library", 90),
+            "https://youtube.com/feed/library"
+        );
+        assert_eq!(
+            at("https://vimeo.com/channels", 90),
+            "https://vimeo.com/channels"
+        );
+        // Just started: nothing to keep.
+        assert_eq!(at("https://youtu.be/abc", 3), "https://youtu.be/abc");
+    }
+
+    #[test]
+    fn same_video_ignores_the_way_its_written() {
+        let url = |link: &str| Url::parse(link).unwrap();
+        assert!(same_video(
+            &url("https://www.youtube.com/watch?v=abc&t=5"),
+            &url("https://youtu.be/abc?si=x")
+        ));
+        assert!(!same_video(
+            &url("https://youtu.be/abc"),
+            &url("https://youtu.be/xyz")
+        ));
+        assert!(!same_video(
+            &url("https://example.com/"),
+            &url("https://example.com/")
+        ));
     }
 }

@@ -29,6 +29,7 @@ pub mod notifications;
 #[cfg(windows)]
 #[path = "windows/pipe.rs"]
 pub mod pipe;
+pub mod power;
 #[cfg_attr(windows, path = "windows/tray.rs")]
 pub mod tray;
 #[cfg_attr(windows, path = "windows/volume.rs")]

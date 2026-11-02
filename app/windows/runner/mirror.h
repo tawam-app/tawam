@@ -31,6 +31,9 @@
 // "180", "90l", "horiz", "vert", "ul-lr", "ur-ll"); "cameraDevice" returns
 // the camera's name if it's set up (registered with Windows), else null.
 //
+// "screenshot" returns the newest frame as [width, height, RGBA bytes], or
+// null before the first.
+//
 // "fit" with [width, height, extra] shapes the window to a picture of that
 // size with `extra` logical pixels of buttons under it.
 class Mirror {

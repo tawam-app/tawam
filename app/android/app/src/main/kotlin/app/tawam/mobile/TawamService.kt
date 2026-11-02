@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.os.BatteryManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -46,6 +47,20 @@ class TawamService : Service() {
         }
     }
 
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            if (level < 0 || scale <= 0) return
+            val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            TawamCore.batteryChanged(
+                level * 100 / scale,
+                status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL,
+            )
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         createChannel()
@@ -78,6 +93,9 @@ class TawamService : Service() {
                 addAction(Intent.ACTION_SCREEN_OFF)
             },
         )
+        // Sticky: registering delivers the current reading at once.
+        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        PhoneControls.start(this)
 
         connectivity = getSystemService(ConnectivityManager::class.java)
         connectivity.registerDefaultNetworkCallback(networkCallback)
@@ -94,6 +112,8 @@ class TawamService : Service() {
         instance = null
         connectivity.unregisterNetworkCallback(networkCallback)
         unregisterReceiver(screenReceiver)
+        unregisterReceiver(batteryReceiver)
+        PhoneControls.stop(this)
         multicastLock?.release()
         super.onDestroy()
     }

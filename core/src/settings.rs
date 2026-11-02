@@ -63,6 +63,15 @@ pub struct Settings {
     /// Desktop: how far, in percent of each stream's volume
     /// ([`crate::media_control::MIN_CALL_VOLUME`] to `MAX_CALL_VOLUME`).
     pub media_call_volume: u8,
+    /// Desktop: say when a phone's battery is low or full.
+    pub battery_alerts: bool,
+    /// Phone: let the desktop ring this phone and set its ringer, media
+    /// volume, flashlight and brightness.
+    pub phone_controls: bool,
+    /// Desktop: let phones lock this desktop and put it to sleep.
+    pub power_control: bool,
+    /// Phone: the paired desktop's network cards, to wake it.
+    pub wake_macs: Vec<String>,
     /// Phone: the first-run steps (pair, permissions, battery) are done or
     /// were skipped.
     pub onboarded: bool,
@@ -90,6 +99,10 @@ impl Default for Settings {
             media_resume: true,
             media_call_lower: false,
             media_call_volume: 20,
+            battery_alerts: true,
+            phone_controls: true,
+            power_control: false,
+            wake_macs: Vec::new(),
             onboarded: false,
         }
     }

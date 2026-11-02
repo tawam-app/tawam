@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tawam/main.dart';
+import 'package:tawam/src/controls_card.dart';
 import 'package:tawam/src/appearance.dart';
 import 'package:tawam/src/call_dialog.dart';
 import 'package:tawam/src/desktop.dart';
@@ -121,6 +122,8 @@ void main() {
     tester,
   ) async {
     api.current = const PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       desktop: desktop,
@@ -137,6 +140,8 @@ void main() {
 
   testWidgets('follows the link from unpaired to connected', (tester) async {
     api.current = const PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       link: LinkState.idle,
@@ -149,6 +154,8 @@ void main() {
 
     api.emit(
       const PhoneState(
+        desktopPower: false,
+        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
         desktop: desktop,
@@ -161,6 +168,8 @@ void main() {
 
     api.emit(
       const PhoneState(
+        desktopPower: false,
+        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
         desktop: desktop,
@@ -173,6 +182,8 @@ void main() {
 
     api.emit(
       const PhoneState(
+        desktopPower: false,
+        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
         desktop: desktop,
@@ -200,6 +211,8 @@ void main() {
     tester,
   ) async {
     api.current = const PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       desktop: desktop,
@@ -227,6 +240,7 @@ void main() {
 
   group('desktop', () {
     const noMedia = MirrorState(
+      recording: false,
       phoneId: '',
       state: '',
       detail: '',
@@ -260,6 +274,7 @@ void main() {
     );
 
     const pixel = PairedPhone(
+      charging: false,
       id: 'aa',
       shortId: 'PHON-EIDA-BCDE-FGHI',
       name: 'Pixel',
@@ -303,6 +318,7 @@ void main() {
     testWidgets('with several phones, a drop asks which one', (tester) async {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       const tablet = PairedPhone(
+        charging: false,
         id: 'cc',
         shortId: 'TABL-ETID-ABCD-EFGH',
         name: 'Tablet',
@@ -520,6 +536,7 @@ void main() {
         desktopState(
           phones: const [
             PairedPhone(
+              charging: false,
               id: 'bb',
               shortId: 'NEWP-HONE-ABCD-EFGH',
               name: 'Galaxy',
@@ -846,6 +863,7 @@ void main() {
           phones: const [
             pixel,
             PairedPhone(
+              charging: false,
               id: 'bb',
               shortId: 'GALA-XYAB-CDEF-GHIJ',
               name: 'Galaxy',
@@ -951,6 +969,7 @@ void main() {
       tester,
     ) async {
       const tablet = PairedPhone(
+        charging: false,
         id: 'cc',
         shortId: 'TABL-ETID-ABCD-EFGH',
         name: 'Tablet',
@@ -1071,6 +1090,7 @@ void main() {
       String control = '',
       bool dimmed = false,
     ]) => MirrorState(
+      recording: false,
       phoneId: 'aa',
       state: state,
       detail: detail,
@@ -1108,6 +1128,7 @@ void main() {
       int rotation = 0,
       String detail = '',
     }) => MirrorState(
+      recording: false,
       phoneId: 'aa',
       state: state,
       detail: detail,
@@ -1492,12 +1513,16 @@ void main() {
 
   group('phone first run', () {
     const unpaired = PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       link: LinkState.idle,
       attempt: 0,
     );
     const paired = PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       desktop: desktop,
@@ -1653,6 +1678,8 @@ void main() {
 
   testWidgets('phone settings hold the features and about', (tester) async {
     api.current = const PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       desktop: desktop,
@@ -1850,6 +1877,8 @@ void main() {
     tester,
   ) async {
     api.current = const PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       link: LinkState.idle,
@@ -1912,6 +1941,8 @@ void main() {
 
   testWidgets('a typed address works when nothing is found', (tester) async {
     api.current = const PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       link: LinkState.idle,
@@ -1931,6 +1962,8 @@ void main() {
 
   testWidgets('offline shows when it was last connected', (tester) async {
     api.current = PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       desktop: desktop,
@@ -1954,6 +1987,8 @@ void main() {
 
   group('connection check', () {
     const offline = PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
       desktop: desktop,
@@ -2036,6 +2071,8 @@ void main() {
 
     testWidgets('in settings while paired', (tester) async {
       api.current = const PhoneState(
+        desktopPower: false,
+        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
         desktop: desktop,
@@ -2060,5 +2097,116 @@ void main() {
     expect(ago(const Duration(hours: 3)), '3 h ago');
     expect(ago(const Duration(hours: 30)), 'yesterday');
     expect(ago(const Duration(days: 4)), '4 days ago');
+  });
+
+  group('phone controls', () {
+    const controls = PhoneControlsState(
+      ringer: 'vibrate',
+      mediaVolume: 40,
+      torchAvailable: true,
+      torch: false,
+      brightness: 70,
+      ringing: false,
+    );
+
+    Future<void> pump(WidgetTester tester, Widget child) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: child)),
+      ),
+    );
+
+    testWidgets('find my phone rings, then stops', (tester) async {
+      await pump(
+        tester,
+        const DesktopPhoneControls(id: 'aa', controls: controls),
+      );
+      await tester.tap(find.byKey(const Key('ring-aa')));
+      await tester.pump();
+      expect(api.calls, contains('control aa ring 1'));
+
+      await pump(
+        tester,
+        const DesktopPhoneControls(
+          id: 'aa',
+          controls: PhoneControlsState(
+            ringer: 'vibrate',
+            mediaVolume: 40,
+            torchAvailable: true,
+            torch: false,
+            ringing: true,
+          ),
+        ),
+      );
+      expect(find.text('Ringing…'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ring-aa')));
+      await tester.pump();
+      expect(api.calls, contains('control aa ring 0'));
+    });
+
+    testWidgets('sets the ringer and the flashlight', (tester) async {
+      await pump(
+        tester,
+        const DesktopPhoneControls(id: 'aa', controls: controls),
+      );
+      await tester.tap(find.text('Silent'));
+      await tester.pump();
+      expect(api.calls, contains('control aa ringer 3'));
+      await tester.tap(find.byKey(const Key('torch-aa')));
+      await tester.pump();
+      expect(api.calls, contains('control aa torch 1'));
+    });
+
+    testWidgets('only offers what the phone has', (tester) async {
+      await pump(
+        tester,
+        const DesktopPhoneControls(
+          id: 'aa',
+          controls: PhoneControlsState(
+            ringer: 'normal',
+            mediaVolume: 40,
+            torchAvailable: false,
+            torch: false,
+            ringing: false,
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('torch-aa')), findsNothing);
+      expect(find.byKey(const Key('brightness-aa')), findsNothing);
+      expect(find.byKey(const Key('media-volume-aa')), findsOneWidget);
+    });
+
+    testWidgets('the phone locks and sleeps the desktop', (tester) async {
+      await pump(
+        tester,
+        const DesktopPowerActions(canControl: true, canWake: false),
+      );
+      expect(find.byKey(const Key('wake-desktop')), findsNothing);
+      await tester.tap(find.byKey(const Key('lock-desktop')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('sleep-desktop')));
+      await tester.pump();
+      expect(api.calls, containsAll(['lock desktop', 'sleep desktop']));
+    });
+
+    testWidgets('the phone wakes a desktop that is away', (tester) async {
+      await pump(
+        tester,
+        const DesktopPowerActions(canControl: false, canWake: true),
+      );
+      expect(find.byKey(const Key('lock-desktop')), findsNothing);
+      await tester.tap(find.byKey(const Key('wake-desktop')));
+      await tester.pump();
+      expect(api.calls, contains('wake desktop'));
+    });
+
+    testWidgets('power from a phone is off until allowed', (tester) async {
+      await pump(tester, const DesktopPowerCard());
+      await tester.pump();
+      final power = find.byKey(const Key('desktop-power'));
+      expect(tester.widget<SwitchListTile>(power).value, isFalse);
+      await tester.tap(power);
+      await tester.pump();
+      expect(api.calls, contains('power control true'));
+    });
   });
 }

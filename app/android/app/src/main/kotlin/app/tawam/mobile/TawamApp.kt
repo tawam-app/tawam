@@ -88,6 +88,10 @@ class TawamApp : Application() {
                 main.post { PhoneMedia.onCommand(playerId, action, positionMs) }
             }
 
+            override fun onPhoneControl(kind: Int, value: Int) {
+                main.post { PhoneControls.onCommand(this@TawamApp, kind, value) }
+            }
+
             override fun onDesktopMedia(
                 app: String?,
                 title: String,

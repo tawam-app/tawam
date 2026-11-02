@@ -59,6 +59,8 @@ pub struct Mirror {
     pub control: String,
     /// The phone's backlight is at its lowest (`MirrorDim`).
     pub dimmed: bool,
+    /// Screen sessions: being saved to a file (`StartMirrorRecording`).
+    pub recording: bool,
     /// Camera sessions: the camera sending, "back" or "front" ("" until the
     /// phone says).
     pub facing: String,
@@ -93,6 +95,28 @@ pub struct Device {
     /// Unix time (seconds) it was last connected: now while connected, 0 if
     /// not seen since tawamd started.
     pub last_seen: u64,
+    /// Battery percent while connected; -1 if it hasn't said.
+    pub battery: i32,
+    /// Whether the battery is charging.
+    pub charging: bool,
+    pub controls: PhoneControls,
+}
+
+/// A phone's controls (`SetPhoneControl`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PhoneControls {
+    /// False while it's away, or if its user turned them off.
+    pub available: bool,
+    /// "normal", "vibrate" or "silent".
+    pub ringer: String,
+    /// Percent.
+    pub media_volume: u32,
+    pub torch_available: bool,
+    pub torch: bool,
+    /// Percent; -1 until Android lets Tawam set it.
+    pub brightness: i32,
+    /// Ringing to be found.
+    pub ringing: bool,
 }
 
 /// Feature switches (`GetSettings`/`SetSettings`).
@@ -143,6 +167,10 @@ pub struct Settings {
     /// Read-only: whether streams' volumes can be set here (`pactl` on
     /// Linux); without it, turning down falls back to pausing.
     pub media_call_lower_available: bool,
+    /// Say when a phone's battery is low or full.
+    pub battery_alerts: bool,
+    /// Let phones lock this desktop and put it to sleep.
+    pub power_control: bool,
 }
 
 /// A file transfer, either way (`GetTransfers`), newest first.
@@ -246,6 +274,8 @@ impl DaemonInterface {
             media_call_lower_available: tokio::task::spawn_blocking(crate::volume::available)
                 .await
                 .unwrap_or(false),
+            battery_alerts: s.battery_alerts,
+            power_control: s.power_control,
         }
     }
 
@@ -258,6 +288,8 @@ impl DaemonInterface {
         s.files_receive = settings.files_receive;
         s.file_menus = settings.file_menus;
         s.dnd_mirror = settings.dnd_mirror;
+        s.battery_alerts = settings.battery_alerts;
+        s.power_control = settings.power_control;
         s.media_share = settings.media_share;
         s.media_pause_calls = settings.media_pause_calls;
         s.media_resume = settings.media_resume;
@@ -268,7 +300,9 @@ impl DaemonInterface {
         );
         s.links = LinkPolicy::parse(&settings.links)
             .ok_or_else(|| fdo::Error::InvalidArgs("links is ask, open or off".into()))?;
-        self.daemon.set_settings(s).map_err(to_fdo)
+        self.daemon.set_settings(s).map_err(to_fdo)?;
+        self.daemon.send_power_info(None);
+        Ok(())
     }
 
     /// Sends files and folders (absolute paths) to a phone. Returns the new
@@ -324,6 +358,15 @@ impl DaemonInterface {
         self.daemon.call(number).map_err(to_fdo)
     }
 
+    /// Asks a connected phone to ring or sets one of its controls: `control`
+    /// "ring", "ringer", "media-volume", "torch" or "brightness", and `value`
+    /// a percent, 0 or 1 for off or on, or a `RingerMode`.
+    async fn set_phone_control(&self, id: &str, control: &str, value: u32) -> fdo::Result<()> {
+        self.daemon
+            .set_phone_control(id, control, value)
+            .map_err(to_fdo)
+    }
+
     /// Sends what's on this desktop's clipboard to a connected phone now,
     /// even with sending copies turned off.
     async fn send_clipboard(&self, id: &str) -> fdo::Result<()> {
@@ -350,6 +393,17 @@ impl DaemonInterface {
     /// session does. Follow `State.mirror` for how it goes.
     async fn start_mirror(&self, id: &str) -> fdo::Result<MediaPipe> {
         self.daemon.start_mirror(id).map(media_pipe).map_err(to_fdo)
+    }
+
+    /// Starts saving the running screen session to an MP4 in the folder for
+    /// received files; `stamp` is the date and time for its name.
+    async fn start_mirror_recording(&self, stamp: &str) -> fdo::Result<()> {
+        self.daemon.start_mirror_recording(stamp).map_err(to_fdo)
+    }
+
+    /// Stops saving it; the file, or empty if nothing went in.
+    async fn stop_mirror_recording(&self) -> fdo::Result<String> {
+        self.daemon.stop_mirror_recording().map_err(to_fdo)
     }
 
     async fn stop_mirror(&self) {
@@ -541,6 +595,7 @@ pub trait Tawam {
     fn send_link(&self, id: &str, url: &str) -> zbus::Result<()>;
     fn send_clipboard(&self, id: &str) -> zbus::Result<()>;
     fn call(&self, number: &str) -> zbus::Result<()>;
+    fn set_phone_control(&self, id: &str, control: &str, value: u32) -> zbus::Result<()>;
     fn get_transfers(&self) -> zbus::Result<Vec<Transfer>>;
     fn cancel_transfer(&self, id: &str) -> zbus::Result<()>;
     fn send_reply(&self, id: &str, text: &str) -> zbus::Result<()>;
@@ -549,6 +604,8 @@ pub trait Tawam {
     fn open_mirror(&self, id: &str) -> zbus::Result<()>;
     fn start_mirror(&self, id: &str) -> zbus::Result<MediaPipe>;
     fn stop_mirror(&self) -> zbus::Result<()>;
+    fn start_mirror_recording(&self, stamp: &str) -> zbus::Result<()>;
+    fn stop_mirror_recording(&self) -> zbus::Result<String>;
     fn open_camera(&self, id: &str) -> zbus::Result<()>;
     fn start_camera(&self, id: &str, facing: &str) -> zbus::Result<MediaPipe>;
     fn stop_camera(&self) -> zbus::Result<()>;

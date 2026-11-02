@@ -27,6 +27,7 @@ const phoneSize = Size(393, 852);
 const desktopSize = Size(960, 720);
 
 const noMedia = MirrorState(
+  recording: false,
   phoneId: '',
   state: '',
   detail: '',
@@ -40,6 +41,7 @@ const noMedia = MirrorState(
 );
 
 const pixel = PairedPhone(
+  charging: false,
   id: 'aa',
   shortId: 'PHON-EIDA-BCDE-FGHI',
   name: 'Pixel 8',
@@ -49,6 +51,7 @@ const pixel = PairedPhone(
 );
 
 final galaxy = PairedPhone(
+  charging: false,
   id: 'bb',
   shortId: 'GALA-XYAB-CDEF-GHIJ',
   name: 'Galaxy A54',
@@ -61,6 +64,7 @@ final galaxy = PairedPhone(
 );
 
 const newPhone = PairedPhone(
+  charging: false,
   id: 'cc',
   shortId: 'NEWP-HONE-ABCD-EFGH',
   name: 'Redmi Note 13',
@@ -89,6 +93,8 @@ DesktopState desktopState({
 
 PhoneState phone(LinkState link, {int attempt = 0, bool paired = true}) =>
     PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
       started: true,
       deviceId: 'PHON-EIDA-BCDE-FGHI',
       desktop: paired ? desktop : null,
@@ -245,6 +251,7 @@ void main() {
           desktopState(
             phones: [pixel, galaxy],
             camera: const MirrorState(
+              recording: false,
               phoneId: 'aa',
               state: 'running',
               detail: '',

@@ -4,6 +4,7 @@
 //! reused by both the phone and the desktop through `tawam_bridge`.
 //! See `docs/architecture.md`, `docs/protocol.md` and `docs/security.md`.
 
+pub mod battery;
 pub mod clipboard;
 pub mod diagnose;
 pub mod discovery;
@@ -15,9 +16,12 @@ pub mod link;
 pub mod links;
 pub mod media;
 pub mod media_control;
+pub mod mp4;
 pub mod notifications;
 pub mod outbox;
 pub mod pairing;
+pub mod phone_controls;
+pub mod power;
 pub mod protocol;
 pub mod settings;
 pub mod transfer;

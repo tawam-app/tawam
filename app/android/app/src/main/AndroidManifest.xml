@@ -18,6 +18,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The "Let Tawam run in the background" prompt (MainActivity.requestBatteryExemption). -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- The desktop's phone controls (PhoneControls.kt): the ringer in and out of
+         silent, buzzing while it rings to be found, and brightness, which the
+         user allows in Android's own screen first. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <!-- Scanning the desktop's pairing QR code, and the phone as a webcam; asked
          for only when the user taps "Scan QR code" or "Start camera". Phones
          without a camera pair by code. -->
@@ -168,6 +174,10 @@
         <!-- The buttons on the desktop's media notification (DesktopMedia.kt). -->
         <receiver
             android:name=".DesktopMedia$ActionReceiver"
+            android:exported="false" />
+        <!-- The Stop button while the desktop rings this phone (PhoneControls.kt). -->
+        <receiver
+            android:name=".PhoneControls$StopReceiver"
             android:exported="false" />
         <!-- The Cancel button on a transfer's progress notification (PhoneFiles.kt). -->
         <receiver

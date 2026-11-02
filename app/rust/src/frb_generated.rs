@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1794240963;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1315244372;
 
 // Section: executor
 
@@ -361,6 +361,41 @@ fn wire__crate__api__qr__decode_qr_impl(
                     ))?;
                     std::result::Result::Ok(output_ok)
                 })())
+            }
+        },
+    )
+}
+fn wire__crate__api__desktop__desktop_battery_alerts_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "desktop_battery_alerts",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::desktop::desktop_battery_alerts().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
             }
         },
     )
@@ -716,6 +751,41 @@ fn wire__crate__api__desktop__desktop_notification_settings_impl(
         },
     )
 }
+fn wire__crate__api__desktop__desktop_power_control_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "desktop_power_control",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::desktop::desktop_power_control().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__phone__diagnose_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -949,6 +1019,40 @@ fn wire__crate__api__phone__links_enabled_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || {
                         let output_ok = crate::api::phone::links_enabled()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__phone__lock_desktop_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "lock_desktop",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::phone::lock_desktop()?;
                         std::result::Result::Ok(output_ok)
                     })(),
                 )
@@ -1554,6 +1658,40 @@ fn wire__crate__api__phone__pair_with_link_impl(
         },
     )
 }
+fn wire__crate__api__phone__phone_controls_enabled_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "phone_controls_enabled",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::phone::phone_controls_enabled()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__phone__phone_state_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -2112,6 +2250,43 @@ fn wire__crate__api__phone__set_desktop_address_impl(
         },
     )
 }
+fn wire__crate__api__desktop__set_desktop_battery_alerts_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_desktop_battery_alerts",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::desktop::set_desktop_battery_alerts(api_enabled).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__desktop__set_desktop_clipboard_settings_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2373,6 +2548,43 @@ fn wire__crate__api__desktop__set_desktop_notifications_impl(
         },
     )
 }
+fn wire__crate__api__desktop__set_desktop_power_control_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_desktop_power_control",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::desktop::set_desktop_power_control(api_enabled).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__phone__set_dnd_mirror_enabled_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2623,6 +2835,81 @@ fn wire__crate__api__phone__set_notifications_enabled_impl(
         },
     )
 }
+fn wire__crate__api__desktop__set_phone_control_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_phone_control",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <String>::sse_decode(&mut deserializer);
+            let api_control = <String>::sse_decode(&mut deserializer);
+            let api_value = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::desktop::set_phone_control(api_id, api_control, api_value)
+                                .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__phone__set_phone_controls_enabled_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "set_phone_controls_enabled",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::phone::set_phone_controls_enabled(api_enabled)?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__phone__set_screen_control_enabled_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2729,6 +3016,40 @@ fn wire__crate__api__desktop__show_desktop_transfer_impl(
         },
     )
 }
+fn wire__crate__api__phone__sleep_desktop_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "sleep_desktop",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::phone::sleep_desktop()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__desktop__start_camera_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2795,6 +3116,43 @@ fn wire__crate__api__desktop__start_mirror_impl(
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
                     (move || async move {
                         let output_ok = crate::api::desktop::start_mirror(api_id).await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__desktop__start_mirror_recording_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "start_mirror_recording",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_stamp = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok =
+                            crate::api::desktop::start_mirror_recording(api_stamp).await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -2908,6 +3266,41 @@ fn wire__crate__api__desktop__stop_mirror_impl(
         },
     )
 }
+fn wire__crate__api__desktop__stop_mirror_recording_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "stop_mirror_recording",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let output_ok = crate::api::desktop::stop_mirror_recording().await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
 fn wire__crate__api__phone__unpair_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2973,6 +3366,40 @@ fn wire__crate__api__desktop__unpair_phone_impl(
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__phone__wake_desktop_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "wake_desktop",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || {
+                        let output_ok = crate::api::phone::wake_desktop()?;
+                        std::result::Result::Ok(output_ok)
+                    })(),
                 )
             }
         },
@@ -3545,6 +3972,7 @@ impl SseDecode for Vec<crate::api::desktop::ReplyRequest> {
 impl SseDecode for crate::api::desktop::MirrorState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_recording = <bool>::sse_decode(deserializer);
         let mut var_phoneId = <String>::sse_decode(deserializer);
         let mut var_state = <String>::sse_decode(deserializer);
         let mut var_detail = <String>::sse_decode(deserializer);
@@ -3556,6 +3984,7 @@ impl SseDecode for crate::api::desktop::MirrorState {
         let mut var_canSwitch = <bool>::sse_decode(deserializer);
         let mut var_rotation = <u32>::sse_decode(deserializer);
         return crate::api::desktop::MirrorState {
+            recording: var_recording,
             phone_id: var_phoneId,
             state: var_state,
             detail: var_detail,
@@ -3671,11 +4100,35 @@ impl SseDecode for Option<crate::api::desktop::PairingWindow> {
     }
 }
 
+impl SseDecode for Option<crate::api::desktop::PhoneControlsState> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::desktop::PhoneControlsState>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<u32>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<u8> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u8>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -3692,6 +4145,10 @@ impl SseDecode for crate::api::desktop::PairedPhone {
         let mut var_confirmed = <bool>::sse_decode(deserializer);
         let mut var_connected = <bool>::sse_decode(deserializer);
         let mut var_lastSeenMs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_battery = <Option<u8>>::sse_decode(deserializer);
+        let mut var_charging = <bool>::sse_decode(deserializer);
+        let mut var_controls =
+            <Option<crate::api::desktop::PhoneControlsState>>::sse_decode(deserializer);
         return crate::api::desktop::PairedPhone {
             id: var_id,
             short_id: var_shortId,
@@ -3700,6 +4157,9 @@ impl SseDecode for crate::api::desktop::PairedPhone {
             confirmed: var_confirmed,
             connected: var_connected,
             last_seen_ms: var_lastSeenMs,
+            battery: var_battery,
+            charging: var_charging,
+            controls: var_controls,
         };
     }
 }
@@ -3718,6 +4178,26 @@ impl SseDecode for crate::api::desktop::PairingWindow {
     }
 }
 
+impl SseDecode for crate::api::desktop::PhoneControlsState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_ringer = <String>::sse_decode(deserializer);
+        let mut var_mediaVolume = <u8>::sse_decode(deserializer);
+        let mut var_torchAvailable = <bool>::sse_decode(deserializer);
+        let mut var_torch = <bool>::sse_decode(deserializer);
+        let mut var_brightness = <Option<u8>>::sse_decode(deserializer);
+        let mut var_ringing = <bool>::sse_decode(deserializer);
+        return crate::api::desktop::PhoneControlsState {
+            ringer: var_ringer,
+            media_volume: var_mediaVolume,
+            torch_available: var_torchAvailable,
+            torch: var_torch,
+            brightness: var_brightness,
+            ringing: var_ringing,
+        };
+    }
+}
+
 impl SseDecode for crate::api::phone::PhoneState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3729,6 +4209,8 @@ impl SseDecode for crate::api::phone::PhoneState {
         let mut var_address = <Option<String>>::sse_decode(deserializer);
         let mut var_rttMs = <Option<u32>>::sse_decode(deserializer);
         let mut var_lastConnectedMs = <Option<i64>>::sse_decode(deserializer);
+        let mut var_desktopPower = <bool>::sse_decode(deserializer);
+        let mut var_canWakeDesktop = <bool>::sse_decode(deserializer);
         return crate::api::phone::PhoneState {
             started: var_started,
             device_id: var_deviceId,
@@ -3738,6 +4220,8 @@ impl SseDecode for crate::api::phone::PhoneState {
             address: var_address,
             rtt_ms: var_rttMs,
             last_connected_ms: var_lastConnectedMs,
+            desktop_power: var_desktopPower,
+            can_wake_desktop: var_canWakeDesktop,
         };
     }
 }
@@ -3822,211 +4306,254 @@ fn pde_ffi_dispatcher_primary_impl(
         6 => wire__crate__api__phone__clipboard_settings_impl(port, ptr, rust_vec_len, data_len),
         7 => wire__crate__api__desktop__confirm_phone_impl(port, ptr, rust_vec_len, data_len),
         9 => wire__crate__api__qr__decode_qr_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__desktop__desktop_clipboard_settings_impl(
+        10 => wire__crate__api__desktop__desktop_battery_alerts_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        11 => {
+        11 => wire__crate__api__desktop__desktop_clipboard_settings_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        12 => {
             wire__crate__api__desktop__desktop_dnd_settings_impl(port, ptr, rust_vec_len, data_len)
         }
-        12 => wire__crate__api__desktop__desktop_file_menus_impl(port, ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__desktop__desktop_files_dir_impl(port, ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__desktop__desktop_files_dir_is_default_impl(
+        13 => wire__crate__api__desktop__desktop_file_menus_impl(port, ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__desktop__desktop_files_dir_impl(port, ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__desktop__desktop_files_dir_is_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        15 => {
+        16 => {
             wire__crate__api__desktop__desktop_files_receive_impl(port, ptr, rust_vec_len, data_len)
         }
-        16 => wire__crate__api__desktop__desktop_links_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__desktop__desktop_log_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__desktop__desktop_media_settings_impl(
+        17 => wire__crate__api__desktop__desktop_links_impl(port, ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__desktop__desktop_log_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__desktop__desktop_media_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => wire__crate__api__desktop__desktop_notification_settings_impl(
+        20 => wire__crate__api__desktop__desktop_notification_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__phone__diagnose_impl(port, ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__phone__dnd_mirror_enabled_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__phone__export_log_impl(port, ptr, rust_vec_len, data_len),
-        23 => {
+        21 => {
+            wire__crate__api__desktop__desktop_power_control_impl(port, ptr, rust_vec_len, data_len)
+        }
+        22 => wire__crate__api__phone__diagnose_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__phone__dnd_mirror_enabled_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__phone__export_log_impl(port, ptr, rust_vec_len, data_len),
+        25 => {
             wire__crate__api__phone__files_receive_enabled_impl(port, ptr, rust_vec_len, data_len)
         }
-        24 => wire__crate__api__phone__finish_onboarding_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__info__init_app_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__phone__links_enabled_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__phone__media_share_enabled_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__desktop__mirror_button_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__desktop__mirror_dim_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__desktop__mirror_key_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__desktop__mirror_pointer_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__desktop__mirror_scroll_impl(port, ptr, rust_vec_len, data_len),
-        33 => {
+        26 => wire__crate__api__phone__finish_onboarding_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__info__init_app_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__phone__links_enabled_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__phone__lock_desktop_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__phone__media_share_enabled_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__desktop__mirror_button_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__desktop__mirror_dim_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__desktop__mirror_key_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__desktop__mirror_pointer_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__desktop__mirror_scroll_impl(port, ptr, rust_vec_len, data_len),
+        36 => {
             wire__crate__api__desktop__mirror_state_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => wire__crate__api__desktop__mirror_text_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__phone__notification_apps_impl(port, ptr, rust_vec_len, data_len),
-        36 => {
+        37 => wire__crate__api__desktop__mirror_text_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__phone__notification_apps_impl(port, ptr, rust_vec_len, data_len),
+        39 => {
             wire__crate__api__phone__notification_hide_codes_impl(port, ptr, rust_vec_len, data_len)
         }
-        37 => {
+        40 => {
             wire__crate__api__phone__notifications_enabled_impl(port, ptr, rust_vec_len, data_len)
         }
-        40 => wire__crate__api__desktop__open_camera_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__desktop__open_mirror_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__phone__pair_with_code_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__phone__pair_with_link_impl(port, ptr, rust_vec_len, data_len),
-        45 => {
+        43 => wire__crate__api__desktop__open_camera_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__desktop__open_mirror_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__phone__pair_with_code_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__phone__pair_with_link_impl(port, ptr, rust_vec_len, data_len),
+        47 => {
+            wire__crate__api__phone__phone_controls_enabled_impl(port, ptr, rust_vec_len, data_len)
+        }
+        49 => {
             wire__crate__api__desktop__pick_and_send_files_impl(port, ptr, rust_vec_len, data_len)
         }
-        46 => wire__crate__api__desktop__pick_desktop_files_dir_impl(
+        50 => wire__crate__api__desktop__pick_desktop_files_dir_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__desktop__rename_phone_impl(port, ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__desktop__reset_desktop_files_dir_impl(
+        53 => wire__crate__api__desktop__rename_phone_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__desktop__reset_desktop_files_dir_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        51 => {
+        55 => {
             wire__crate__api__phone__screen_control_enabled_impl(port, ptr, rust_vec_len, data_len)
         }
-        52 => {
+        56 => {
             wire__crate__api__phone__screen_mirror_enabled_impl(port, ptr, rust_vec_len, data_len)
         }
-        53 => wire__crate__api__desktop__send_clipboard_to_phone_impl(
+        57 => wire__crate__api__desktop__send_clipboard_to_phone_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__desktop__send_desktop_reply_impl(port, ptr, rust_vec_len, data_len),
-        55 => {
+        58 => wire__crate__api__desktop__send_desktop_reply_impl(port, ptr, rust_vec_len, data_len),
+        59 => {
             wire__crate__api__desktop__send_files_to_phone_impl(port, ptr, rust_vec_len, data_len)
         }
-        56 => wire__crate__api__desktop__send_link_to_phone_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__phone__set_camera_enabled_impl(port, ptr, rust_vec_len, data_len),
-        58 => {
+        60 => wire__crate__api__desktop__send_link_to_phone_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__phone__set_camera_enabled_impl(port, ptr, rust_vec_len, data_len),
+        62 => {
             wire__crate__api__phone__set_clipboard_settings_impl(port, ptr, rust_vec_len, data_len)
         }
-        59 => wire__crate__api__phone__set_desktop_address_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__desktop__set_desktop_clipboard_settings_impl(
+        63 => wire__crate__api__phone__set_desktop_address_impl(port, ptr, rust_vec_len, data_len),
+        64 => wire__crate__api__desktop__set_desktop_battery_alerts_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        61 => wire__crate__api__desktop__set_desktop_dnd_mirror_impl(
+        65 => wire__crate__api__desktop__set_desktop_clipboard_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        62 => wire__crate__api__desktop__set_desktop_file_menus_impl(
+        66 => wire__crate__api__desktop__set_desktop_dnd_mirror_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__api__desktop__set_desktop_files_receive_impl(
+        67 => wire__crate__api__desktop__set_desktop_file_menus_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__desktop__set_desktop_links_impl(port, ptr, rust_vec_len, data_len),
-        65 => wire__crate__api__desktop__set_desktop_media_settings_impl(
+        68 => wire__crate__api__desktop__set_desktop_files_receive_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => wire__crate__api__desktop__set_desktop_notifications_impl(
+        69 => wire__crate__api__desktop__set_desktop_links_impl(port, ptr, rust_vec_len, data_len),
+        70 => wire__crate__api__desktop__set_desktop_media_settings_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        67 => {
+        71 => wire__crate__api__desktop__set_desktop_notifications_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        72 => wire__crate__api__desktop__set_desktop_power_control_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        73 => {
             wire__crate__api__phone__set_dnd_mirror_enabled_impl(port, ptr, rust_vec_len, data_len)
         }
-        68 => wire__crate__api__phone__set_files_receive_enabled_impl(
+        74 => wire__crate__api__phone__set_files_receive_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        69 => wire__crate__api__phone__set_links_enabled_impl(port, ptr, rust_vec_len, data_len),
-        70 => {
+        75 => wire__crate__api__phone__set_links_enabled_impl(port, ptr, rust_vec_len, data_len),
+        76 => {
             wire__crate__api__phone__set_media_share_enabled_impl(port, ptr, rust_vec_len, data_len)
         }
-        71 => wire__crate__api__phone__set_notification_app_enabled_impl(
+        77 => wire__crate__api__phone__set_notification_app_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        72 => wire__crate__api__phone__set_notification_hide_codes_impl(
+        78 => wire__crate__api__phone__set_notification_hide_codes_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        73 => wire__crate__api__phone__set_notifications_enabled_impl(
+        79 => wire__crate__api__phone__set_notifications_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        74 => wire__crate__api__phone__set_screen_control_enabled_impl(
+        80 => wire__crate__api__desktop__set_phone_control_impl(port, ptr, rust_vec_len, data_len),
+        81 => wire__crate__api__phone__set_phone_controls_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        75 => wire__crate__api__phone__set_screen_mirror_enabled_impl(
+        82 => wire__crate__api__phone__set_screen_control_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        76 => {
+        83 => wire__crate__api__phone__set_screen_mirror_enabled_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        84 => {
             wire__crate__api__desktop__show_desktop_transfer_impl(port, ptr, rust_vec_len, data_len)
         }
-        77 => wire__crate__api__desktop__start_camera_impl(port, ptr, rust_vec_len, data_len),
-        78 => wire__crate__api__desktop__start_mirror_impl(port, ptr, rust_vec_len, data_len),
-        79 => wire__crate__api__desktop__start_pairing_impl(port, ptr, rust_vec_len, data_len),
-        80 => wire__crate__api__desktop__stop_camera_impl(port, ptr, rust_vec_len, data_len),
-        81 => wire__crate__api__desktop__stop_mirror_impl(port, ptr, rust_vec_len, data_len),
-        82 => wire__crate__api__phone__unpair_impl(port, ptr, rust_vec_len, data_len),
-        83 => wire__crate__api__desktop__unpair_phone_impl(port, ptr, rust_vec_len, data_len),
-        84 => {
-            wire__crate__api__desktop__watch_desktop_state_impl(port, ptr, rust_vec_len, data_len)
-        }
-        85 => wire__crate__api__desktop__watch_desktop_transfers_impl(
+        85 => wire__crate__api__phone__sleep_desktop_impl(port, ptr, rust_vec_len, data_len),
+        86 => wire__crate__api__desktop__start_camera_impl(port, ptr, rust_vec_len, data_len),
+        87 => wire__crate__api__desktop__start_mirror_impl(port, ptr, rust_vec_len, data_len),
+        88 => wire__crate__api__desktop__start_mirror_recording_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        86 => {
+        89 => wire__crate__api__desktop__start_pairing_impl(port, ptr, rust_vec_len, data_len),
+        90 => wire__crate__api__desktop__stop_camera_impl(port, ptr, rust_vec_len, data_len),
+        91 => wire__crate__api__desktop__stop_mirror_impl(port, ptr, rust_vec_len, data_len),
+        92 => {
+            wire__crate__api__desktop__stop_mirror_recording_impl(port, ptr, rust_vec_len, data_len)
+        }
+        93 => wire__crate__api__phone__unpair_impl(port, ptr, rust_vec_len, data_len),
+        94 => wire__crate__api__desktop__unpair_phone_impl(port, ptr, rust_vec_len, data_len),
+        95 => wire__crate__api__phone__wake_desktop_impl(port, ptr, rust_vec_len, data_len),
+        96 => {
+            wire__crate__api__desktop__watch_desktop_state_impl(port, ptr, rust_vec_len, data_len)
+        }
+        97 => wire__crate__api__desktop__watch_desktop_transfers_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        98 => {
             wire__crate__api__phone__watch_nearby_desktops_impl(port, ptr, rust_vec_len, data_len)
         }
-        87 => wire__crate__api__phone__watch_phone_state_impl(port, ptr, rust_vec_len, data_len),
+        99 => wire__crate__api__phone__watch_phone_state_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4040,11 +4567,11 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         8 => wire__crate__api__info__core_version_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__phone__nudge_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__phone__onboarded_impl(ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__phone__phone_state_impl(ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__info__protocol_version_impl(ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__qr__qr_modules_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__phone__nudge_impl(ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__phone__onboarded_impl(ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__phone__phone_state_impl(ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__info__protocol_version_impl(ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__qr__qr_modules_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4312,6 +4839,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::phone::LinkState>
 impl flutter_rust_bridge::IntoDart for crate::api::desktop::MirrorState {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.recording.into_into_dart().into_dart(),
             self.phone_id.into_into_dart().into_dart(),
             self.state.into_into_dart().into_dart(),
             self.detail.into_into_dart().into_dart(),
@@ -4415,6 +4943,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::desktop::PairedPhone {
             self.confirmed.into_into_dart().into_dart(),
             self.connected.into_into_dart().into_dart(),
             self.last_seen_ms.into_into_dart().into_dart(),
+            self.battery.into_into_dart().into_dart(),
+            self.charging.into_into_dart().into_dart(),
+            self.controls.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4453,6 +4984,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::desktop::PairingWindow>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::desktop::PhoneControlsState {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.ringer.into_into_dart().into_dart(),
+            self.media_volume.into_into_dart().into_dart(),
+            self.torch_available.into_into_dart().into_dart(),
+            self.torch.into_into_dart().into_dart(),
+            self.brightness.into_into_dart().into_dart(),
+            self.ringing.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::desktop::PhoneControlsState
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::desktop::PhoneControlsState>
+    for crate::api::desktop::PhoneControlsState
+{
+    fn into_into_dart(self) -> crate::api::desktop::PhoneControlsState {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::phone::PhoneState {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -4464,6 +5020,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::phone::PhoneState {
             self.address.into_into_dart().into_dart(),
             self.rtt_ms.into_into_dart().into_dart(),
             self.last_connected_ms.into_into_dart().into_dart(),
+            self.desktop_power.into_into_dart().into_dart(),
+            self.can_wake_desktop.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -4843,6 +5401,7 @@ impl SseEncode for Vec<crate::api::desktop::ReplyRequest> {
 impl SseEncode for crate::api::desktop::MirrorState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.recording, serializer);
         <String>::sse_encode(self.phone_id, serializer);
         <String>::sse_encode(self.state, serializer);
         <String>::sse_encode(self.detail, serializer);
@@ -4934,12 +5493,32 @@ impl SseEncode for Option<crate::api::desktop::PairingWindow> {
     }
 }
 
+impl SseEncode for Option<crate::api::desktop::PhoneControlsState> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::desktop::PhoneControlsState>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<u8> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u8>::sse_encode(value, serializer);
         }
     }
 }
@@ -4954,6 +5533,9 @@ impl SseEncode for crate::api::desktop::PairedPhone {
         <bool>::sse_encode(self.confirmed, serializer);
         <bool>::sse_encode(self.connected, serializer);
         <Option<i64>>::sse_encode(self.last_seen_ms, serializer);
+        <Option<u8>>::sse_encode(self.battery, serializer);
+        <bool>::sse_encode(self.charging, serializer);
+        <Option<crate::api::desktop::PhoneControlsState>>::sse_encode(self.controls, serializer);
     }
 }
 
@@ -4963,6 +5545,18 @@ impl SseEncode for crate::api::desktop::PairingWindow {
         <String>::sse_encode(self.code, serializer);
         <String>::sse_encode(self.link, serializer);
         <u32>::sse_encode(self.seconds_left, serializer);
+    }
+}
+
+impl SseEncode for crate::api::desktop::PhoneControlsState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.ringer, serializer);
+        <u8>::sse_encode(self.media_volume, serializer);
+        <bool>::sse_encode(self.torch_available, serializer);
+        <bool>::sse_encode(self.torch, serializer);
+        <Option<u8>>::sse_encode(self.brightness, serializer);
+        <bool>::sse_encode(self.ringing, serializer);
     }
 }
 
@@ -4977,6 +5571,8 @@ impl SseEncode for crate::api::phone::PhoneState {
         <Option<String>>::sse_encode(self.address, serializer);
         <Option<u32>>::sse_encode(self.rtt_ms, serializer);
         <Option<i64>>::sse_encode(self.last_connected_ms, serializer);
+        <bool>::sse_encode(self.desktop_power, serializer);
+        <bool>::sse_encode(self.can_wake_desktop, serializer);
     }
 }
 

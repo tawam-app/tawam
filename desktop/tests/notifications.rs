@@ -105,8 +105,10 @@ async fn wait_until<T>(what: impl Fn() -> Option<T>) -> T {
 async fn next_from_desktop(link: &mut PhoneLink) -> Body {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if let Some(body) = link.recv().await.and_then(|e| e.body) {
-                return body;
+            match link.recv().await.and_then(|e| e.body) {
+                // Comes by itself after connecting, whenever the cards are read.
+                Some(Body::DesktopPowerInfo(_)) | None => {}
+                Some(body) => return body,
             }
         }
     })

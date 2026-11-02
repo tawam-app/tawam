@@ -71,4 +71,9 @@
     <string name="media_pause">Pause</string>
     <string name="media_next">Next</string>
     <string name="media_previous">Previous</string>
+    <string name="find_phone_channel">Find my phone</string>
+    <string name="find_phone_channel_description">Shows while your desktop rings this phone to find it</string>
+    <string name="find_phone_title">Your desktop is looking for this phone</string>
+    <string name="find_phone_text">Tap to stop ringing</string>
+    <string name="find_phone_stop">Stop</string>
 </resources>

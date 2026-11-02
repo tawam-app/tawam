@@ -17,6 +17,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context};
+use tawam_core::battery;
 use tawam_core::clipboard::{self, Bulk, Clip, ClipboardSync};
 use tawam_core::diagnose::Facts;
 use tawam_core::discovery::{parse_manual_address, Browser};
@@ -46,10 +47,14 @@ use tokio::sync::watch;
 use crate::api::phone::{DesktopInfo, LinkState, NearbyDesktop, PhoneState};
 
 mod camera;
+mod controls;
 mod media;
 mod mirror;
+mod power;
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
 pub use camera::{take_camera_commands, CameraCommand};
+#[cfg_attr(not(target_os = "android"), allow(unused_imports))]
+pub use controls::take_control_commands;
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
 pub use media::{take_desktop_media, take_media_commands, DesktopMedia, MediaCommand};
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
@@ -198,6 +203,12 @@ pub struct PhoneCore {
     notification_apps: Mutex<AppList>,
     /// Do Not Disturb, mirrored with the desktop's.
     dnd: Mutex<dnd::Mirror>,
+    /// The battery, as last read.
+    battery: Mutex<battery::Reporter>,
+    /// The ringer, volume and the like, as last read.
+    controls: Mutex<Option<v1::PhoneControls>>,
+    /// The desktop takes requests to lock and sleep, as it last said.
+    desktop_power: AtomicBool,
     /// Where incoming files are received before Android moves them to
     /// Downloads (`tawam/incoming/`).
     incoming_dir: PathBuf,
@@ -368,6 +379,9 @@ impl PhoneCore {
             notifications: Mutex::new(Forwarder::default()),
             notification_apps: Mutex::new(notification_apps),
             dnd: Mutex::new(dnd::Mirror::new()),
+            battery: Mutex::new(battery::Reporter::default()),
+            controls: Mutex::new(None),
+            desktop_power: AtomicBool::new(false),
             incoming_dir: dir.join("incoming"),
             transfers_state: dir.join("transfers.json"),
             transfers: Mutex::new(BTreeMap::new()),
@@ -515,6 +529,7 @@ impl PhoneCore {
         *self.settings.lock().expect("lock") = settings;
         self.mirror_send_control();
         self.media_settings_changed();
+        self.controls_settings_changed();
         Ok(())
     }
 
@@ -544,6 +559,7 @@ impl PhoneCore {
         let Some(url) = links::link_in(text) else {
             return LinkSend::NotALink;
         };
+        let url = self.at_playing_position(url);
         let link = self.lock_link();
         let Some(current) = link.as_ref() else {
             return LinkSend::NotPaired;
@@ -576,7 +592,7 @@ impl PhoneCore {
             return;
         }
         let Some(url) = links::for_phone(&open.url) else {
-            self.log("link from the desktop ignored (not http, https, mailto or tel)");
+            self.log("link from the desktop ignored (not http, https, mailto, tel or geo)");
             return;
         };
         self.log("link from the desktop");
@@ -774,6 +790,22 @@ impl PhoneCore {
                     "Do Not Disturb {}, told the desktop",
                     if on { "on" } else { "off" }
                 ));
+            }
+        }
+    }
+
+    /// Android's battery, on every change it reports: tell the desktop if
+    /// it's different.
+    pub fn battery_changed(&self, percent: u32, charging: bool) {
+        let body = self
+            .battery
+            .lock()
+            .expect("lock")
+            .read(battery::Battery { percent, charging });
+        let link = self.lock_link();
+        if let (Some(body), Some(current)) = (body, link.as_ref()) {
+            if current.connected {
+                current.link.send(body);
             }
         }
     }
@@ -1116,6 +1148,8 @@ impl PhoneCore {
                         }
                         Some(Body::OpenUrl(open)) => self.link_received(&open),
                         Some(Body::DoNotDisturb(msg)) => self.dnd_received(&msg),
+                        Some(Body::SetPhoneControl(msg)) => self.control_received(&msg),
+                        Some(Body::DesktopPowerInfo(msg)) => self.power_info_received(&msg),
                         Some(body @ (Body::MediaPlayers(_) | Body::MediaCommand(_))) => {
                             self.media_message(body);
                         }
@@ -1207,6 +1241,7 @@ impl PhoneCore {
                 state.attempt = attempt;
                 if current.connected {
                     current.connected = false;
+                    self.desktop_power.store(false, Ordering::Relaxed);
                     self.notifications.lock().expect("lock").on_disconnect();
                     current.files.disconnected();
                     current.lost_at = Some(Instant::now());
@@ -1244,6 +1279,10 @@ impl PhoneCore {
                             current.link.send(body);
                         }
                     }
+                    if let Some(body) = self.battery.lock().expect("lock").connected() {
+                        current.link.send(body);
+                    }
+                    self.controls_connected(current);
                     self.media_connected(current);
                     current.files.connected();
                     match current.lost_at.take() {
@@ -1257,6 +1296,11 @@ impl PhoneCore {
             }
             LinkStatus::Unpaired => {
                 self.log(format!("unpaired from {name}"));
+                self.desktop_power.store(false, Ordering::Relaxed);
+                let mut settings = self.settings();
+                settings.wake_macs.clear();
+                let _ = self.settings_file.save(&settings);
+                *self.settings.lock().expect("lock") = settings;
                 *self.notifications.lock().expect("lock") = Forwarder::default();
                 self.mirror_link_lost();
                 self.media_disconnected();
@@ -1272,6 +1316,9 @@ impl PhoneCore {
             }
         }
         state.last_connected_ms = *last_connected;
+        state.desktop_power =
+            state.link == LinkState::Connected && self.desktop_power.load(Ordering::Relaxed);
+        state.can_wake_desktop = state.desktop.is_some() && !self.settings().wake_macs.is_empty();
         STATE.send_replace(state);
     }
 

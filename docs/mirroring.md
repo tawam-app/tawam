@@ -132,6 +132,17 @@ doesn't resume it). So unlock the phone, then share its screen; keeping it awake
 controlled stops it locking meanwhile. Android's own Smart Lock / Extend Unlock (trusted Bluetooth
 devices) can keep it unlocked near the desktop.
 
+## Screenshots and recording
+
+The mirror window's bar saves the newest frame as a PNG (the runner hands the window its RGBA
+bytes) and records the screen. Recording happens in `tawamd`, on the frames going to the window's
+pipe, so it needs no re-encoding and is the same code on Linux and Windows: `core/src/mp4.rs`
+writes an MP4 as frames arrive, starting from a keyframe it asks the phone for. Both go in the
+folder for received files, and never over a file already there. When the picture changes shape (the
+phone turned) the file ends and `… part 2` starts, since an MP4's track has one size. Stopping,
+closing the window and the phone going away all finish the file; if `tawamd` itself dies, the
+unfinished file has no index and won't play. Recordings have no sound yet.
+
 ## Not done yet
 
 - Tried on a real phone and measured: delay (target under 100 ms on 5 GHz Wi-Fi), CPU on the desktop.

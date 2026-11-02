@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/clipboard_card.dart';
+import 'package:tawam/src/controls_card.dart';
 import 'package:tawam/src/diagnostics.dart';
 import 'package:tawam/src/files_card.dart';
 import 'package:tawam/src/links_card.dart';
@@ -87,6 +88,7 @@ class PhoneSettingsPage extends StatelessWidget {
                 const PhoneLinksCard(),
                 const PhoneMediaCard(),
                 const PhoneMirrorCard(),
+                const PhoneControlsCard(),
                 const SectionHeader('Background'),
                 const _BatteryTile(),
               ],
@@ -146,6 +148,7 @@ class DesktopSettingsPage extends StatelessWidget {
           const DesktopFilesCard(),
           const DesktopLinksCard(),
           const DesktopMediaCard(),
+          const DesktopPowerCard(),
           const SectionHeader('This desktop'),
           const DesktopSetupCard(),
           const SectionHeader('About'),

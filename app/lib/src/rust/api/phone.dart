@@ -101,6 +101,23 @@ Future<bool> screenMirrorEnabled() =>
 Future<void> setScreenMirrorEnabled({required bool enabled}) =>
     RustLib.instance.api.crateApiPhoneSetScreenMirrorEnabled(enabled: enabled);
 
+/// Asks the connected desktop to lock its screen.
+Future<void> lockDesktop() => RustLib.instance.api.crateApiPhoneLockDesktop();
+
+/// Asks the connected desktop to go to sleep.
+Future<void> sleepDesktop() => RustLib.instance.api.crateApiPhoneSleepDesktop();
+
+/// Wakes the sleeping desktop with Wake-on-LAN.
+Future<void> wakeDesktop() => RustLib.instance.api.crateApiPhoneWakeDesktop();
+
+/// Whether the desktop may ring this phone and set its ringer, media volume,
+/// flashlight and brightness.
+Future<bool> phoneControlsEnabled() =>
+    RustLib.instance.api.crateApiPhonePhoneControlsEnabled();
+
+Future<void> setPhoneControlsEnabled({required bool enabled}) =>
+    RustLib.instance.api.crateApiPhoneSetPhoneControlsEnabled(enabled: enabled);
+
 /// Whether the desktop's mirror window may tap and type on this phone (Android's
 /// accessibility service for it must be on too).
 Future<bool> screenControlEnabled() =>
@@ -396,6 +413,12 @@ class PhoneState {
   /// none if it hasn't been since the core started.
   final PlatformInt64? lastConnectedMs;
 
+  /// The desktop takes requests to lock and sleep.
+  final bool desktopPower;
+
+  /// The desktop's network cards are known, so it can be woken.
+  final bool canWakeDesktop;
+
   const PhoneState({
     required this.started,
     required this.deviceId,
@@ -405,6 +428,8 @@ class PhoneState {
     this.address,
     this.rttMs,
     this.lastConnectedMs,
+    required this.desktopPower,
+    required this.canWakeDesktop,
   });
 
   @override
@@ -416,7 +441,9 @@ class PhoneState {
       attempt.hashCode ^
       address.hashCode ^
       rttMs.hashCode ^
-      lastConnectedMs.hashCode;
+      lastConnectedMs.hashCode ^
+      desktopPower.hashCode ^
+      canWakeDesktop.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -430,5 +457,7 @@ class PhoneState {
           attempt == other.attempt &&
           address == other.address &&
           rttMs == other.rttMs &&
-          lastConnectedMs == other.lastConnectedMs;
+          lastConnectedMs == other.lastConnectedMs &&
+          desktopPower == other.desktopPower &&
+          canWakeDesktop == other.canWakeDesktop;
 }

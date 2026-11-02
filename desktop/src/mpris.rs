@@ -307,6 +307,7 @@ async fn snapshot(bus: &Connection, covers: &Covers) -> Vec<v1::MediaPlayer> {
             can_previous: flag(&props, "CanGoPrevious"),
             can_seek: flag(&props, "CanSeek"),
             art,
+            source_url: text(meta.get("xesam:url")).unwrap_or_default(),
             ..Default::default()
         });
     }

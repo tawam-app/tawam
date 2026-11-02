@@ -1,5 +1,7 @@
 import 'dart:async';
-import 'dart:ui' show AppExitResponse;
+import 'dart:io';
+import 'dart:ui' as ui show ImageByteFormat, PixelFormat, Image;
+import 'dart:ui' show AppExitResponse, decodeImageFromPixels;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -98,6 +100,65 @@ class _MirrorWindowState extends State<MirrorWindow> {
       if (phone != null) _phone = phone.name;
       _mirror = mirror;
     });
+  }
+
+  /// "2026-11-02 05.35.12": now, for a file's name.
+  static String _stamp() {
+    final now = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${now.year}-${two(now.month)}-${two(now.day)} '
+        '${two(now.hour)}.${two(now.minute)}.${two(now.second)}';
+  }
+
+  void _tell(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Saves the newest frame as a PNG with received files.
+  Future<void> _screenshot() async {
+    try {
+      final shot = await widget.channel.invokeMethod<List<Object?>>(
+        'screenshot',
+      );
+      if (shot == null) return _tell('There’s no picture yet');
+      final done = Completer<ui.Image>();
+      decodeImageFromPixels(
+        shot[2]! as Uint8List,
+        shot[0]! as int,
+        shot[1]! as int,
+        ui.PixelFormat.rgba8888,
+        done.complete,
+      );
+      final image = await done.future;
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      final path =
+          '${await desktopFilesDir()}${Platform.pathSeparator}'
+          'Tawam screenshot ${_stamp()}.png';
+      final file = await File(path).create(recursive: true, exclusive: true);
+      await file.writeAsBytes(png!.buffer.asUint8List());
+      _tell('Saved $path');
+    } on Exception catch (e) {
+      _tell('The screenshot couldn’t be saved: $e');
+    }
+  }
+
+  /// Starts or stops saving the screen to a file; tawamd says where, here or
+  /// in a notification if the session ends first.
+  Future<void> _record(bool start) async {
+    try {
+      if (start) {
+        await startMirrorRecording(stamp: _stamp());
+      } else {
+        final path = await stopMirrorRecording();
+        if (path.isNotEmpty) _tell('Saved $path');
+      }
+    } on AnyhowException catch (e) {
+      _tell(e.message);
+    }
   }
 
   Future<dynamic> _fromRunner(MethodCall call) async {
@@ -319,10 +380,30 @@ class _MirrorWindowState extends State<MirrorWindow> {
     };
     Widget button(String name, IconData icon, String tooltip) => IconButton(
       key: Key('mirror-$name'),
+      visualDensity: VisualDensity.compact,
       icon: Icon(icon),
       tooltip: tooltip,
       onPressed: () => _button(name),
     );
+    final recording = _mirror?.recording ?? false;
+    final captures = [
+      IconButton(
+        key: const Key('mirror-screenshot'),
+        visualDensity: VisualDensity.compact,
+        icon: const Icon(Icons.photo_camera_rounded),
+        tooltip: 'Save a screenshot',
+        onPressed: _screenshot,
+      ),
+      IconButton(
+        key: const Key('mirror-record'),
+        visualDensity: VisualDensity.compact,
+        isSelected: recording,
+        icon: const Icon(Icons.fiber_manual_record_outlined),
+        selectedIcon: Icon(Icons.stop_circle_rounded, color: scheme.error),
+        tooltip: recording ? 'Stop recording' : 'Record the screen (no sound)',
+        onPressed: () => _record(!recording),
+      ),
+    ];
     return Material(
       color: scheme.surfaceContainer,
       child: SizedBox(
@@ -341,6 +422,7 @@ class _MirrorWindowState extends State<MirrorWindow> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
+                    ...captures,
                   ],
                 ),
               )
@@ -363,8 +445,10 @@ class _MirrorWindowState extends State<MirrorWindow> {
                     tooltip: dimmed
                         ? 'Brighten the phone'
                         : 'Dim the phone (this picture stays bright)',
+                    visualDensity: VisualDensity.compact,
                     onPressed: () => _send(() => mirrorDim(dim: !dimmed)),
                   ),
+                  ...captures,
                 ],
               ),
       ),

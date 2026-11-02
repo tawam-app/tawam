@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/call_dialog.dart';
+import 'package:tawam/src/controls_card.dart';
 import 'package:tawam/src/files_card.dart';
 import 'package:tawam/src/links_card.dart';
 import 'package:tawam/src/pair_band.dart';
@@ -141,6 +142,8 @@ class _DesktopPanelState extends State<DesktopPanel> {
           mirror: state.mirror,
           camera: state.camera,
         ),
+        if (phone.controls case final controls?)
+          DesktopPhoneControls(id: phone.id, controls: controls),
         ...waiting,
         if (pairingCard != null) ...[
           const SectionHeader('Pair another phone'),
@@ -822,7 +825,12 @@ class _PhoneBand extends StatelessWidget {
   }
 
   String _detail() {
-    if (phone.connected) return 'Drop files on this window to send them.';
+    if (phone.connected) {
+      const drop = 'Drop files on this window to send them.';
+      final battery = phone.battery;
+      if (battery == null) return drop;
+      return '$battery %${phone.charging ? ', charging' : ''}. $drop';
+    }
     final seen = phone.lastSeenMs;
     if (seen == null) {
       return 'Tawam connects when it’s on the same network as this desktop.';

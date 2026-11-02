@@ -60,6 +60,13 @@ abstract final class AndroidSystem {
   static Future<void> requestWriteDownloads() =>
       _call<void>('requestWriteDownloads');
 
+  /// Whether Android lets Tawam set the screen's brightness.
+  static Future<bool?> canSetBrightness() => _call<bool>('canSetBrightness');
+
+  /// Opens Android's screen for allowing it.
+  static Future<void> openBrightnessSettings() =>
+      _call<void>('openBrightnessSettings');
+
   /// Whether Tawam's accessibility service (screen control) is turned on.
   static Future<bool?> isControlServiceOn() =>
       _call<bool>('isControlServiceOn');

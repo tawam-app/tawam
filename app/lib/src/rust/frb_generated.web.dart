@@ -75,7 +75,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PairingWindow dco_decode_box_autoadd_pairing_window(dynamic raw);
 
   @protected
+  PhoneControlsState dco_decode_box_autoadd_phone_controls_state(dynamic raw);
+
+  @protected
   int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_8(dynamic raw);
 
   @protected
   Cause dco_decode_cause(dynamic raw);
@@ -179,13 +185,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PairingWindow? dco_decode_opt_box_autoadd_pairing_window(dynamic raw);
 
   @protected
+  PhoneControlsState? dco_decode_opt_box_autoadd_phone_controls_state(
+    dynamic raw,
+  );
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
 
   @protected
   PairedPhone dco_decode_paired_phone(dynamic raw);
 
   @protected
   PairingWindow dco_decode_pairing_window(dynamic raw);
+
+  @protected
+  PhoneControlsState dco_decode_phone_controls_state(dynamic raw);
 
   @protected
   PhoneState dco_decode_phone_state(dynamic raw);
@@ -263,7 +280,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PhoneControlsState sse_decode_box_autoadd_phone_controls_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
   Cause sse_decode_cause(SseDeserializer deserializer);
@@ -383,13 +408,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  PhoneControlsState? sse_decode_opt_box_autoadd_phone_controls_state(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
 
   @protected
   PairedPhone sse_decode_paired_phone(SseDeserializer deserializer);
 
   @protected
   PairingWindow sse_decode_pairing_window(SseDeserializer deserializer);
+
+  @protected
+  PhoneControlsState sse_decode_phone_controls_state(
+    SseDeserializer deserializer,
+  );
 
   @protected
   PhoneState sse_decode_phone_state(SseDeserializer deserializer);
@@ -488,7 +526,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_phone_controls_state(
+    PhoneControlsState self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_cause(Cause self, SseSerializer serializer);
@@ -635,13 +682,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_phone_controls_state(
+    PhoneControlsState? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_paired_phone(PairedPhone self, SseSerializer serializer);
 
   @protected
   void sse_encode_pairing_window(PairingWindow self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_phone_controls_state(
+    PhoneControlsState self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_phone_state(PhoneState self, SseSerializer serializer);

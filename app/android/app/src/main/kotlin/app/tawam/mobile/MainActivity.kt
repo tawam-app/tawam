@@ -81,6 +81,20 @@ class MainActivity : FlutterActivity() {
                         open(ControlService.settingsIntent())
                         result.success(null)
                     }
+                    // Also tells the desktop, on coming back from Android's screen.
+                    "canSetBrightness" -> {
+                        PhoneControls.report(this)
+                        result.success(Settings.System.canWrite(this))
+                    }
+                    "openBrightnessSettings" -> {
+                        open(
+                            Intent(
+                                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                                Uri.parse("package:$packageName"),
+                            ),
+                        )
+                        result.success(null)
+                    }
                     "mayRestrictSettings" -> result.success(mayRestrictSettings())
                     "hasMakerSettings" -> result.success(PhoneMaker.screen(this) != null)
                     "openMakerSettings" -> result.success(PhoneMaker.screen(this)?.let { open(it) } ?: false)

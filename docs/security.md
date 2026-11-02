@@ -70,6 +70,10 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
   existing notifications, set the clipboard, send files (saved to a Tawam folder, never overwriting),
   request media sessions. A media session always needs on-phone consent (MediaProjection prompt,
   persistent notification while active). No generic remote-execution message exists, and none will.
+- **Desktop power is off by default:** a phone can lock or sleep the desktop only after the desktop's
+  user allows it, since a stolen phone could otherwise keep locking it. The phone's own controls and
+  Find my phone are on by default and can be turned off; the worst a hostile desktop does with them
+  is make noise and change a setting, and percentages and modes are checked on arrival.
 - **Per-feature toggles per device**, so a work laptop can get notifications but not the clipboard.
 - **Known limit:** a hostile paired phone can use up the desktop's memory and disk writes, because
   incoming transfer offers and notifications have no limit yet. It costs availability, not data,

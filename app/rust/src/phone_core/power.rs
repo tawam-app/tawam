@@ -1,0 +1,69 @@
+//! The desktop's power, the phone's side: asks it to lock or sleep, and wakes
+//! it with a magic packet. `tawam_core::power` keeps the rules.
+
+use std::net::{Ipv4Addr, UdpSocket};
+use std::sync::atomic::Ordering;
+
+use anyhow::{bail, Context};
+use tawam_core::power;
+use tawam_core::protocol::{v1, Body};
+
+use super::{PhoneCore, STATE};
+
+impl PhoneCore {
+    /// What the desktop says about its power: whether it takes requests, and
+    /// its network cards, kept for when it's asleep.
+    pub(super) fn power_info_received(&self, msg: &v1::DesktopPowerInfo) {
+        self.desktop_power.store(msg.allowed, Ordering::Relaxed);
+        let macs = power::clean_macs(msg.macs.iter().map(String::as_str));
+        let mut settings = self.settings();
+        if settings.wake_macs != macs {
+            settings.wake_macs = macs;
+            if let Err(e) = self.set_settings(settings) {
+                self.log(format!("couldn't keep the desktop's addresses: {e}"));
+            }
+        }
+        let can_wake = !self.settings().wake_macs.is_empty();
+        STATE.send_modify(|state| {
+            state.desktop_power = msg.allowed;
+            state.can_wake_desktop = can_wake;
+        });
+    }
+
+    /// Asks the desktop to lock or sleep.
+    pub fn desktop_power(&self, action: v1::DesktopPowerAction) -> anyhow::Result<()> {
+        let link = self.lock_link();
+        let Some(current) = link.as_ref().filter(|c| c.connected) else {
+            bail!("the desktop isn't connected");
+        };
+        let mut msg = v1::DesktopPower::default();
+        msg.set_action(action);
+        current.link.send(Body::DesktopPower(msg));
+        Ok(())
+    }
+
+    /// Sends a magic packet to each of the desktop's network cards, over the
+    /// network this phone is on.
+    pub fn wake_desktop(&self) -> anyhow::Result<()> {
+        let macs = self.settings().wake_macs;
+        if macs.is_empty() {
+            bail!("the desktop hasn't said how to wake it yet");
+        }
+        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).context("opening a socket")?;
+        socket.set_broadcast(true).context("allowing broadcast")?;
+        let mut sent = false;
+        for mac in macs.iter().filter_map(|m| power::parse_mac(m)) {
+            sent |= socket
+                .send_to(
+                    &power::magic_packet(mac),
+                    (Ipv4Addr::BROADCAST, power::WAKE_PORT),
+                )
+                .is_ok();
+        }
+        if !sent {
+            bail!("couldn't reach the network; is Wi-Fi on?");
+        }
+        self.log("sent a wake-up to the desktop");
+        Ok(())
+    }
+}

@@ -136,6 +136,16 @@ void Mirror::HandleCall(
     }
     return result->Success();
   }
+  if (method == "screenshot") {
+    // The newest frame: [width, height, RGBA bytes], or null before the first.
+    std::lock_guard<std::mutex> hold(lock_);
+    if (back_.empty()) return result->Success();
+    return result->Success(flutter::EncodableValue(flutter::EncodableList{
+        flutter::EncodableValue(static_cast<int64_t>(back_width_)),
+        flutter::EncodableValue(static_cast<int64_t>(back_height_)),
+        flutter::EncodableValue(back_),
+    }));
+  }
   if (method == "stop") {
     Stop();
     return result->Success();

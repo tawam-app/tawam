@@ -13,6 +13,8 @@ import 'package:tawam/src/rust/api/qr.dart';
 import 'package:tawam/src/rust/frb_generated.dart';
 
 const notStarted = PhoneState(
+  desktopPower: false,
+  canWakeDesktop: false,
   started: false,
   deviceId: '',
   link: LinkState.idle,
@@ -174,6 +176,61 @@ class FakeRustLibApi implements RustLibApi {
   }
 
   var screenMirror = true;
+
+  bool phoneControls = true;
+  bool batteryAlerts = true;
+  bool powerControl = false;
+
+  @override
+  Future<bool> crateApiPhonePhoneControlsEnabled() async => phoneControls;
+
+  @override
+  Future<void> crateApiPhoneSetPhoneControlsEnabled({
+    required bool enabled,
+  }) async => calls.add('phone controls $enabled');
+
+  @override
+  Future<bool> crateApiDesktopDesktopBatteryAlerts() async => batteryAlerts;
+
+  @override
+  Future<void> crateApiDesktopSetDesktopBatteryAlerts({
+    required bool enabled,
+  }) async => calls.add('battery alerts $enabled');
+
+  @override
+  Future<bool> crateApiDesktopDesktopPowerControl() async => powerControl;
+
+  @override
+  Future<void> crateApiDesktopSetDesktopPowerControl({
+    required bool enabled,
+  }) async => calls.add('power control $enabled');
+
+  @override
+  Future<void> crateApiDesktopSetPhoneControl({
+    required String id,
+    required String control,
+    required int value,
+  }) async => calls.add('control $id $control $value');
+
+  @override
+  Future<void> crateApiPhoneLockDesktop() async => calls.add('lock desktop');
+
+  @override
+  Future<void> crateApiPhoneSleepDesktop() async => calls.add('sleep desktop');
+
+  @override
+  Future<void> crateApiPhoneWakeDesktop() async => calls.add('wake desktop');
+
+  @override
+  Future<void> crateApiDesktopStartMirrorRecording({
+    required String stamp,
+  }) async => calls.add('record');
+
+  @override
+  Future<String> crateApiDesktopStopMirrorRecording() async {
+    calls.add('stop recording');
+    return '/home/me/clip.mp4';
+  }
 
   @override
   Future<bool> crateApiPhoneScreenMirrorEnabled() async => screenMirror;

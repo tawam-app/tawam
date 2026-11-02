@@ -35,6 +35,8 @@ pub struct DesktopState {
 /// the camera window does.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MirrorState {
+    /// Being saved to a file.
+    pub recording: bool,
     /// The phone's device ID; empty if there's been no session.
     pub phone_id: String,
     /// "asking" (the phone asks its user), "running", "stopped", or empty.
@@ -84,6 +86,25 @@ pub struct PairedPhone {
     /// Unix time (ms) it was last connected (now, while connected); none if
     /// not since tawamd started.
     pub last_seen_ms: Option<i64>,
+    /// Battery percent while connected; none if it hasn't said.
+    pub battery: Option<u8>,
+    pub charging: bool,
+    /// Its controls; none while away, or if its user turned them off.
+    pub controls: Option<PhoneControlsState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhoneControlsState {
+    /// "normal", "vibrate" or "silent".
+    pub ringer: String,
+    /// Percent.
+    pub media_volume: u8,
+    pub torch_available: bool,
+    pub torch: bool,
+    /// Percent; none until Android lets Tawam set it.
+    pub brightness: Option<u8>,
+    /// Ringing to be found.
+    pub ringing: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -218,6 +239,73 @@ pub async fn set_desktop_notifications(enabled: bool) -> anyhow::Result<()> {
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             notifications: enabled,
+            ..p.get_settings().await?
+        };
+        p.set_settings(&s).await
+    })
+    .await;
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = enabled;
+        anyhow::bail!("no desktop daemon on this platform")
+    }
+}
+
+/// Asks a connected phone to ring, or sets one of its controls: `control` as
+/// in `tawam_core::phone_controls::Command::parse`.
+pub async fn set_phone_control(id: String, control: String, value: u32) -> anyhow::Result<()> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(move |p| async move { p.set_phone_control(&id, &control, value).await })
+        .await;
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = (id, control, value);
+        anyhow::bail!("no desktop daemon on this platform")
+    }
+}
+
+/// Whether phones may lock this desktop and put it to sleep.
+pub async fn desktop_power_control() -> anyhow::Result<bool> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(|p| async move { p.get_settings().await })
+        .await
+        .map(|s| s.power_control);
+    #[cfg(not(any(target_os = "linux", windows)))]
+    anyhow::bail!("no desktop daemon on this platform")
+}
+
+pub async fn set_desktop_power_control(enabled: bool) -> anyhow::Result<()> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(move |p| async move {
+        let s = tawam_desktop::dbus::Settings {
+            power_control: enabled,
+            ..p.get_settings().await?
+        };
+        p.set_settings(&s).await
+    })
+    .await;
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = enabled;
+        anyhow::bail!("no desktop daemon on this platform")
+    }
+}
+
+/// Whether this desktop says when a phone's battery is low or full.
+pub async fn desktop_battery_alerts() -> anyhow::Result<bool> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(|p| async move { p.get_settings().await })
+        .await
+        .map(|s| s.battery_alerts);
+    #[cfg(not(any(target_os = "linux", windows)))]
+    anyhow::bail!("no desktop daemon on this platform")
+}
+
+pub async fn set_desktop_battery_alerts(enabled: bool) -> anyhow::Result<()> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(move |p| async move {
+        let s = tawam_desktop::dbus::Settings {
+            battery_alerts: enabled,
             ..p.get_settings().await?
         };
         p.set_settings(&s).await
@@ -604,6 +692,26 @@ fn media_handle(name: &str) -> anyhow::Result<i32> {
 }
 
 /// Ends screen mirroring.
+/// Starts saving the running screen session to an MP4; `stamp` is the date and
+/// time for its name.
+pub async fn start_mirror_recording(stamp: String) -> anyhow::Result<()> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(move |p| async move { p.start_mirror_recording(&stamp).await }).await;
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = stamp;
+        anyhow::bail!("no desktop daemon on this platform")
+    }
+}
+
+/// Stops saving it; the file, or empty if nothing went in.
+pub async fn stop_mirror_recording() -> anyhow::Result<String> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(|p| async move { p.stop_mirror_recording().await }).await;
+    #[cfg(not(any(target_os = "linux", windows)))]
+    anyhow::bail!("no desktop daemon on this platform")
+}
+
 pub async fn stop_mirror() -> anyhow::Result<()> {
     #[cfg(any(target_os = "linux", windows))]
     return daemon::call(move |p| async move { p.stop_mirror().await }).await;
@@ -1077,6 +1185,18 @@ mod daemon {
                     confirmed: d.confirmed,
                     connected: d.connected,
                     last_seen_ms: (d.last_seen > 0).then(|| d.last_seen as i64 * 1000),
+                    battery: u8::try_from(d.battery).ok(),
+                    charging: d.charging,
+                    controls: d.controls.available.then(|| {
+                        crate::api::desktop::PhoneControlsState {
+                            ringer: d.controls.ringer,
+                            media_volume: d.controls.media_volume.min(100) as u8,
+                            torch_available: d.controls.torch_available,
+                            torch: d.controls.torch,
+                            brightness: u8::try_from(d.controls.brightness).ok(),
+                            ringing: d.controls.ringing,
+                        }
+                    }),
                 })
                 .collect(),
             pairing: state.pairing.open.then(|| pairing_window(state.pairing)),
@@ -1098,6 +1218,7 @@ mod daemon {
 
     fn media_state(m: tawam_desktop::dbus::Mirror) -> MirrorState {
         MirrorState {
+            recording: m.recording,
             phone_id: m.device,
             state: m.state,
             detail: m.detail,

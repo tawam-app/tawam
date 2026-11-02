@@ -10,8 +10,10 @@ connects an iPhone and a Mac, but across platforms and open source.
 For **Android** phones with **Linux** desktops (GNOME and KDE Plasma) or **Windows** (a
 preview), on your local network, end-to-end encrypted, no account. Tawam stays on
 these platforms: no macOS or iPhone. Notifications with reply, clipboard sync, file drop, links
-from the phone, screen mirroring with control, the phone as a webcam, media control and calling
-from the desktop.
+and places from the phone, videos that carry on where they were, screen mirroring with control,
+screenshots and recording, the phone as a webcam, media control and calling from the desktop,
+battery alerts, Find my phone, the phone's ringer, volume, flashlight and brightness, and locking,
+sleeping and waking the desktop from the phone.
 
 ## Installing
 

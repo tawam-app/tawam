@@ -6,6 +6,7 @@ use flutter_rust_bridge::frb;
 
 use crate::frb_generated::StreamSink;
 use crate::phone_core;
+use tawam_core::protocol::v1;
 
 /// What the link is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,10 @@ pub struct PhoneState {
     /// Unix time (ms) the link was last connected (now, while connected);
     /// none if it hasn't been since the core started.
     pub last_connected_ms: Option<i64>,
+    /// The desktop takes requests to lock and sleep.
+    pub desktop_power: bool,
+    /// The desktop's network cards are known, so it can be woken.
+    pub can_wake_desktop: bool,
 }
 
 /// A desktop announcing itself on this network.
@@ -73,6 +78,8 @@ impl PhoneState {
             address: None,
             rtt_ms: None,
             last_connected_ms: None,
+            desktop_power: false,
+            can_wake_desktop: false,
         }
     }
 }
@@ -250,6 +257,34 @@ pub fn set_screen_mirror_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
     let mut s = core.settings();
     s.screen_mirror = enabled;
+    core.set_settings(s)
+}
+
+/// Asks the connected desktop to lock its screen.
+pub fn lock_desktop() -> anyhow::Result<()> {
+    phone_core::get()?.desktop_power(v1::DesktopPowerAction::Lock)
+}
+
+/// Asks the connected desktop to go to sleep.
+pub fn sleep_desktop() -> anyhow::Result<()> {
+    phone_core::get()?.desktop_power(v1::DesktopPowerAction::Sleep)
+}
+
+/// Wakes the sleeping desktop with Wake-on-LAN.
+pub fn wake_desktop() -> anyhow::Result<()> {
+    phone_core::get()?.wake_desktop()
+}
+
+/// Whether the desktop may ring this phone and set its ringer, media volume,
+/// flashlight and brightness.
+pub fn phone_controls_enabled() -> anyhow::Result<bool> {
+    Ok(phone_core::get()?.settings().phone_controls)
+}
+
+pub fn set_phone_controls_enabled(enabled: bool) -> anyhow::Result<()> {
+    let core = phone_core::get()?;
+    let mut s = core.settings();
+    s.phone_controls = enabled;
     core.set_settings(s)
 }
 

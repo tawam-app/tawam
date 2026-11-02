@@ -46,7 +46,7 @@ object PhoneLinks {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    /** The desktop sent [url] (already checked: http, https, mailto or tel). */
+    /** The desktop sent [url] (already checked: http, https, mailto, tel or geo). */
     fun onLink(context: Context, url: String) {
         makeChannel(context)
         val uri = Uri.parse(url)

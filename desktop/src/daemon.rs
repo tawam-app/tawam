@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use tawam_core::battery::{self, Battery};
 use tawam_core::clipboard::{self, Bulk, Clip, ClipboardSync};
 use tawam_core::dnd;
 use tawam_core::eventlog::EventLog;
@@ -20,6 +21,8 @@ use tawam_core::links::{self, LinkAction};
 use tawam_core::notifications::{MAX_REPLY, truncate};
 use tawam_core::outbox::Outbox;
 use tawam_core::pairing::PAIRING_TTL;
+use tawam_core::phone_controls::{self, Command};
+use tawam_core::power;
 use tawam_core::protocol::{Body, v1};
 use tawam_core::settings::{Settings, SettingsFile};
 use tawam_core::transfer::{
@@ -50,6 +53,11 @@ pub struct Daemon {
     dropped_at: Mutex<HashMap<DeviceId, std::time::Instant>>,
     /// Unix time each phone was last connected (since tawamd started).
     last_seen: Mutex<HashMap<DeviceId, u64>>,
+    /// Connected phones' batteries, and each phone's alerts so far.
+    batteries: Mutex<HashMap<DeviceId, Battery>>,
+    battery_alerts: Mutex<HashMap<DeviceId, battery::Alerts>>,
+    /// Connected phones' controls.
+    phone_controls: Mutex<HashMap<DeviceId, v1::PhoneControls>>,
     /// Connects, disconnects, pairing: on stderr (the journal) and for `GetLog`.
     events: EventLog,
     pairing: Mutex<Option<OpenPairing>>,
@@ -185,6 +193,9 @@ impl Daemon {
             connected: Mutex::new(HashSet::new()),
             dropped_at: Mutex::new(HashMap::new()),
             last_seen: Mutex::new(HashMap::new()),
+            batteries: Mutex::new(HashMap::new()),
+            battery_alerts: Mutex::new(HashMap::new()),
+            phone_controls: Mutex::new(HashMap::new()),
             events: log,
             pairing: Mutex::new(None),
             pairing_generation: AtomicU64::new(0),
@@ -231,6 +242,8 @@ impl Daemon {
         let id = desktop.id();
         let connected = self.connected.lock().expect("lock").clone();
         let last_seen = self.last_seen.lock().expect("lock").clone();
+        let batteries = self.batteries.lock().expect("lock").clone();
+        let controls = self.phone_controls.lock().expect("lock").clone();
         let now = unix_now();
         let devices = desktop
             .trusted_peers()
@@ -242,7 +255,16 @@ impl Daemon {
                 } else {
                     last_seen.get(&peer.id).copied().unwrap_or(0)
                 };
-                device(peer, connected, seen)
+                let battery = batteries.get(&peer.id).copied();
+                Device {
+                    battery: battery.map_or(-1, |b| b.percent as i32),
+                    charging: battery.is_some_and(|b| b.charging),
+                    controls: controls
+                        .get(&peer.id)
+                        .map(shown_controls)
+                        .unwrap_or_default(),
+                    ..device(peer, connected, seen)
+                }
             })
             .collect();
         let pairing = match self.pairing.lock().expect("lock").as_ref() {
@@ -1437,9 +1459,9 @@ impl Daemon {
         if !self.hub.desktop().is_confirmed(&peer) {
             return;
         }
-        let Some(url) = links::check(&open.url) else {
+        let Some(url) = links::for_desktop(&open.url) else {
             self.log(format!(
-                "link from {} ignored (not http, https or mailto)",
+                "link from {} ignored (not http, https, mailto or geo)",
                 peer.short()
             ));
             return;
@@ -1502,6 +1524,114 @@ impl Daemon {
         tokio::spawn(async move { crate::links::open(bus.as_ref(), &url).await });
     }
 
+    /// Tells a phone, or all that are connected, about this desktop's power.
+    pub fn send_power_info(self: &Arc<Self>, peer: Option<DeviceId>) {
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            let macs = crate::power::mac_addresses().await;
+            let body = Body::DesktopPowerInfo(v1::DesktopPowerInfo {
+                allowed: daemon.settings().power_control,
+                macs: power::clean_macs(macs.iter().map(String::as_str)),
+            });
+            let peers: Vec<DeviceId> = match peer {
+                Some(peer) => vec![peer],
+                None => daemon
+                    .connected
+                    .lock()
+                    .expect("lock")
+                    .iter()
+                    .copied()
+                    .collect(),
+            };
+            for peer in peers {
+                if daemon.hub.desktop().is_confirmed(&peer) {
+                    daemon.hub.send(&peer, body.clone());
+                }
+            }
+        });
+    }
+
+    /// A phone asks to lock this desktop or put it to sleep.
+    fn power_from(self: &Arc<Self>, peer: DeviceId, msg: &v1::DesktopPower) {
+        if !self.hub.desktop().is_confirmed(&peer) || !self.settings().power_control {
+            return;
+        }
+        let action = msg.action();
+        let bus = self.files.get().and_then(|f| f.bus.clone());
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            let (what, done) = match action {
+                v1::DesktopPowerAction::Lock => ("lock", crate::power::lock(bus.as_ref()).await),
+                v1::DesktopPowerAction::Sleep => ("sleep", crate::power::sleep().await),
+                v1::DesktopPowerAction::Unspecified => return,
+            };
+            daemon.log(format!(
+                "{what} asked by {}: {}",
+                peer.short(),
+                if done { "done" } else { "failed" }
+            ));
+        });
+    }
+
+    /// Asks a connected phone to ring, or sets one of its controls.
+    pub fn set_phone_control(
+        &self,
+        id: &str,
+        control: &str,
+        value: u32,
+    ) -> Result<(), DaemonError> {
+        let peer = parse_id(id)?;
+        if !self.hub.desktop().is_confirmed(&peer) {
+            return Err(DaemonError::Failed("no such phone".into()));
+        }
+        let command = Command::parse(control, value)
+            .ok_or_else(|| DaemonError::Failed("not a phone control".into()))?;
+        if !self.connected.lock().expect("lock").contains(&peer) {
+            return Err(DaemonError::Failed("the phone isn't connected".into()));
+        }
+        self.hub.send(&peer, command.message());
+        Ok(())
+    }
+
+    /// A phone's battery changed: show it, and say so if it's low or full.
+    fn battery_from(&self, peer: DeviceId, msg: &v1::BatteryStatus) {
+        if !self.hub.desktop().is_confirmed(&peer) {
+            return;
+        }
+        let Some(reading) = Battery::from_message(msg) else {
+            return;
+        };
+        self.batteries.lock().expect("lock").insert(peer, reading);
+        self.changed();
+        let alert = self
+            .battery_alerts
+            .lock()
+            .expect("lock")
+            .entry(peer)
+            .or_default()
+            .update(reading);
+        let (Some(alert), true) = (alert, self.settings().battery_alerts) else {
+            return;
+        };
+        let phone = self.phone_name(&peer);
+        let (icon, summary, body) = match alert {
+            battery::Alert::Low => (
+                "battery-low",
+                format!("{phone}'s battery is low"),
+                format!("{} % left.", reading.percent),
+            ),
+            battery::Alert::Full => (
+                "battery-full-charged",
+                format!("{phone} is charged"),
+                "You can unplug it.".to_string(),
+            ),
+        };
+        if let Some(notifier) = self.notifier.get() {
+            let tag = self.next_tag.fetch_add(1, Ordering::Relaxed);
+            notifier.show_local(tag, icon, summary, body, Vec::new());
+        }
+    }
+
     /// Sends a link or a number to call to a phone, which shows it to tap;
     /// if the phone is away it goes when it's back (within a day).
     pub fn send_link(&self, id: &str, url: &str) -> Result<(), DaemonError> {
@@ -1510,13 +1640,16 @@ impl Daemon {
             return Err(DaemonError::Failed("no such phone".into()));
         }
         let url = links::for_phone(url).ok_or_else(|| {
-            DaemonError::Failed("only web and email links, or a phone number, can be sent".into())
+            DaemonError::Failed(
+                "only web and email links, places, or a phone number can be sent".into(),
+            )
         })?;
         let what = if url.scheme() == "tel" {
             "number to call"
         } else {
             "link"
         };
+        let url = self.at_playing_position(url);
         let body = Body::OpenUrl(v1::OpenUrl {
             url: url.into(),
             sent_at_ms: unix_ms(),
@@ -1660,11 +1793,14 @@ impl Daemon {
                     }
                     if self.hub.desktop().is_confirmed(&peer) {
                         self.media_connected(peer);
+                        self.send_power_info(Some(peer));
                     }
                     self.mark_waiting(peer, false);
                 }
                 DesktopEvent::Disconnected { peer } => {
                     self.connected.lock().expect("lock").remove(&peer);
+                    self.batteries.lock().expect("lock").remove(&peer);
+                    self.phone_controls.lock().expect("lock").remove(&peer);
                     self.last_seen
                         .lock()
                         .expect("lock")
@@ -1688,6 +1824,9 @@ impl Daemon {
                     self.connected.lock().expect("lock").remove(&peer);
                     self.dropped_at.lock().expect("lock").remove(&peer);
                     self.last_seen.lock().expect("lock").remove(&peer);
+                    self.batteries.lock().expect("lock").remove(&peer);
+                    self.battery_alerts.lock().expect("lock").remove(&peer);
+                    self.phone_controls.lock().expect("lock").remove(&peer);
                     // Dropping the engine stops its transfers; they're not
                     // to come back after a restart either.
                     self.engines.lock().expect("lock").remove(&peer);
@@ -1713,6 +1852,17 @@ impl Daemon {
                         }
                         Some(Body::OpenUrl(open)) => self.link_from(peer, &open),
                         Some(Body::DoNotDisturb(msg)) => self.dnd_from(peer, &msg),
+                        Some(Body::BatteryStatus(msg)) => self.battery_from(peer, &msg),
+                        Some(Body::DesktopPower(msg)) => self.power_from(peer, &msg),
+                        Some(Body::PhoneControls(msg)) => {
+                            if self.hub.desktop().is_confirmed(&peer) {
+                                self.phone_controls
+                                    .lock()
+                                    .expect("lock")
+                                    .insert(peer, phone_controls::checked(msg));
+                                self.changed();
+                            }
+                        }
                         Some(body @ (Body::MediaStop(_) | Body::MediaInfo(_))) => {
                             self.mirror_message(peer, &body);
                         }
@@ -1797,6 +1947,26 @@ fn device(peer: TrustedPeer, connected: bool, last_seen: u64) -> Device {
         confirmed: peer.confirmed,
         connected,
         last_seen,
+        battery: -1,
+        charging: false,
+        controls: Default::default(),
+    }
+}
+
+fn shown_controls(c: &v1::PhoneControls) -> crate::dbus::PhoneControls {
+    crate::dbus::PhoneControls {
+        available: c.allowed,
+        ringer: match c.ringer() {
+            v1::RingerMode::Vibrate => "vibrate",
+            v1::RingerMode::Silent => "silent",
+            _ => "normal",
+        }
+        .into(),
+        media_volume: c.media_volume,
+        torch_available: c.torch_available,
+        torch: c.torch,
+        brightness: c.brightness.map_or(-1, |b| b as i32),
+        ringing: c.ringing,
     }
 }
 

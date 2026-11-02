@@ -5,12 +5,17 @@
 //! H.264 byte stream (Annex B) for the window's decoder. One session of each
 //! kind at a time.
 
-use std::io::Write;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tawam_core::identity::DeviceId;
 use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT};
+use tawam_core::mp4::{Config, Mp4Writer};
 use tawam_core::protocol::{Body, v1};
+
+use std::sync::atomic::Ordering;
 
 use super::{Daemon, DaemonError, parse_id};
 use crate::dbus::Mirror;
@@ -42,6 +47,100 @@ pub(super) struct Session {
     queue: Arc<FrameQueue>,
     /// When the phone's video started.
     started: Option<std::time::Instant>,
+    /// Saving the frames to a file, while asked to.
+    recorder: Arc<Mutex<Recorder>>,
+}
+
+/// Saves a session's frames to an MP4 in the folder for received files.
+#[derive(Default)]
+struct Recorder {
+    /// Where the next file goes and what it's called; `None` while not
+    /// recording.
+    target: Option<(PathBuf, String)>,
+    /// A picture that changes shape (the phone turned) starts a new file.
+    part: u32,
+    /// The stream's latest parameters.
+    config: Option<Config>,
+    writer: Option<Mp4Writer<BufWriter<File>>>,
+    /// The first file of this recording.
+    first_path: Option<PathBuf>,
+}
+
+impl Recorder {
+    fn start(&mut self, dir: PathBuf, name: String) {
+        self.target = Some((dir, name));
+        self.part = 0;
+        self.first_path = None;
+    }
+
+    /// A packet of the stream; an error stops the recording.
+    fn push(&mut self, packet: &v1::MediaPacket) -> std::io::Result<()> {
+        if packet.config {
+            let config = Config::parse(&packet.data, packet.width, packet.height);
+            if config.is_some() && config != self.config {
+                self.close()?;
+                self.config = config;
+            }
+            return Ok(());
+        }
+        if self.target.is_none() {
+            return Ok(());
+        }
+        if self.writer.is_none() {
+            // A file has to start where it can be decoded from.
+            if !packet.keyframe {
+                return Ok(());
+            }
+            self.open()?;
+        }
+        if let Some(writer) = &mut self.writer {
+            writer.add_frame(&packet.data, packet.pts_us, packet.keyframe)?;
+        }
+        Ok(())
+    }
+
+    fn open(&mut self) -> std::io::Result<()> {
+        let (Some((dir, name)), Some(config)) = (&self.target, &self.config) else {
+            return Ok(());
+        };
+        std::fs::create_dir_all(dir)?;
+        self.part += 1;
+        let file_name = match self.part {
+            1 => format!("{name}.mp4"),
+            part => format!("{name} part {part}.mp4"),
+        };
+        let path = dir.join(file_name);
+        // Never over something already there.
+        let file = File::create_new(&path)?;
+        self.writer = Some(Mp4Writer::new(BufWriter::new(file), config.clone())?);
+        self.first_path.get_or_insert(path);
+        Ok(())
+    }
+
+    fn close(&mut self) -> std::io::Result<()> {
+        if let Some(writer) = self.writer.take() {
+            writer.finish()?;
+        }
+        Ok(())
+    }
+
+    /// Ends the recording; the file it started, if any frames went in.
+    fn stop(&mut self) -> std::io::Result<Option<PathBuf>> {
+        self.target = None;
+        let closed = self.close();
+        let path = self.first_path.take();
+        closed.map(|()| path)
+    }
+}
+
+/// Whether `stamp` is safe in a file name: the window's date and time.
+fn valid_stamp(stamp: &str) -> bool {
+    !stamp.is_empty()
+        && stamp.len() <= 40
+        && stamp
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'-' | b'.' | b' '))
+        && !stamp.starts_with('.')
 }
 
 /// For the log.
@@ -150,6 +249,7 @@ impl Daemon {
         let (reader, writer) = new_pipe().map_err(|e| DaemonError::Failed(format!("pipe: {e}")))?;
         let session_id = media::new_session_id();
         let queue = Arc::new(FrameQueue::new(QUEUE_LIMIT));
+        let recorder = Arc::new(Mutex::new(Recorder::default()));
         let mut start = v1::MediaStart {
             session_id: session_id.clone(),
             ..Default::default()
@@ -172,8 +272,9 @@ impl Daemon {
             },
             queue: queue.clone(),
             started: None,
+            recorder: recorder.clone(),
         });
-        self.spawn_pipe_writer(kind, writer, queue, session_id);
+        self.spawn_pipe_writer(kind, writer, queue, session_id, recorder);
         self.log(format!("{} asked of {}", what(kind), peer.short()));
         self.changed();
         Ok(reader)
@@ -194,6 +295,57 @@ impl Daemon {
             self.send_media_stop(kind, peer, v1::MediaStopReason::User);
             self.log(format!("{} of {} stopped", what(kind), peer.short()));
         }
+    }
+
+    /// Starts saving the running mirror session to an MP4, named with
+    /// `stamp` (the window's date and time), from the next keyframe.
+    pub fn start_mirror_recording(&self, stamp: &str) -> Result<(), DaemonError> {
+        if !valid_stamp(stamp) {
+            return Err(DaemonError::Failed("not a date and time".into()));
+        }
+        let dir = self
+            .receive_dir()
+            .ok_or_else(|| DaemonError::Failed("no folder to save in".into()))?;
+        let mut mirror = self.mirror.lock().expect("lock");
+        let Some(s) = mirror.as_mut().filter(|s| s.info.state == "running") else {
+            return Err(DaemonError::Failed("the screen isn't showing".into()));
+        };
+        s.recorder
+            .lock()
+            .expect("lock")
+            .start(dir, format!("Tawam recording {stamp}"));
+        s.info.recording = true;
+        let (peer, session_id) = (s.peer, s.id.clone());
+        drop(mirror);
+        self.hub.send(
+            &peer,
+            Body::MediaControl(v1::MediaControl {
+                session_id,
+                request_keyframe: true,
+                ..Default::default()
+            }),
+        );
+        self.log(format!("recording {}'s screen", peer.short()));
+        self.changed();
+        Ok(())
+    }
+
+    /// Stops saving the mirror session; the file, if anything went in.
+    pub fn stop_mirror_recording(&self) -> Result<String, DaemonError> {
+        let mut mirror = self.mirror.lock().expect("lock");
+        let Some(s) = mirror.as_mut() else {
+            return Ok(String::new());
+        };
+        s.info.recording = false;
+        let recorder = s.recorder.clone();
+        drop(mirror);
+        self.changed();
+        let path = recorder
+            .lock()
+            .expect("lock")
+            .stop()
+            .map_err(|e| DaemonError::Failed(format!("saving the recording: {e}")))?;
+        Ok(path.map(|p| p.display().to_string()).unwrap_or_default())
     }
 
     /// Asks the phone to switch to camera `facing`, while a camera session
@@ -404,10 +556,13 @@ impl Daemon {
         s.info.state = "stopped".into();
         s.info.detail = detail.into();
         s.queue.close();
+        s.info.recording = false;
         let peer = s.peer;
         let stats = s.queue.stats();
         let started = s.started;
+        let recorder = s.recorder.clone();
         drop(slot);
+        self.finish_recording(&recorder);
         if let Some(started) = started {
             let seconds = started.elapsed().as_secs_f64();
             self.log(format!(
@@ -421,6 +576,27 @@ impl Daemon {
         }
         self.changed();
         Some(peer)
+    }
+
+    /// The session ended with a recording going: keep it, and say where.
+    fn finish_recording(&self, recorder: &Mutex<Recorder>) {
+        let (icon, summary, body) = match recorder.lock().expect("lock").stop() {
+            Ok(Some(path)) => (
+                "video-x-generic",
+                "Recording saved".to_string(),
+                path.display().to_string(),
+            ),
+            Ok(None) => return,
+            Err(e) => (
+                "dialog-error",
+                "The recording couldn't be saved".to_string(),
+                e.to_string(),
+            ),
+        };
+        if let Some(notifier) = self.notifier.get() {
+            let tag = self.next_tag.fetch_add(1, Ordering::Relaxed);
+            notifier.show_local(tag, icon, summary, body, Vec::new());
+        }
     }
 
     fn send_media_stop(&self, kind: v1::MediaKind, peer: DeviceId, reason: v1::MediaStopReason) {
@@ -449,6 +625,16 @@ impl Daemon {
         }
     }
 
+    /// Saving failed (the disk is full, say): the window stops showing it.
+    fn mirror_recording_failed(&self, session_id: &[u8]) {
+        let mut mirror = self.mirror.lock().expect("lock");
+        if let Some(s) = mirror.as_mut().filter(|s| s.id == session_id) {
+            s.info.recording = false;
+            drop(mirror);
+            self.changed();
+        }
+    }
+
     /// Writes the session's frames into the window's pipe on a thread of its
     /// own, until the session ends or the window closes the pipe.
     fn spawn_pipe_writer(
@@ -457,6 +643,7 @@ impl Daemon {
         mut writer: impl Write + Send + 'static,
         queue: Arc<FrameQueue>,
         session_id: Vec<u8>,
+        recorder: Arc<Mutex<Recorder>>,
     ) {
         let daemon = Arc::downgrade(self);
         let runtime = tokio::runtime::Handle::current();
@@ -464,6 +651,14 @@ impl Daemon {
             .name("media-pipe".into())
             .spawn(move || {
                 while let Some(packet) = runtime.block_on(queue.pop()) {
+                    let saved = recorder.lock().expect("lock").push(&packet);
+                    if let Err(e) = saved {
+                        let _ = recorder.lock().expect("lock").stop();
+                        if let Some(daemon) = daemon.upgrade() {
+                            daemon.log(format!("recording stopped: {e}"));
+                            daemon.mirror_recording_failed(&session_id);
+                        }
+                    }
                     if writer.write_all(&packet.data).is_err() {
                         // The window closed.
                         if let Some(daemon) = daemon.upgrade() {
@@ -489,5 +684,79 @@ impl Daemon {
                 }
             })
             .expect("spawn media pipe thread");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CONFIG: &[u8] = &[
+        0, 0, 0, 1, 0x67, 0x42, 0, 0x1f, 0xaa, 0, 0, 0, 1, 0x68, 0xce,
+    ];
+
+    fn config(width: u32) -> v1::MediaPacket {
+        v1::MediaPacket {
+            config: true,
+            data: CONFIG.to_vec(),
+            width,
+            height: 640,
+            ..Default::default()
+        }
+    }
+
+    fn frame(keyframe: bool, pts_us: i64) -> v1::MediaPacket {
+        v1::MediaPacket {
+            keyframe,
+            pts_us,
+            data: vec![0, 0, 1, if keyframe { 0x65 } else { 0x41 }, 1, 2],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn records_from_a_keyframe_and_splits_when_the_picture_turns() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut recorder = Recorder::default();
+        recorder.push(&config(320)).unwrap();
+        recorder.push(&frame(true, 0)).unwrap();
+        recorder.start(dir.path().into(), "clip".into());
+        // Nothing to start from yet.
+        recorder.push(&frame(false, 1_000)).unwrap();
+        assert!(!dir.path().join("clip.mp4").exists());
+        recorder.push(&frame(true, 2_000)).unwrap();
+        recorder.push(&frame(false, 3_000)).unwrap();
+        assert!(dir.path().join("clip.mp4").exists());
+        // The same parameters again change nothing.
+        recorder.push(&config(320)).unwrap();
+        recorder.push(&frame(false, 4_000)).unwrap();
+        assert!(!dir.path().join("clip part 2.mp4").exists());
+        recorder.push(&config(640)).unwrap();
+        recorder.push(&frame(true, 5_000)).unwrap();
+        assert!(dir.path().join("clip part 2.mp4").exists());
+        let first = recorder.stop().unwrap();
+        assert_eq!(first, Some(dir.path().join("clip.mp4")));
+        // Stopped: nothing more goes in, and it's said only once.
+        recorder.push(&frame(true, 6_000)).unwrap();
+        assert_eq!(recorder.stop().unwrap(), None);
+    }
+
+    #[test]
+    fn never_writes_over_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("clip.mp4"), b"mine").unwrap();
+        let mut recorder = Recorder::default();
+        recorder.push(&config(320)).unwrap();
+        recorder.start(dir.path().into(), "clip".into());
+        assert!(recorder.push(&frame(true, 0)).is_err());
+        assert_eq!(std::fs::read(dir.path().join("clip.mp4")).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn stamps_stay_in_the_folder() {
+        assert!(valid_stamp("2026-11-02 05.35.12"));
+        for bad in ["", "../x", "a/b", "a\\b", "..", ".1", "x"] {
+            assert!(!valid_stamp(bad), "{bad}");
+        }
     }
 }

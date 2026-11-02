@@ -289,6 +289,26 @@ built yet are sketched here and get their messages when they're built.
   code, and only through a button or reply it would send with them.
 - Rules: `core/src/notifications.rs`.
 
+**Battery** (implemented; Envelope field 90)
+- `BatteryStatus { percent, charging }`, phone → desktop, state-like: on each change and after each
+  reconnect. The desktop shows it while connected and alerts once per low (20 % or under, not
+  charging) or full spell, if its switch is on. Rules: `core/src/battery.rs`.
+
+**Phone controls** (implemented; Envelope fields 91–92)
+- `PhoneControls`, phone → desktop, state-like: the ringer, media volume, flashlight, brightness and
+  whether it's ringing to be found. `allowed` false, with the rest empty, when the phone's user
+  turned them off (on by default).
+- `SetPhoneControl`, desktop → phone, only while connected: ring or stop, or set one of them.
+  Percentages over 100 and unknown modes are dropped on both sides. Ringing stops by itself after a
+  minute. Rules: `core/src/phone_controls.rs`.
+
+**Desktop power** (implemented; Envelope fields 93–94)
+- `DesktopPowerInfo { allowed, macs }`, desktop → phone, state-like: whether it takes requests (**off
+  by default**), and its network cards' addresses, kept on the phone to wake it with a Wake-on-LAN
+  magic packet (UDP broadcast, port 9, which needs no connection) and forgotten on unpairing.
+- `DesktopPower { action }`, phone → desktop, only while connected: lock or sleep, ignored while the
+  switch is off. Rules: `core/src/power.rs`.
+
 **Do Not Disturb** (implemented; Envelope field 34)
 - `DoNotDisturb { on, changed_at_ms, catch_up }`, either way, state-like: sent when the sender's
   DND goes on or off, if its user lets it mirror (on by default, a switch on each side). The
