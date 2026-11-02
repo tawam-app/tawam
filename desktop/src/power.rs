@@ -63,7 +63,7 @@ pub async fn sleep() -> bool {
             "-NonInteractive",
             "-Command",
             "Add-Type -AssemblyName System.Windows.Forms; \
-             [void][System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)",
+             if (-not [System.Windows.Forms.Application]::SetSuspendState('Suspend', $false, $false)) { exit 1 }",
         ],
     )
     .await

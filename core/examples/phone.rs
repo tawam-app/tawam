@@ -13,10 +13,12 @@
 //! Script steps: `notify:TITLE:TEXT` (a notification with a "Mark read"
 //! button that takes a reply), `remove:STEP` (removes the notification step
 //! number STEP posted, counting from 0), `dnd:on`, `dnd:off`, `copy:TEXT`,
-//! `image:PNG_FILE`, `link:URL`, `file:PATH`, `sleep:SECONDS`, and
+//! `image:PNG_FILE`, `link:URL`, `file:PATH`, `sleep:SECONDS`,
+//! `power:lock`, `power:sleep`, and
 //! `sound:AAC_FILE` (ADTS), which goes along with `screen:`, and
 //! `screen:H264_FILE`, which answers the desktop's screen mirroring requests
-//! by sending the file (H.264, Annex B) at 30 frames a second, over and over.
+//! by sending the file (H.264, Annex B) at 30 frames a second, over and over;
+//! `size:WIDTHxHEIGHT` says the picture's size, which recording needs.
 //! ADDRESS is `IP` or `IP:port`; without one, `ping` uses the last address that
 //! worked and mDNS.
 
@@ -230,6 +232,11 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
         .iter()
         .find_map(|s| s.strip_prefix("sound:"))
         .map(PathBuf::from);
+    let size = steps
+        .iter()
+        .find_map(|s| s.strip_prefix("size:")?.split_once('x'))
+        .map(|(w, h)| (w.parse().expect("width"), h.parse().expect("height")))
+        .unwrap_or((0, 0));
     let wire = link.wire();
     let mut sending: Option<tokio::task::JoinHandle<()>> = None;
     let mut sending_sound: Option<tokio::task::JoinHandle<()>> = None;
@@ -260,6 +267,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                                 wire.clone(),
                                 start.session_id,
                                 video,
+                                size,
                             )));
                         }
                         None => {
@@ -361,8 +369,17 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                 println!("{} image sent", stamp());
                 continue;
             }
+            (Some("power"), Some(action), None) => {
+                let mut power = v1::DesktopPower::default();
+                power.set_action(match action {
+                    "lock" => v1::DesktopPowerAction::Lock,
+                    "sleep" => v1::DesktopPowerAction::Sleep,
+                    _ => fail(&format!("unknown step {step:?}")),
+                });
+                Body::DesktopPower(power)
+            }
             // Set up before the steps run.
-            (Some("screen" | "sound"), Some(_), None) => continue,
+            (Some("screen" | "sound" | "size"), Some(_), None) => continue,
             (Some("file"), Some(path), None) => {
                 let name = std::path::Path::new(path)
                     .file_name()
@@ -390,6 +407,7 @@ async fn send_screen(
     wire: tawam_core::link::phone::PhoneWire,
     session_id: Vec<u8>,
     video: Vec<u8>,
+    (width, height): (u32, u32),
 ) {
     use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT};
     use tawam_core::protocol::v1;
@@ -419,6 +437,7 @@ async fn send_screen(
     let _close = CloseOnDrop(queue.clone());
     let units = nal_units(&video);
     let mut pts = 0i64;
+    let mut sps = Vec::new();
     loop {
         for unit in &units {
             // The NAL unit type, after the start code.
@@ -428,12 +447,22 @@ async fn send_screen(
                 3
             };
             let kind = unit.get(start).map_or(0, |b| b & 0x1f);
+            // SPS and PPS go as one config packet, as encoders give them.
+            if kind == 7 {
+                sps = unit.to_vec();
+                continue;
+            }
             let packet = v1::MediaPacket {
                 pts_us: pts,
                 keyframe: kind == 5,
-                config: kind == 7 || kind == 8,
-                data: unit.to_vec(),
-                ..Default::default()
+                config: kind == 8,
+                data: if kind == 8 {
+                    [&sps[..], &unit[..]].concat()
+                } else {
+                    unit.to_vec()
+                },
+                width: if kind == 8 { width } else { 0 },
+                height: if kind == 8 { height } else { 0 },
             };
             queue.push(packet);
             // A slice: one frame (one slice per frame, as encoders make by default).

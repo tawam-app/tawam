@@ -34,7 +34,8 @@ const WM_REFRESH: u32 = WM_APP + 2;
 /// How often "last seen" in the tooltip refreshes with nothing else changing.
 const REFRESH: Duration = Duration::from_secs(60);
 
-const ICON: &[u8] = include_bytes!("../../../app/assets/brand/icon-256.png");
+/// The small drawing, whose mark is big enough to read at the tray's 16 pixels.
+const ICON: &[u8] = include_bytes!("../../../packaging/flatpak/icons/32x32/app.tawam.Desktop.png");
 
 /// What the user picked in the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
