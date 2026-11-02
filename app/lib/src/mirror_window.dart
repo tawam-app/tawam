@@ -23,6 +23,7 @@ class MirrorWindow extends StatefulWidget {
     this.states,
     this.start = _start,
     this.stop = _stop,
+    this.startSound = _startSound,
     this.channel = const MethodChannel('tawam/mirror'),
   });
 
@@ -36,11 +37,15 @@ class MirrorWindow extends StatefulWidget {
   final Future<int> Function(String id) start;
   final Future<void> Function() stop;
 
+  /// Returns the sound's file descriptor; tests replace it.
+  final Future<int> Function() startSound;
+
   /// The runner's decoder.
   final MethodChannel channel;
 
   static Future<int> _start(String id) => startMirror(id: id);
   static Future<void> _stop() => stopMirror();
+  static Future<int> _startSound() => startMirrorSound();
 
   @override
   State<MirrorWindow> createState() => _MirrorWindowState();
@@ -68,6 +73,12 @@ class _MirrorWindowState extends State<MirrorWindow> {
 
   /// The latest move not sent yet, while one is queued.
   Offset? _move;
+
+  /// The sound is silenced here (the phone still sends it, for a recording).
+  var _muted = false;
+
+  /// The sound can't be played here; in words.
+  String? _soundError;
 
   /// The left button is down on the picture.
   var _touching = false;
@@ -177,6 +188,8 @@ class _MirrorWindowState extends State<MirrorWindow> {
         setState(
           () => _error = 'The video couldn’t be decoded: ${call.arguments}',
         );
+      case 'soundError':
+        setState(() => _soundError = '${call.arguments}');
     }
   }
 
@@ -192,6 +205,7 @@ class _MirrorWindowState extends State<MirrorWindow> {
       final fd = await widget.start(widget.id);
       final texture = await widget.channel.invokeMethod<int>('start', fd);
       if (mounted) setState(() => _texture = texture);
+      await _beginSound();
     } on AnyhowException catch (e) {
       if (mounted) setState(() => _error = _sentence(e.message));
     } on PlatformException catch (e) {
@@ -207,6 +221,29 @@ class _MirrorWindowState extends State<MirrorWindow> {
     } finally {
       if (mounted) setState(() => _starting = false);
     }
+  }
+
+  /// The picture goes on if the sound can't.
+  Future<void> _beginSound() async {
+    try {
+      setState(() => _soundError = null);
+      final fd = await widget.startSound();
+      await widget.channel.invokeMethod<void>('startSound', fd);
+      if (_muted) await widget.channel.invokeMethod<void>('soundMuted', true);
+    } on AnyhowException catch (e) {
+      if (mounted) setState(() => _soundError = e.message);
+    } on PlatformException catch (e) {
+      if (mounted) setState(() => _soundError = e.message ?? e.code);
+    } on MissingPluginException catch (e) {
+      if (mounted) setState(() => _soundError = e.message);
+    }
+  }
+
+  void _mute(bool muted) {
+    setState(() => _muted = muted);
+    widget.channel
+        .invokeMethod<void>('soundMuted', muted)
+        .catchError((Object _) {});
   }
 
   Future<AppExitResponse> _exitRequested() async {
@@ -386,7 +423,40 @@ class _MirrorWindowState extends State<MirrorWindow> {
       onPressed: () => _button(name),
     );
     final recording = _mirror?.recording ?? false;
+    final soundError = _soundError;
+    final sound = _mirror?.sound ?? '';
+    final soundOff = switch (sound) {
+      'on' when soundError != null => 'The sound can’t play here: $soundError',
+      'off' => 'No sound: “Send the phone’s sound” is off in Tawam on $_phone',
+      'not-allowed' =>
+        'No sound: Tawam needs Android’s permission on $_phone. Allow it in '
+            'Tawam’s App info, under Microphone',
+      'unsupported' => 'No sound: $_phone needs Android 10 or newer',
+      'failed' => 'No sound: $_phone couldn’t capture it',
+      _ => null,
+    };
     final captures = [
+      if (soundOff != null)
+        Tooltip(
+          message: soundOff,
+          child: Icon(
+            Icons.volume_off_rounded,
+            key: const Key('mirror-no-sound'),
+            color: scheme.outline,
+          ),
+        )
+      else if (sound == 'on')
+        IconButton(
+          key: const Key('mirror-mute'),
+          visualDensity: VisualDensity.compact,
+          isSelected: _muted,
+          icon: const Icon(Icons.volume_up_rounded),
+          selectedIcon: const Icon(Icons.volume_off_rounded),
+          tooltip: _muted
+              ? 'Play the phone’s sound'
+              : 'Silence the phone’s sound',
+          onPressed: () => _mute(!_muted),
+        ),
       IconButton(
         key: const Key('mirror-screenshot'),
         visualDensity: VisualDensity.compact,
@@ -400,7 +470,11 @@ class _MirrorWindowState extends State<MirrorWindow> {
         isSelected: recording,
         icon: const Icon(Icons.fiber_manual_record_outlined),
         selectedIcon: Icon(Icons.stop_circle_rounded, color: scheme.error),
-        tooltip: recording ? 'Stop recording' : 'Record the screen (no sound)',
+        tooltip: recording
+            ? 'Stop recording'
+            : sound == 'on'
+            ? 'Record the screen and its sound'
+            : 'Record the screen',
         onPressed: () => _record(!recording),
       ),
     ];

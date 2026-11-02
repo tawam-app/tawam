@@ -10,8 +10,8 @@ connects an iPhone and a Mac, but across platforms and open source.
 For **Android** phones with **Linux** desktops (GNOME and KDE Plasma) or **Windows** (a
 preview), on your local network, end-to-end encrypted, no account. Tawam stays on
 these platforms: no macOS or iPhone. Notifications with reply, clipboard sync, file drop, links
-and places from the phone, videos that carry on where they were, screen mirroring with control,
-screenshots and recording, the phone as a webcam, media control and calling from the desktop,
+and places from the phone, videos that carry on where they were, screen mirroring with control and
+the phone's sound, screenshots and recording, the phone as a webcam, media control and calling from the desktop,
 battery alerts, Find my phone, the phone's ringer, volume, flashlight and brightness, and locking,
 sleeping and waking the desktop from the phone.
 
@@ -47,7 +47,7 @@ Google Play, F-Droid and Flathub come later.
 You need Flutter (stable), Rust (see `rust-toolchain.toml`), the Android SDK + NDK for
 Android builds, and the usual Flutter Linux desktop dependencies (clang, cmake, ninja,
 GTK 3 headers). Screen mirroring also needs GStreamer: `libgstreamer1.0-dev` and
-`libgstreamer-plugins-base1.0-dev` to build, `gstreamer1.0-plugins-bad` and `gstreamer1.0-libav` to
+`libgstreamer-plugins-base1.0-dev` to build, `gstreamer1.0-plugins-bad`, `gstreamer1.0-libav` and `gstreamer1.0-plugins-good` (for the phone's sound) to
 run (see [desktop/README.md](desktop/README.md#screen-mirroring)).
 
 Bootstrap the project-local tools (`flutter_rust_bridge_codegen`, `just` and `cargo-about`) into `.tools/`:

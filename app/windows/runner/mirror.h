@@ -13,6 +13,7 @@
 #include <thread>
 #include <vector>
 
+#include "sound_player.h"
 #include "video_decoder.h"
 
 // The mirror and camera windows' video, on the tawam/mirror channel, as on
@@ -30,6 +31,10 @@
 // turns or flips it (GStreamer's video-direction names: "identity", "90r",
 // "180", "90l", "horiz", "vert", "ul-lr", "ur-ll"); "cameraDevice" returns
 // the camera's name if it's set up (registered with Windows), else null.
+//
+// "startSound" with a pipe handle (from MirrorSoundPipe) plays the AAC in it
+// ([SoundPlayer]); "soundMuted" (a bool) silences it. The runner tells Dart
+// "soundError" (a message) if that fails; the picture goes on.
 //
 // "screenshot" returns the newest frame as [width, height, RGBA bytes], or
 // null before the first.
@@ -49,7 +54,7 @@ class Mirror {
   void OnPosted(WPARAM event, LPARAM generation);
 
  private:
-  enum Event : WPARAM { kSize, kEnded, kError };
+  enum Event : WPARAM { kSize, kEnded, kError, kSoundError };
 
   void HandleCall(const flutter::MethodCall<flutter::EncodableValue>& call,
                   std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
@@ -59,12 +64,17 @@ class Mirror {
   void Start(HANDLE pipe, bool camera, int width, int height,
              flutter::MethodResult<flutter::EncodableValue>* result);
   void Stop();
+  // Starts playing the sound from `pipe` (now ours).
+  void StartSound(HANDLE pipe);
+  void StopSound();
   void Fit(int64_t width, int64_t height, int64_t extra);
 
   // The decoder's thread.
   void Run(HANDLE pipe, unsigned generation);
   void Show(const VideoFrame& frame);
   void Post(Event event, unsigned generation);
+  // The sound's thread.
+  void RunSound(HANDLE pipe, unsigned generation);
 
   // The camera's DLL and its functions, once loaded.
   bool LoadCamera(std::string* error);
@@ -78,6 +88,11 @@ class Mirror {
   std::atomic<bool> stopping_{false};
   std::thread thread_;
   HANDLE pipe_ = nullptr;
+  std::thread sound_thread_;
+  HANDLE sound_pipe_ = nullptr;
+  std::atomic<bool> sound_stopping_{false};
+  std::atomic<bool> sound_muted_{false};
+  std::string sound_error_;
 
   std::shared_ptr<flutter::TextureVariant> texture_;
   int64_t texture_id_ = -1;

@@ -120,6 +120,13 @@ Future<void> setPhoneControlsEnabled({required bool enabled}) =>
 
 /// Whether the desktop's mirror window may tap and type on this phone (Android's
 /// accessibility service for it must be on too).
+/// Whether the phone's sound goes along with its screen.
+Future<bool> screenSoundEnabled() =>
+    RustLib.instance.api.crateApiPhoneScreenSoundEnabled();
+
+Future<void> setScreenSoundEnabled({required bool enabled}) =>
+    RustLib.instance.api.crateApiPhoneSetScreenSoundEnabled(enabled: enabled);
+
 Future<bool> screenControlEnabled() =>
     RustLib.instance.api.crateApiPhoneScreenControlEnabled();
 

@@ -59,6 +59,11 @@ pub struct Mirror {
     pub control: String,
     /// The phone's backlight is at its lowest (`MirrorDim`).
     pub dimmed: bool,
+    /// Screen sessions: whether the phone sends its sound (`MirrorSoundPipe`):
+    /// "" it doesn't say, "off" turned off on the phone, "not-allowed" its
+    /// user didn't give Android's permission, "unsupported" too old an
+    /// Android, "failed", "on".
+    pub sound: String,
     /// Screen sessions: being saved to a file (`StartMirrorRecording`).
     pub recording: bool,
     /// Camera sessions: the camera sending, "back" or "front" ("" until the
@@ -395,6 +400,16 @@ impl DaemonInterface {
         self.daemon.start_mirror(id).map(media_pipe).map_err(to_fdo)
     }
 
+    /// A pipe with the running screen session's sound, as AAC with ADTS
+    /// headers, from when the phone sends it; it ends when the session does.
+    /// Asking again replaces it.
+    async fn mirror_sound_pipe(&self) -> fdo::Result<MediaPipe> {
+        self.daemon
+            .mirror_sound_pipe()
+            .map(media_pipe)
+            .map_err(to_fdo)
+    }
+
     /// Starts saving the running screen session to an MP4 in the folder for
     /// received files; `stamp` is the date and time for its name.
     async fn start_mirror_recording(&self, stamp: &str) -> fdo::Result<()> {
@@ -603,6 +618,7 @@ pub trait Tawam {
     fn show_transfer(&self, id: &str) -> zbus::Result<()>;
     fn open_mirror(&self, id: &str) -> zbus::Result<()>;
     fn start_mirror(&self, id: &str) -> zbus::Result<MediaPipe>;
+    fn mirror_sound_pipe(&self) -> zbus::Result<MediaPipe>;
     fn stop_mirror(&self) -> zbus::Result<()>;
     fn start_mirror_recording(&self, stamp: &str) -> zbus::Result<()>;
     fn stop_mirror_recording(&self) -> zbus::Result<String>;

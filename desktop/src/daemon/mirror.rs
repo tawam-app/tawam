@@ -3,7 +3,8 @@
 //! ID` or `tawam --camera ID`) calls `StartMirror` or `StartCamera`, which asks
 //! the phone and hands the window a pipe; the phone's frames go into it as an
 //! H.264 byte stream (Annex B) for the window's decoder. One session of each
-//! kind at a time.
+//! kind at a time. A screen session's sound comes on a stream of its own and
+//! goes into a second pipe, as AAC with ADTS headers, when the window asks.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -11,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use tawam_core::identity::DeviceId;
-use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT};
+use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT, SOUND_QUEUE_LIMIT, SoundConfig};
 use tawam_core::mp4::{Config, Mp4Writer};
 use tawam_core::protocol::{Body, v1};
 
@@ -20,7 +21,7 @@ use std::sync::atomic::Ordering;
 use super::{Daemon, DaemonError, parse_id};
 use crate::dbus::Mirror;
 
-use v1::MediaKind::{Camera, Screen};
+use v1::MediaKind::{Camera, Screen, ScreenSound};
 
 /// The window's end of a session's pipe: a file descriptor to pass on
 /// Linux, a named pipe's name on Windows ([`crate::pipe`]).
@@ -49,7 +50,16 @@ pub(super) struct Session {
     started: Option<std::time::Instant>,
     /// Saving the frames to a file, while asked to.
     recorder: Arc<Mutex<Recorder>>,
+    /// Screen sessions: the sound's frames, for the window's other pipe and
+    /// the recording.
+    sound: Arc<FrameQueue>,
+    sound_pipe: Arc<SoundPipe>,
+    /// The sound's stream came (there's only one).
+    sound_started: bool,
 }
+
+/// `tawamd`'s end of the pipe for the window's sound, once the window asked.
+type SoundPipe = Mutex<Option<Box<dyn Write + Send>>>;
 
 /// Saves a session's frames to an MP4 in the folder for received files.
 #[derive(Default)]
@@ -61,6 +71,8 @@ struct Recorder {
     part: u32,
     /// The stream's latest parameters.
     config: Option<Config>,
+    /// The sound's latest parameters.
+    sound: Option<SoundConfig>,
     writer: Option<Mp4Writer<BufWriter<File>>>,
     /// The first file of this recording.
     first_path: Option<PathBuf>,
@@ -97,6 +109,18 @@ impl Recorder {
             writer.add_frame(&packet.data, packet.pts_us, packet.keyframe)?;
         }
         Ok(())
+    }
+
+    /// A packet of the sound's stream; an error stops the recording.
+    fn push_sound(&mut self, packet: &v1::MediaPacket) -> std::io::Result<()> {
+        if packet.config {
+            self.sound = SoundConfig::parse(&packet.data).or(self.sound.take());
+            return Ok(());
+        }
+        match (&mut self.writer, &self.sound) {
+            (Some(writer), Some(sound)) => writer.add_sound(sound, &packet.data, packet.pts_us),
+            _ => Ok(()),
+        }
     }
 
     fn open(&mut self) -> std::io::Result<()> {
@@ -250,6 +274,8 @@ impl Daemon {
         let session_id = media::new_session_id();
         let queue = Arc::new(FrameQueue::new(QUEUE_LIMIT));
         let recorder = Arc::new(Mutex::new(Recorder::default()));
+        let sound = Arc::new(FrameQueue::new(SOUND_QUEUE_LIMIT));
+        let sound_pipe = Arc::new(SoundPipe::default());
         let mut start = v1::MediaStart {
             session_id: session_id.clone(),
             ..Default::default()
@@ -273,10 +299,32 @@ impl Daemon {
             queue: queue.clone(),
             started: None,
             recorder: recorder.clone(),
+            sound: sound.clone(),
+            sound_pipe: sound_pipe.clone(),
+            sound_started: false,
         });
+        if kind == Screen {
+            self.spawn_sound_writer(sound, sound_pipe, session_id.clone(), recorder.clone());
+        }
         self.spawn_pipe_writer(kind, writer, queue, session_id, recorder);
         self.log(format!("{} asked of {}", what(kind), peer.short()));
         self.changed();
+        Ok(reader)
+    }
+
+    /// The pipe the running screen session's sound comes out of, as AAC with
+    /// ADTS headers, from when the phone sends it until the session ends.
+    /// Asking again replaces it.
+    pub fn mirror_sound_pipe(&self) -> Result<PipeEnd, DaemonError> {
+        let mirror = self.mirror.lock().expect("lock");
+        let Some(s) = mirror
+            .as_ref()
+            .filter(|s| matches!(s.info.state.as_str(), "asking" | "running"))
+        else {
+            return Err(DaemonError::Failed("the screen isn't showing".into()));
+        };
+        let (reader, writer) = new_pipe().map_err(|e| DaemonError::Failed(format!("pipe: {e}")))?;
+        *s.sound_pipe.lock().expect("lock") = Some(Box::new(writer));
         Ok(reader)
     }
 
@@ -443,6 +491,15 @@ impl Daemon {
         new.facing = facing_name(info.facing()).into();
         new.can_switch = info.can_switch;
         new.rotation = info.rotation % 360 / 90 * 90;
+        new.sound = match info.sound() {
+            v1::MediaSound::Unspecified => "",
+            v1::MediaSound::Off => "off",
+            v1::MediaSound::NotAllowed => "not-allowed",
+            v1::MediaSound::Unsupported => "unsupported",
+            v1::MediaSound::Failed => "failed",
+            v1::MediaSound::On => "on",
+        }
+        .into();
         let mut slot = self.media(kind).lock().expect("lock");
         let Some(s) = slot
             .as_mut()
@@ -476,6 +533,9 @@ impl Daemon {
         stream: media::RecvStream,
     ) {
         let kind = header.kind();
+        if kind == ScreenSound {
+            return self.sound_stream(peer, header, stream);
+        }
         if !matches!(kind, Screen | Camera) {
             return media::refuse(stream);
         }
@@ -527,6 +587,35 @@ impl Daemon {
         });
     }
 
+    /// A screen session's sound. It ending doesn't end the session.
+    fn sound_stream(
+        self: &Arc<Self>,
+        peer: DeviceId,
+        header: v1::MediaHeader,
+        stream: media::RecvStream,
+    ) {
+        let queue = {
+            let mut mirror = self.mirror.lock().expect("lock");
+            match mirror.as_mut() {
+                Some(s)
+                    if s.peer == peer
+                        && s.id == header.session_id
+                        && !s.sound_started
+                        && matches!(s.info.state.as_str(), "asking" | "running")
+                        && media::supported(&header) =>
+                {
+                    s.sound_started = true;
+                    s.sound.clone()
+                }
+                _ => return media::refuse(stream),
+            }
+        };
+        self.log(format!("sound of {} started", peer.short()));
+        tokio::spawn(async move {
+            let _ = media::receive(stream, &queue, || {}).await;
+        });
+    }
+
     /// `peer` disconnected: its sessions are over.
     pub(super) fn mirror_disconnected(&self, peer: DeviceId) {
         for kind in [Screen, Camera] {
@@ -556,6 +645,7 @@ impl Daemon {
         s.info.state = "stopped".into();
         s.info.detail = detail.into();
         s.queue.close();
+        s.sound.close();
         s.info.recording = false;
         let peer = s.peer;
         let stats = s.queue.stats();
@@ -633,6 +723,56 @@ impl Daemon {
             drop(mirror);
             self.changed();
         }
+    }
+
+    /// Saves the sound's frames and writes them into the window's pipe, once it
+    /// has one, on a thread of its own, until the session ends. The window
+    /// closing the pipe (it can't play them) doesn't stop the recording.
+    fn spawn_sound_writer(
+        self: &Arc<Self>,
+        queue: Arc<FrameQueue>,
+        pipe: Arc<SoundPipe>,
+        session_id: Vec<u8>,
+        recorder: Arc<Mutex<Recorder>>,
+    ) {
+        let daemon = Arc::downgrade(self);
+        let runtime = tokio::runtime::Handle::current();
+        std::thread::Builder::new()
+            .name("sound-pipe".into())
+            .spawn(move || {
+                let mut config = None;
+                while let Some(packet) = runtime.block_on(queue.pop()) {
+                    let saved = recorder.lock().expect("lock").push_sound(&packet);
+                    if let Err(e) = saved {
+                        let _ = recorder.lock().expect("lock").stop();
+                        if let Some(daemon) = daemon.upgrade() {
+                            daemon.log(format!("recording stopped: {e}"));
+                            daemon.mirror_recording_failed(&session_id);
+                        }
+                    }
+                    if packet.config {
+                        config = SoundConfig::parse(&packet.data).or(config);
+                        continue;
+                    }
+                    let Some(header) = config
+                        .as_ref()
+                        .and_then(|c: &SoundConfig| c.adts_header(packet.data.len()))
+                    else {
+                        continue;
+                    };
+                    let mut pipe = pipe.lock().expect("lock");
+                    if let Some(writer) = pipe.as_mut() {
+                        // One write: on Windows, each comes out of one read.
+                        let frame = [&header[..], &packet.data].concat();
+                        if writer.write_all(&frame).is_err() {
+                            *pipe = None;
+                        }
+                    }
+                }
+                // The window's read ends.
+                *pipe.lock().expect("lock") = None;
+            })
+            .expect("spawn sound pipe thread");
     }
 
     /// Writes the session's frames into the window's pipe on a thread of its
@@ -750,6 +890,46 @@ mod tests {
         recorder.start(dir.path().into(), "clip".into());
         assert!(recorder.push(&frame(true, 0)).is_err());
         assert_eq!(std::fs::read(dir.path().join("clip.mp4")).unwrap(), b"mine");
+    }
+
+    fn sound_packet(pts_us: i64) -> v1::MediaPacket {
+        v1::MediaPacket {
+            keyframe: true,
+            pts_us,
+            data: vec![1, 2, 3],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn sound_goes_in_the_part_that_is_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut recorder = Recorder::default();
+        let sound_config = v1::MediaPacket {
+            config: true,
+            data: vec![0x11, 0x90],
+            ..Default::default()
+        };
+        recorder.push(&config(320)).unwrap();
+        // Before anything is open, and before its config: nothing, no error.
+        recorder.push_sound(&sound_packet(0)).unwrap();
+        recorder.push_sound(&sound_config).unwrap();
+        recorder.push_sound(&sound_packet(1)).unwrap();
+        recorder.start(dir.path().into(), "clip".into());
+        recorder.push(&frame(true, 1_000)).unwrap();
+        recorder.push_sound(&sound_packet(21_000)).unwrap();
+        // A broken config doesn't lose the one it has.
+        let broken = v1::MediaPacket {
+            config: true,
+            data: vec![0],
+            ..Default::default()
+        };
+        recorder.push_sound(&broken).unwrap();
+        assert!(recorder.sound.is_some());
+        recorder.push_sound(&sound_packet(42_000)).unwrap();
+        recorder.stop().unwrap();
+        let file = std::fs::read(dir.path().join("clip.mp4")).unwrap();
+        assert!(file.windows(4).any(|w| w == b"mp4a"));
     }
 
     #[test]

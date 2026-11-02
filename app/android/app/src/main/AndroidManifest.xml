@@ -29,9 +29,15 @@
          without a camera pair by code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <!-- The camera plugin asks for this to record video; Tawam only reads
-         frames, so it's taken out of the merged manifest. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" tools:node="remove" />
+    <!-- The phone's sound while showing its screen (ScreenMirror.kt, Android 10+):
+         what apps play, through Android's playback capture, which asks for this
+         permission. Never the microphone itself. Asked for when the desktop first
+         shows the screen, with "Send the phone's sound" on. The service is also a
+         microphone one while it runs: Android 11+ wants that of whatever records
+         in the background. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Android 8–9 only: saving received files into Download (PhoneFiles.kt).
          Android 10+ uses MediaStore, which needs no permission. -->
     <uses-permission
@@ -213,7 +219,7 @@
         <service
             android:name=".TawamService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice|mediaProjection|camera" />
+            android:foregroundServiceType="connectedDevice|mediaProjection|camera|microphone" />
         <receiver
             android:name=".BootReceiver"
             android:exported="false">

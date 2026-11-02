@@ -176,6 +176,11 @@ Future<void> openMirror({required String id}) =>
 Future<int> startMirror({required String id}) =>
     RustLib.instance.api.crateApiDesktopStartMirror(id: id);
 
+/// The running screen session's sound: a file descriptor (a handle on Windows)
+/// as `start_mirror` returns, with AAC with ADTS headers coming out of it.
+Future<int> startMirrorSound() =>
+    RustLib.instance.api.crateApiDesktopStartMirrorSound();
+
 /// Ends screen mirroring.
 /// Starts saving the running screen session to an MP4; `stamp` is the date and
 /// time for its name.
@@ -536,6 +541,11 @@ class MirrorState {
   /// The phone's backlight is at its lowest (`mirror_dim`).
   final bool dimmed;
 
+  /// Whether the phone sends its sound: "" it doesn't say, "off" turned off
+  /// on the phone, "not-allowed" its user didn't give Android's permission,
+  /// "unsupported" too old an Android, "failed", "on".
+  final String sound;
+
   /// The camera: "back" or "front" ("" until the phone says).
   final String facing;
 
@@ -555,6 +565,7 @@ class MirrorState {
     required this.height,
     required this.control,
     required this.dimmed,
+    required this.sound,
     required this.facing,
     required this.canSwitch,
     required this.rotation,
@@ -573,6 +584,7 @@ class MirrorState {
       height.hashCode ^
       control.hashCode ^
       dimmed.hashCode ^
+      sound.hashCode ^
       facing.hashCode ^
       canSwitch.hashCode ^
       rotation.hashCode;
@@ -590,6 +602,7 @@ class MirrorState {
           height == other.height &&
           control == other.control &&
           dimmed == other.dimmed &&
+          sound == other.sound &&
           facing == other.facing &&
           canSwitch == other.canSwitch &&
           rotation == other.rotation;

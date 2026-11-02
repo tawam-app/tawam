@@ -14,6 +14,7 @@
 //! button that takes a reply), `remove:STEP` (removes the notification step
 //! number STEP posted, counting from 0), `dnd:on`, `dnd:off`, `copy:TEXT`,
 //! `image:PNG_FILE`, `link:URL`, `file:PATH`, `sleep:SECONDS`, and
+//! `sound:AAC_FILE` (ADTS), which goes along with `screen:`, and
 //! `screen:H264_FILE`, which answers the desktop's screen mirroring requests
 //! by sending the file (H.264, Annex B) at 30 frames a second, over and over.
 //! ADDRESS is `IP` or `IP:port`; without one, `ping` uses the last address that
@@ -225,8 +226,13 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
         .iter()
         .find_map(|s| s.strip_prefix("screen:"))
         .map(PathBuf::from);
+    let sound = steps
+        .iter()
+        .find_map(|s| s.strip_prefix("sound:"))
+        .map(PathBuf::from);
     let wire = link.wire();
     let mut sending: Option<tokio::task::JoinHandle<()>> = None;
+    let mut sending_sound: Option<tokio::task::JoinHandle<()>> = None;
     tokio::spawn(async move {
         while let Some(envelope) = incoming.recv().await {
             match envelope.body {
@@ -236,8 +242,19 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                     if let Some(old) = sending.take() {
                         old.abort();
                     }
+                    if let Some(old) = sending_sound.take() {
+                        old.abort();
+                    }
                     match &screen {
                         Some(path) => {
+                            if let Some(path) = &sound {
+                                let adts = std::fs::read(path).expect("AAC file");
+                                sending_sound = Some(tokio::spawn(send_sound(
+                                    wire.clone(),
+                                    start.session_id.clone(),
+                                    adts,
+                                )));
+                            }
                             let video = std::fs::read(path).expect("H.264 file");
                             sending = Some(tokio::spawn(send_screen(
                                 wire.clone(),
@@ -258,6 +275,9 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                 Some(Body::MediaStop(_)) => {
                     println!("{} desktop stopped the screen", stamp());
                     if let Some(old) = sending.take() {
+                        old.abort();
+                    }
+                    if let Some(old) = sending_sound.take() {
                         old.abort();
                     }
                 }
@@ -342,7 +362,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                 continue;
             }
             // Set up before the steps run.
-            (Some("screen"), Some(_), None) => continue,
+            (Some("screen" | "sound"), Some(_), None) => continue,
             (Some("file"), Some(path), None) => {
                 let name = std::path::Path::new(path)
                     .file_name()
@@ -425,6 +445,68 @@ async fn send_screen(
                 println!("the desktop stopped reading the screen");
                 return;
             }
+        }
+    }
+}
+
+/// Sends `adts` (AAC-LC with ADTS headers, 48 kHz stereo) as a screen's sound in
+/// real time, from the start again at its end, until aborted.
+async fn send_sound(wire: tawam_core::link::phone::PhoneWire, session_id: Vec<u8>, adts: Vec<u8>) {
+    use tawam_core::media::{self, FrameQueue, SOUND_QUEUE_LIMIT};
+    use tawam_core::protocol::v1;
+    use tawam_core::transfer::Wire;
+
+    let mut info = v1::MediaInfo {
+        session_id: session_id.clone(),
+        ..Default::default()
+    };
+    // So the window has a bar, with the sound's button in it.
+    info.set_control(v1::InputControl::NotEnabled);
+    info.set_sound(v1::MediaSound::On);
+    Wire::send(&wire, Body::MediaInfo(info));
+    let Ok(stream) = wire.open_bulk().await else {
+        return;
+    };
+    let mut header = v1::MediaHeader {
+        session_id,
+        ..Default::default()
+    };
+    header.set_kind(v1::MediaKind::ScreenSound);
+    header.set_codec(v1::MediaCodec::Aac);
+    let queue = Arc::new(FrameQueue::new(SOUND_QUEUE_LIMIT));
+    let sender = {
+        let queue = queue.clone();
+        tokio::spawn(async move { media::send(stream, header, &queue).await })
+    };
+    queue.push(v1::MediaPacket {
+        config: true,
+        data: vec![0x11, 0x90],
+        ..Default::default()
+    });
+    // 1024 samples at 48 kHz.
+    const FRAME_US: u64 = 21_333;
+    let started = std::time::Instant::now();
+    let mut frames = 0u64;
+    loop {
+        let mut at = 0;
+        while at + 7 <= adts.len() {
+            let header = &adts[at..at + 7];
+            let len = ((header[3] & 3) as usize) << 11
+                | (header[4] as usize) << 3
+                | (header[5] as usize) >> 5;
+            let packet = v1::MediaPacket {
+                pts_us: (frames * FRAME_US) as i64,
+                keyframe: true,
+                data: adts[at + 7..at + len].to_vec(),
+                ..Default::default()
+            };
+            if queue.push(packet) == media::Pushed::Closed || sender.is_finished() {
+                return;
+            }
+            at += len;
+            frames += 1;
+            let due = started + Duration::from_micros(frames * FRAME_US);
+            tokio::time::sleep_until(due.into()).await;
         }
     }
 }

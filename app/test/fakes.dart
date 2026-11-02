@@ -243,6 +243,22 @@ class FakeRustLibApi implements RustLibApi {
     screenMirror = enabled;
   }
 
+  var screenSound = true;
+
+  @override
+  Future<bool> crateApiPhoneScreenSoundEnabled() async => screenSound;
+
+  @override
+  Future<void> crateApiPhoneSetScreenSoundEnabled({
+    required bool enabled,
+  }) async {
+    calls.add('screen sound $enabled');
+    screenSound = enabled;
+  }
+
+  @override
+  Future<int> crateApiDesktopStartMirrorSound() async => 8;
+
   var screenControl = false;
 
   @override

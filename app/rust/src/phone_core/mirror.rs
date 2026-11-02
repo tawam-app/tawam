@@ -2,13 +2,13 @@
 //! with `MediaStart`; Android asks the user (MediaProjection) and encodes the
 //! screen; the core sends the encoded frames on a media stream. With control
 //! on, the desktop's input goes to Android's accessibility service for Tawam,
-//! which taps and types.
+//! which taps and types. What's playing goes on a media stream of its own.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use tawam_core::media::{self, FrameQueue, Pushed, QUEUE_LIMIT};
+use tawam_core::media::{self, FrameQueue, Pushed, QUEUE_LIMIT, SOUND_QUEUE_LIMIT};
 use tawam_core::protocol::{v1, Body};
 use tokio::sync::watch;
 
@@ -176,9 +176,21 @@ pub(super) struct MirrorSession {
     queue: Option<Arc<FrameQueue>>,
     /// The desktop asked for a keyframe.
     want_key: Arc<AtomicBool>,
-    /// What the desktop was last told about control and dimming, once the
-    /// video started.
-    control_sent: Option<(v1::InputControl, bool)>,
+    /// What the desktop was last told about control, dimming and sound, once
+    /// the video started.
+    control_sent: Option<(v1::InputControl, bool, v1::MediaSound)>,
+    /// The sound's frames, once Android captures it.
+    sound_queue: Option<Arc<FrameQueue>>,
+    /// Whether the sound is coming, once Android says.
+    sound: v1::MediaSound,
+}
+
+impl MirrorSession {
+    fn close(&self) {
+        for queue in [&self.queue, &self.sound_queue].into_iter().flatten() {
+            queue.close();
+        }
+    }
 }
 
 impl PhoneCore {
@@ -265,17 +277,18 @@ impl PhoneCore {
         let mut mirror = self.mirror.lock().expect("lock");
         let Some(s) = mirror
             .as_mut()
-            .filter(|s| s.queue.is_some() && s.control_sent != Some((control, dimmed)))
+            .filter(|s| s.queue.is_some() && s.control_sent != Some((control, dimmed, s.sound)))
         else {
             return;
         };
-        s.control_sent = Some((control, dimmed));
+        s.control_sent = Some((control, dimmed, s.sound));
         let mut info = v1::MediaInfo {
             session_id: s.id.clone(),
             dimmed,
             ..Default::default()
         };
         info.set_control(control);
+        info.set_sound(s.sound);
         drop(mirror);
         self.send(Body::MediaInfo(info));
     }
@@ -309,9 +322,11 @@ impl PhoneCore {
             queue: None,
             want_key: Arc::new(AtomicBool::new(false)),
             control_sent: None,
+            sound_queue: None,
+            sound: v1::MediaSound::Unspecified,
         });
-        if let Some(queue) = old.and_then(|s| s.queue) {
-            queue.close();
+        if let Some(old) = old {
+            old.close();
         }
         let desktop = self
             .lock_link()
@@ -372,6 +387,87 @@ impl PhoneCore {
             }
         });
         true
+    }
+
+    /// Whether Android should capture what's playing.
+    pub fn mirror_sound_wanted(&self) -> bool {
+        self.settings().screen_sound
+    }
+
+    /// Android says whether the session's sound is coming; the desktop is
+    /// told. With [`v1::MediaSound::On`], opens its stream: false if there's no
+    /// session, so stop capturing.
+    pub fn mirror_sound_state(&'static self, sound: v1::MediaSound) -> bool {
+        let mut mirror = self.mirror.lock().expect("lock");
+        let Some(session) = mirror.as_mut() else {
+            return false;
+        };
+        session.sound = sound;
+        let opened = (sound == v1::MediaSound::On).then(|| {
+            let queue = Arc::new(FrameQueue::new(SOUND_QUEUE_LIMIT));
+            if let Some(old) = session.sound_queue.replace(queue.clone()) {
+                old.close();
+            }
+            (queue, session.id.clone())
+        });
+        drop(mirror);
+        self.mirror_send_control();
+        let Some((queue, id)) = opened else {
+            return true;
+        };
+        let mut header = v1::MediaHeader {
+            session_id: id,
+            ..Default::default()
+        };
+        header.set_kind(v1::MediaKind::ScreenSound);
+        header.set_codec(v1::MediaCodec::Aac);
+        self.log("the phone's sound is going along");
+        self.runtime.spawn(async move {
+            let opened = match self.lock_link().as_ref() {
+                Some(current) => current.link.wire(),
+                None => return,
+            };
+            let result = match tawam_core::transfer::Wire::open_bulk(&opened).await {
+                Ok(stream) => media::send(stream, header, &queue)
+                    .await
+                    .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
+            // The picture goes on without it.
+            if let Err(e) = result {
+                queue.close();
+                self.log(format!("the phone's sound stopped: {e}"));
+            }
+        });
+        true
+    }
+
+    /// One encoded unit of sound from Android's encoder, with its
+    /// `MediaCodec.BufferInfo` time and whether it's the codec config.
+    pub fn mirror_sound_frame(&self, data: &[u8], pts_us: i64, config: bool) -> FrameAnswer {
+        let queue = self
+            .mirror
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .and_then(|s| s.sound_queue.clone());
+        let Some(queue) = queue else {
+            return FrameAnswer::Stop;
+        };
+        if data.len() > media::MAX_PACKET_DATA {
+            return FrameAnswer::Sent;
+        }
+        let packet = v1::MediaPacket {
+            pts_us,
+            keyframe: !config,
+            config,
+            data: data.to_vec(),
+            ..Default::default()
+        };
+        match queue.push(packet) {
+            Pushed::Closed => FrameAnswer::Stop,
+            _ => FrameAnswer::Sent,
+        }
     }
 
     /// The longest side the desktop asked for, while a session waits or runs.
@@ -452,9 +548,7 @@ impl PhoneCore {
         if mirror.as_ref()?.id != id {
             return None;
         }
-        if let Some(queue) = mirror.take()?.queue {
-            queue.close();
-        }
+        mirror.take()?.close();
         Some(())
     }
 

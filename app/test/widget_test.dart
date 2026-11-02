@@ -248,6 +248,7 @@ void main() {
       height: 0,
       control: '',
       dimmed: false,
+      sound: '',
       facing: '',
       canSwitch: false,
       rotation: 0,
@@ -1089,6 +1090,7 @@ void main() {
       String detail = '',
       String control = '',
       bool dimmed = false,
+      String sound = '',
     ]) => MirrorState(
       recording: false,
       phoneId: 'aa',
@@ -1098,6 +1100,7 @@ void main() {
       height: 1920,
       control: control,
       dimmed: dimmed,
+      sound: sound,
       facing: '',
       canSwitch: false,
       rotation: 0,
@@ -1136,6 +1139,7 @@ void main() {
       height: 720,
       control: '',
       dimmed: false,
+      sound: '',
       facing: facing,
       canSwitch: canSwitch,
       rotation: rotation,
@@ -1316,7 +1320,7 @@ void main() {
       states.add(desktopState(phones: const [pixel], mirror: mirror('asking')));
       await tester.pumpAndSettle();
       expect(find.text('Accept on Pixel'), findsOneWidget);
-      expect(runner, ['start 40']);
+      expect(runner, ['start 40', 'startSound 8']);
 
       states.add(
         desktopState(phones: const [pixel], mirror: mirror('running')),
@@ -1359,7 +1363,122 @@ void main() {
       expect(find.text('Stopped on the phone'), findsOneWidget);
       await tester.tap(find.byKey(const Key('mirror-again')));
       await tester.pumpAndSettle();
-      expect(runner, ['start 40', 'start 41']);
+      expect(runner, ['start 40', 'startSound 8', 'start 41', 'startSound 8']);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+      await states.close();
+    });
+
+    testWidgets('a mirror window plays the sound, or says why it can\'t', (
+      tester,
+    ) async {
+      const channel = MethodChannel('tawam/mirror');
+      final runner = <String>[];
+      var soundWorks = true;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'startSound' && !soundWorks) {
+          throw PlatformException(code: 'gstreamer', message: 'no decoder');
+        }
+        runner.add('${call.method} ${call.arguments}');
+        return call.method == 'start' ? 5 : null;
+      });
+      final states = StreamController<DesktopState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MirrorWindow(
+            id: 'aa',
+            states: states.stream,
+            start: (id) async => 40,
+            startSound: () async => 41,
+            stop: () async {},
+          ),
+        ),
+      );
+      Future<void> sound(String sound) async {
+        states.add(
+          desktopState(
+            phones: const [pixel],
+            mirror: mirror('running', '', 'off', false, sound),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await sound('on');
+      expect(runner, ['start 40', 'startSound 41']);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tawam/mirror',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('size', [864, 1920]),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Texture), findsOneWidget);
+      runner.clear();
+      // Silenced here, and back.
+      await tester.tap(find.byKey(const Key('mirror-mute')));
+      await tester.pumpAndSettle();
+      expect(runner, ['soundMuted true']);
+      await tester.tap(find.byKey(const Key('mirror-mute')));
+      await tester.pumpAndSettle();
+      expect(runner, ['soundMuted true', 'soundMuted false']);
+
+      // The phone can't, each with its reason.
+      expect(find.byKey(const Key('mirror-no-sound')), findsNothing);
+      for (final (state, reason) in [
+        ('off', 'is off in Tawam on Pixel'),
+        ('not-allowed', 'under Microphone'),
+        ('unsupported', 'Android 10'),
+        ('failed', 'couldn’t capture'),
+      ]) {
+        await sound(state);
+        expect(find.byKey(const Key('mirror-mute')), findsNothing);
+        expect(
+          tester
+              .widget<Tooltip>(
+                find.ancestor(
+                  of: find.byKey(const Key('mirror-no-sound')),
+                  matching: find.byType(Tooltip),
+                ),
+              )
+              .message,
+          contains(reason),
+        );
+      }
+
+      // Not said yet: nothing either way.
+      await sound('');
+      expect(find.byKey(const Key('mirror-mute')), findsNothing);
+      expect(find.byKey(const Key('mirror-no-sound')), findsNothing);
+
+      // The window can't play it: said, and the picture goes on.
+      await sound('on');
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tawam/mirror',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('soundError', 'no output'),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Texture), findsOneWidget);
+      expect(find.byKey(const Key('mirror-no-sound')), findsOneWidget);
+
+      // Nor does starting it failing stop the picture.
+      soundWorks = false;
+      states.add(
+        desktopState(phones: const [pixel], mirror: mirror('stopped')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mirror-again')));
+      await tester.pumpAndSettle();
+      await sound('on');
+      expect(find.text('Can’t show the screen'), findsNothing);
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
         null,
@@ -1735,6 +1854,31 @@ void main() {
       expect(control.value, isFalse);
       expect(control.onChanged, isNull);
       api.screenMirror = true;
+    });
+
+    testWidgets('the sound switch, which needs mirroring on', (tester) async {
+      api.screenMirror = true;
+      api.screenSound = true;
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: PhoneMirrorCard())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('phone-sound')));
+      await tester.pumpAndSettle();
+      expect(api.calls, ['screen sound false']);
+      await tester.tap(find.byKey(const Key('phone-sound')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('phone-mirror')));
+      await tester.pumpAndSettle();
+      final sound = tester.widget<SwitchListTile>(
+        find.byKey(const Key('phone-sound')),
+      );
+      expect(sound.value, isFalse);
+      expect(sound.onChanged, isNull);
+      api.screenMirror = true;
+      api.screenSound = true;
     });
 
     testWidgets('the camera switch', (tester) async {

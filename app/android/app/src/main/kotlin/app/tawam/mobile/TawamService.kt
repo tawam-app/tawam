@@ -264,13 +264,22 @@ class TawamService : Service() {
 
         // What the service is foreground for besides the connection (main thread).
         private var mirroring = false
+        private var mirrorSound = false
         private var camera = false
 
         /**
          * Screen mirroring is starting: the service becomes a mediaProjection one
-         * too, as Android 10+ requires (main thread). False if it isn't running.
+         * too, as Android 10+ requires, and with [sound] a microphone one, which
+         * Android 11+ requires of what records in the background (main thread).
+         * False if it isn't running.
          */
-        fun startMirroring(): Boolean = media(mirroring = true, camera = camera)
+        fun startMirroring(sound: Boolean): Boolean {
+            mirrorSound = sound
+            if (media(mirroring = true, camera = camera)) return true
+            // The picture goes on without the sound.
+            mirrorSound = false
+            return sound && media(mirroring = true, camera = camera)
+        }
 
         /**
          * The camera is starting: the service becomes a camera one too, as Android
@@ -281,6 +290,7 @@ class TawamService : Service() {
 
         /** Screen mirroring ended (main thread). */
         fun stopMirroring() {
+            mirrorSound = false
             media(mirroring = false, camera = camera)
         }
 
@@ -296,6 +306,9 @@ class TawamService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
                 if (mirroring) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (mirroring && mirrorSound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
                 if (camera) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             }
             return try {

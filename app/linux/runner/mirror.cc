@@ -6,6 +6,7 @@
 
 #ifdef TAWAM_GSTREAMER
 #include <gst/app/gstappsink.h>
+#include <gst/audio/gstaudiobasesink.h>
 #include <gst/gst.h>
 #include <gst/video/video.h>
 #endif
@@ -86,12 +87,18 @@ struct Mirror {
   GstElement* pipeline;
   MirrorTexture* texture;
   guint bus_watch;
+  // The phone's sound, beside the picture. A failure here leaves the picture
+  // alone.
+  GstElement* sound;
+  guint sound_watch;
+  gboolean muted;
   // The size last told to Dart (main thread).
   uint32_t width, height;
   // Bumped per session, so a late callback from an old one is ignored.
   guint generation;
 #endif
   int fd;
+  int sound_fd;
 };
 
 #ifdef TAWAM_GSTREAMER
@@ -167,7 +174,21 @@ static GstFlowReturn mirror_new_sample(GstAppSink* sink, gpointer data) {
   return GST_FLOW_OK;
 }
 
+static void mirror_sound_stop(Mirror* m) {
+  if (m->sound != nullptr) {
+    g_source_remove(m->sound_watch);
+    gst_element_set_state(m->sound, GST_STATE_NULL);
+    gst_clear_object(&m->sound);
+  }
+  // Closed by hand, as fdsrc leaves it open: then tawamd sees it's gone.
+  if (m->sound_fd >= 0) {
+    close(m->sound_fd);
+    m->sound_fd = -1;
+  }
+}
+
 static void mirror_stop(Mirror* m) {
+  mirror_sound_stop(m);
   if (m->pipeline != nullptr) {
     m->generation++;
     g_source_remove(m->bus_watch);
@@ -204,6 +225,73 @@ static gboolean mirror_bus(GstBus* bus, GstMessage* message, gpointer data) {
       break;
   }
   return G_SOURCE_CONTINUE;
+}
+
+// The sound pipeline's messages, on the main thread. Its end needs no word:
+// the picture's says the same.
+static gboolean mirror_sound_bus(GstBus* bus, GstMessage* message,
+                                 gpointer data) {
+  Mirror* m = static_cast<Mirror*>(data);
+  if (GST_MESSAGE_TYPE(message) != GST_MESSAGE_ERROR) return G_SOURCE_CONTINUE;
+  g_autoptr(GError) error = nullptr;
+  g_autofree gchar* debug = nullptr;
+  gst_message_parse_error(message, &error, &debug);
+  g_warning("mirror sound: %s (%s)", error->message, debug ? debug : "");
+  g_autoptr(FlValue) text = fl_value_new_string(error->message);
+  mirror_tell(m, "soundError", text);
+  // Removes this watch too. tawamd stops writing when the pipe closes.
+  mirror_sound_stop(m);
+  return G_SOURCE_REMOVE;
+}
+
+// An element the sound pipeline chose: the audio device's buffer kept short, to
+// stay with the picture.
+static void mirror_sound_element_added(GstBin* bin, GstBin* sub_bin,
+                                       GstElement* element, gpointer data) {
+  if (GST_IS_AUDIO_BASE_SINK(element)) {
+    g_object_set(element, "buffer-time", static_cast<gint64>(100000),
+                 "latency-time", static_cast<gint64>(10000), nullptr);
+  }
+}
+
+// Starts playing the AAC (with ADTS headers) from `fd`, now ours. With no
+// clock, it plays as it comes; the leaky queue keeps a backlog from staying as
+// a delay. An error for Dart, or null.
+static FlMethodResponse* mirror_sound_start(Mirror* m, int fd) {
+  mirror_sound_stop(m);
+  g_autofree gchar* description = g_strdup_printf(
+      "fdsrc fd=%d ! aacparse ! decodebin ! audioconvert ! audioresample ! "
+      "volume name=volume ! queue leaky=downstream max-size-buffers=0 "
+      "max-size-bytes=0 max-size-time=200000000 ! autoaudiosink sync=false",
+      fd);
+  g_autoptr(GError) error = nullptr;
+  GstElement* pipeline = gst_parse_launch(description, &error);
+  if (pipeline == nullptr) {
+    close(fd);
+    return FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "gstreamer", error ? error->message : "no pipeline", nullptr));
+  }
+  g_signal_connect(pipeline, "deep-element-added",
+                   G_CALLBACK(mirror_sound_element_added), nullptr);
+  g_autoptr(GstElement) volume = gst_bin_get_by_name(GST_BIN(pipeline), "volume");
+  g_object_set(volume, "mute", m->muted, nullptr);
+  m->sound = pipeline;
+  m->sound_fd = fd;
+  g_autoptr(GstBus) bus = gst_element_get_bus(pipeline);
+  m->sound_watch = gst_bus_add_watch(bus, mirror_sound_bus, m);
+  if (gst_element_set_state(pipeline, GST_STATE_PLAYING) ==
+      GST_STATE_CHANGE_FAILURE) {
+    g_autoptr(GstMessage) message =
+        gst_bus_pop_filtered(bus, GST_MESSAGE_ERROR);
+    g_autoptr(GError) why = nullptr;
+    if (message != nullptr) gst_message_parse_error(message, &why, nullptr);
+    g_autofree gchar* text =
+        g_strdup(why != nullptr ? why->message : "the sound didn't start");
+    mirror_sound_stop(m);
+    return FL_METHOD_RESPONSE(
+        fl_method_error_response_new("gstreamer", text, nullptr));
+  }
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
 }
 
 // An element decodebin chose: the decoder is set up for the least delay. By
@@ -386,6 +474,27 @@ static void mirror_call(FlMethodChannel* channel, FlMethodCall* call,
     response = FL_METHOD_RESPONSE(fl_method_error_response_new(
         "unavailable", "built without GStreamer", nullptr));
 #endif
+  } else if (g_strcmp0(method, "startSound") == 0 && args != nullptr &&
+             fl_value_get_type(args) == FL_VALUE_TYPE_INT) {
+    int fd = static_cast<int>(fl_value_get_int(args));
+#ifdef TAWAM_GSTREAMER
+    response = mirror_sound_start(m, fd);
+#else
+    close(fd);
+    response = FL_METHOD_RESPONSE(fl_method_error_response_new(
+        "unavailable", "built without GStreamer", nullptr));
+#endif
+  } else if (g_strcmp0(method, "soundMuted") == 0 && args != nullptr &&
+             fl_value_get_type(args) == FL_VALUE_TYPE_BOOL) {
+#ifdef TAWAM_GSTREAMER
+    m->muted = fl_value_get_bool(args);
+    if (m->sound != nullptr) {
+      g_autoptr(GstElement) volume =
+          gst_bin_get_by_name(GST_BIN(m->sound), "volume");
+      g_object_set(volume, "mute", m->muted, nullptr);
+    }
+#endif
+    response = FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
   } else if (g_strcmp0(method, "direction") == 0 && args != nullptr &&
              fl_value_get_type(args) == FL_VALUE_TYPE_STRING) {
     // The camera window: turn or flip the picture (videoflip's
@@ -448,6 +557,7 @@ void mirror_setup(FlView* view) {
   // Lives as long as the window, which is the whole process.
   Mirror* m = g_new0(Mirror, 1);
   m->fd = -1;
+  m->sound_fd = -1;
   m->view = view;
   FlEngine* engine = fl_view_get_engine(view);
   m->registrar = fl_engine_get_texture_registrar(engine);

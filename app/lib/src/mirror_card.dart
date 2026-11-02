@@ -16,6 +16,7 @@ class PhoneMirrorCard extends StatefulWidget {
 class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     with WidgetsBindingObserver {
   bool? _enabled;
+  bool? _sound;
   bool? _control;
   bool? _camera;
 
@@ -29,6 +30,10 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     WidgetsBinding.instance.addObserver(this);
     screenMirrorEnabled().then(
       (v) => mounted ? setState(() => _enabled = v) : null,
+      onError: (Object _) {},
+    );
+    screenSoundEnabled().then(
+      (v) => mounted ? setState(() => _sound = v) : null,
       onError: (Object _) {},
     );
     screenControlEnabled().then(
@@ -66,6 +71,18 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _enabled = !v);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _setSound(bool v) async {
+    setState(() => _sound = v);
+    try {
+      await setScreenSoundEnabled(enabled: v);
+    } on AnyhowException catch (e) {
+      if (!mounted) return;
+      setState(() => _sound = !v);
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(e.message)));
     }
@@ -155,6 +172,19 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
               ),
               value: _enabled ?? false,
               onChanged: _enabled == null ? null : _set,
+            ),
+            SwitchListTile(
+              key: const Key('phone-sound'),
+              title: const Text('Send the phone’s sound'),
+              subtitle: const Text(
+                'What apps are playing, while you show this screen. Android 10 '
+                'or newer. Android calls its permission “microphone”, but '
+                'Tawam never uses the microphone.',
+              ),
+              value: (_enabled ?? false) && (_sound ?? false),
+              onChanged: _sound == null || !(_enabled ?? false)
+                  ? null
+                  : _setSound,
             ),
             SwitchListTile(
               key: const Key('phone-control'),

@@ -369,7 +369,7 @@ built yet are sketched here and get their messages when they're built.
 - Live video doesn't wait: each side keeps at most 6 frames queued (about 100 ms). When a queue
   backs up, frames are dropped until the next keyframe, which the desktop asks for; codec config is
   never dropped (`core/src/media.rs`).
-- `MediaInfo { session_id, control: OFF|NOT_ENABLED|READY, dimmed }` (74), phone → desktop, once
+- `MediaInfo { session_id, control: OFF|NOT_ENABLED|READY, dimmed, sound }` (74), phone → desktop, once
   the video starts and whenever it changes: whether the phone acts on input (off in its settings;
   on, but Android's accessibility service for it isn't; ready), and whether its backlight is at
   its lowest. Unspecified (an older phone): don't
@@ -381,6 +381,10 @@ built yet are sketched here and get their messages when they're built.
   BACK|HOME|RECENTS|NOTIFICATIONS|QUICK_SETTINGS; `text` typed at the cursor of the focused field;
   `key` ENTER|BACKSPACE|DELETE|LEFT|RIGHT; `dim` true to turn the phone's backlight to its lowest,
   false to turn it back (the picture sent doesn't change).
+- **Sound.** Beside a screen session, a second stream with `kind: SCREEN_SOUND`, `codec: AAC` and the
+  same `session_id`: a `config` packet holds the AudioSpecificConfig, every other packet one raw
+  AAC-LC frame (`keyframe` set). At most one per session, and it ending doesn't end the session.
+  `MediaInfo.sound` is `OFF|NOT_ALLOWED|UNSUPPORTED|FAILED|ON`; unspecified: the phone hasn't said.
 - **The camera** uses the same messages with `kind: CAMERA`; a screen session and a camera session
   can run at once, told apart by `session_id`. `MediaStart.facing` (BACK|FRONT, unspecified: the
   phone's choice) picks the camera; the desktop asks for `max_size` 1280. `MediaInfo` carries

@@ -533,6 +533,53 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorFrame(
     })
 }
 
+/// Whether Android should capture what's playing while it shows the screen.
+#[no_mangle]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorSoundWanted(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    match phone_core::get() {
+        Ok(core) if core.mirror_sound_wanted() => JNI_TRUE,
+        _ => JNI_FALSE,
+    }
+}
+
+/// Whether the session's sound is coming: a `MediaSound`. With On, opens its
+/// stream; false if there's no session any more: stop capturing.
+#[no_mangle]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorSoundState(
+    _env: JNIEnv,
+    _class: JClass,
+    state: jint,
+) -> jboolean {
+    let sound = v1::MediaSound::try_from(state).unwrap_or(v1::MediaSound::Failed);
+    match phone_core::get() {
+        Ok(core) if core.mirror_sound_state(sound) => JNI_TRUE,
+        _ => JNI_FALSE,
+    }
+}
+
+/// One output buffer of the sound's encoder, as `mirrorFrame`. Returns 0 (go
+/// on) or 2 (the session is over: stop capturing).
+#[no_mangle]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorSoundFrame(
+    env: JNIEnv,
+    _class: JClass,
+    buffer: JByteBuffer,
+    offset: jint,
+    size: jint,
+    pts_us: jlong,
+    flags: jint,
+) -> jint {
+    let Ok(core) = phone_core::get() else {
+        return 2;
+    };
+    encoded_frame(&env, &buffer, offset, size, |data| {
+        core.mirror_sound_frame(data, pts_us, flags & CODEC_CONFIG != 0)
+    })
+}
+
 // MediaCodec.BUFFER_FLAG_KEY_FRAME, BUFFER_FLAG_CODEC_CONFIG.
 const KEY_FRAME: jint = 1;
 const CODEC_CONFIG: jint = 2;

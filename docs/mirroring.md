@@ -19,6 +19,9 @@ Related: [protocol.md](protocol.md#feature-messages-v1) (the messages), [archite
 The phone's settings have "Let your desktop show this screen" (on by default); off, the desktop's
 request is refused at once and the window says so.
 
+What's playing on the phone comes along ([Sound](#sound)), with a button in the window's bar to
+silence it.
+
 ## How it works
 
 ```mermaid
@@ -132,6 +135,36 @@ doesn't resume it). So unlock the phone, then share its screen; keeping it awake
 controlled stops it locking meanwhile. Android's own Smart Lock / Extend Unlock (trusted Bluetooth
 devices) can keep it unlocked near the desktop.
 
+## Sound
+
+What apps are playing goes to the mirror window, and into a recording. "Send the phone's sound" in
+the phone's settings (on by default) turns it off.
+
+- **Android's playback capture (Android 10+, `SoundCapture.kt`)** takes what's playing, through the
+  same MediaProjection consent as the screen. Only what apps let be captured, in the media, game and
+  unknown categories: no calls, alarms or notifications, and apps can opt out (DRM video does). It
+  also keeps playing on the phone; turn the phone down if both are heard.
+- **Android asks for its microphone permission** to allow it, the first time the desktop asks to
+  show the screen with the setting on, before its own consent screen. Tawam never uses the
+  microphone; the settings switch says so, since Android's words don't. Saying no leaves the sound
+  out: the screen still shows, and the window says why. While capturing, the service is also a
+  `microphone` foreground service, which Android 11+ wants of whatever records in the background.
+- **It's AAC-LC at 48 kHz, stereo, 128 kb/s**, chosen because Android's encoder, GStreamer and Windows
+  all have it, and an MP4 takes it as it is. It goes on a media stream of its own (`SCREEN_SOUND`),
+  so a late picture never holds it up, at a higher priority than the video. `MediaInfo.sound` says
+  whether it's coming, or why not.
+- **On the desktop**, the queue holds about a third of a second. `tawamd` puts an ADTS header on each
+  frame and writes it to a second pipe the window asks for (`MirrorSoundPipe`), and the recorder takes
+  the same frames. On Linux the window runs a second GStreamer pipeline, `fdsrc ! aacparse ! decodebin
+  ! audioconvert ! audioresample ! volume ! queue ! autoaudiosink`, with no clock and a leaky queue,
+  so a backlog is dropped rather than staying as delay. On Windows, Media Foundation's AAC decoder
+  (`sound_player.cpp`) into `waveOut`, at most about 160 ms queued. If it can't play (no decoder, no
+  output), the window says so and the picture goes on.
+- **With the picture:** both go by the phone's monotonic clock. Live, each plays as it arrives. In a
+  recording the sound starts at its time from the first frame (an edit list).
+
+Android 8 and 9 have no way to do this; the window says so.
+
 ## Screenshots and recording
 
 The mirror window's bar saves the newest frame as a PNG (the runner hands the window its RGBA
@@ -141,14 +174,17 @@ writes an MP4 as frames arrive, starting from a keyframe it asks the phone for. 
 folder for received files, and never over a file already there. When the picture changes shape (the
 phone turned) the file ends and `… part 2` starts, since an MP4's track has one size. Stopping,
 closing the window and the phone going away all finish the file; if `tawamd` itself dies, the
-unfinished file has no index and won't play. Recordings have no sound yet.
+unfinished file has no index and won't play. The sound, when it's coming, goes in the same file as
+a second track; silencing it in the window doesn't silence the recording.
 
 ## Not done yet
 
 - Tried on a real phone and measured: delay (target under 100 ms on 5 GHz Wi-Fi), CPU on the desktop.
 - Adaptive bitrate; H.265.
 - Apps that block capture (banking, DRM video) show black: say so in the window.
-- The phone's audio.
+- Sound: tried from an Android 16 emulator to the Linux window and a recording (in the background, turning, permission refused); not yet on a real phone, and not yet played on Windows. A still screen's keyframe can be up to about a second old, so a recording's sound may start that much after its picture.
+- Whether Android shows its microphone dot while capturing: check on a real phone, and say so in the switch if it does.
+- Echo: playing on both phone and desktop; Android can't silence the phone from here without shell rights.
 - The desktop asks; the phone can't start it from its side yet.
 - Control: tried on Android 8 (taps, drags, scrolling, buttons, typing); not on 14 or 15. Keyboard shortcuts and other raw keys; two-finger
   gestures (pinch); a Shizuku route for real input events.
@@ -161,7 +197,8 @@ The dev phone answers mirroring requests with a video file:
 
 ```bash
 ffmpeg -f lavfi -i testsrc2=size=720x1280:rate=30 -t 10 -c:v libx264 -profile:v baseline -bsf:v h264_mp4toannexb -f h264 test.h264
-cargo run -p tawam-core --example phone -- --state DIR script 127.0.0.1 600 screen:test.h264
+ffmpeg -f lavfi -i sine=frequency=440:sample_rate=48000 -t 10 -ac 2 -c:a aac -f adts test.aac
+cargo run -p tawam-core --example phone -- --state DIR script 127.0.0.1 600 screen:test.h264 sound:test.aac
 ```
 
-Then **Show its screen** in the window. `desktop/tests/mirror.rs` covers the relay without a window.
+Then **Show its screen** in the window. `desktop/tests/mirror.rs` covers the relay without a window, and `desktop/tests/phone_controls.rs` the sound's.

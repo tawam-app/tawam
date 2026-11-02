@@ -47,6 +47,9 @@ pub struct Settings {
     /// Phone: let the desktop's mirror window tap and type on this screen
     /// (also needs Android's accessibility service for it turned on).
     pub screen_control: bool,
+    /// Phone: send what's playing along with the screen (Android 10+; Android
+    /// asks for a permission the first time).
+    pub screen_sound: bool,
     /// Phone: let the desktop ask to use this phone's camera as a webcam (the
     /// user still says yes each time).
     pub camera: bool,
@@ -93,6 +96,7 @@ impl Default for Settings {
             links: LinkPolicy::Ask,
             screen_mirror: true,
             screen_control: false,
+            screen_sound: true,
             camera: true,
             media_share: true,
             media_pause_calls: true,

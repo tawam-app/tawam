@@ -31,6 +31,7 @@ pairing at once when no phone is paired).
 | Battery exemption (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`) | Keep the connection open in the background | Onboarding | Works while the app is open or recently used; "Run in the background" in Settings | **Medium–high**: restricted permission, see below |
 | `CAMERA` (runtime) | Scan the pairing QR; phone as webcam | When the user taps "Scan QR code" or the desktop first asks for the camera | Pair by code; `camera` switch set off | Low |
 | MediaProjection (system consent every session) | Show this screen on the desktop | When the desktop first asks | `screen_mirror` switch set off | Low (system dialog), but FGS declaration |
+| `RECORD_AUDIO` (10+, runtime) | The phone's sound while showing its screen, through playback capture; never the microphone | When the desktop first asks to show the screen, with `screen_sound` on, right before MediaProjection's consent | The screen shows without sound; the window says why; App info to allow it later | **Medium**: Android calls it the microphone, so the Data safety form and listing must explain it; FGS declaration below |
 | Accessibility service "Tawam control" | Control the phone from the mirror window | Only from the mirror card's switch, after the existing `_explain()` dialog | `screen_control` stays off (default) | **High**: see below |
 | `WRITE_EXTERNAL_STORAGE` (≤ Android 9 only) | Save received files into Download | First file received on Android 8–9 | Files stay in the app's folder, "Receive files" explains | Low |
 | Normal (no prompt): `INTERNET`, network/Wi-Fi state, `CHANGE_WIFI_MULTICAST_STATE`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE*` | The link, mDNS discovery, start after reboot | — | — | FGS types need a Console declaration |
@@ -100,7 +101,8 @@ whose core function breaks without it. A device-link app that holds a persistent
 **3. Foreground service types (Android 14+).** Each type needs a Console declaration with a short
 video: `connectedDevice` (the link to the desktop, started by the user pairing; qualifies through
 `CHANGE_WIFI_MULTICAST_STATE`), `mediaProjection` (only while screen sharing, user-started),
-`camera` (only while the webcam runs, user-started). The service must add the media/camera types
+`camera` (only while the webcam runs, user-started), `microphone` (only while screen sharing sends
+its sound; playback capture, never the microphone itself). The service must add the media/camera types
 only while those run (it does), and must not start them from `BootReceiver` (Android 15 forbids
 camera and mediaProjection from boot; connectedDevice is allowed).
 
@@ -120,7 +122,7 @@ is reachable without pairing (step 2 change above). Each permission screen shoul
 from Settings too, so the video can show them.
 
 **7. Least privilege check before submission.** Run `aapt dump permissions` on the release APK and
-compare against the table above; plugins add permissions silently (as `RECORD_AUDIO` did). Anything
+compare against the table above; plugins add permissions silently (as `CAMERA`'s plugin once did with `RECORD_AUDIO`). Anything
 not in the table is removed with `tools:node="remove"`.
 
 ## Desktop: the new first run
@@ -195,7 +197,7 @@ Ticked as each lands. Tests on real devices stay unticked until tried.
 ### O5. Play Console
 - [ ] Privacy policy page, linked from Settings and the listing
 - [ ] Data safety form
-- [ ] FGS declarations with videos: connectedDevice, mediaProjection, camera
+- [ ] FGS declarations with videos: connectedDevice, mediaProjection, camera, microphone
 - [ ] App access notes for reviewers (no desktop needed to see every disclosure; demo video)
 - [ ] Battery exemption reason in the review notes
 - [ ] Later update: AccessibilityService declaration, disclosure, video

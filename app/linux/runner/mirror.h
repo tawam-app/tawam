@@ -15,6 +15,10 @@
 // {fd, device, width, height} also writes the picture to a V4L2 loopback
 // device, and "direction" turns or flips it (videoflip's video-direction).
 //
+// "startSound" with a file descriptor (from MirrorSoundPipe) plays the AAC in
+// it beside the picture; "soundMuted" (a bool) silences it. The runner tells
+// Dart "soundError" (a message) if that fails; the picture goes on.
+//
 // "fit" with [width, height, extra] shapes the window to a picture of that
 // size with `extra` pixels of buttons under it, as when the phone turns.
 void mirror_setup(FlView* view);

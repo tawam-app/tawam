@@ -39,6 +39,13 @@ object TawamCore {
     const val MIRROR_ASK = 0
     const val MIRROR_STOP = 1
 
+    // mirrorSoundState (MediaSound).
+    const val SOUND_OFF = 1
+    const val SOUND_NOT_ALLOWED = 2
+    const val SOUND_UNSUPPORTED = 3
+    const val SOUND_FAILED = 4
+    const val SOUND_ON = 5
+
     // Listener.onCamera commands.
     const val CAMERA_ASK = 0
     const val CAMERA_STOP = 1
@@ -264,6 +271,27 @@ object TawamCore {
 
     /** Capture stopped on the phone: ScreenMirror.STOP_*. */
     @JvmStatic external fun mirrorStopped(reason: Int)
+
+    /** Whether to capture what's playing along with the screen (the setting). */
+    @JvmStatic external fun mirrorSoundWanted(): Boolean
+
+    /**
+     * Whether the sound is coming (SOUND_*); the desktop is told. With SOUND_ON,
+     * opens its stream. False if the session is over: stop capturing.
+     */
+    @JvmStatic external fun mirrorSoundState(state: Int): Boolean
+
+    /**
+     * One output buffer of the sound's encoder ([buffer] is direct), with its
+     * MediaCodec.BufferInfo values. 0 go on, 2 stop.
+     */
+    @JvmStatic external fun mirrorSoundFrame(
+        buffer: java.nio.ByteBuffer,
+        offset: Int,
+        size: Int,
+        ptsUs: Long,
+        flags: Int,
+    ): Int
 
     /**
      * The camera sends at [width] × [height] for the session the desktop asked

@@ -15,7 +15,7 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
 | Notification contents | Private messages, one-time codes, bank alerts |
 | Clipboard | Passwords copied from password managers |
 | Files | Photos, documents |
-| Screen and camera streams | Everything on screen; live video of the user |
+| Screen and camera streams | Everything on screen, and what's playing; live video of the user |
 | Ability to act on the phone | Sending replies, triggering notification actions |
 | Ability to act on the desktop | Opening URLs, writing files, setting the clipboard |
 | Device private keys | Whoever has one can impersonate that device to its peers |
@@ -169,6 +169,9 @@ directory as the trusted peers, deleted on unpair. It's never written to the con
   through AndroidX CameraX. No scanner SDK (Google's ML Kit and the like, which report usage to
   their vendor), no Google Play services; frames are never stored or sent. The camera is asked for
   only when the user taps "Scan QR code".
+- `RECORD_AUDIO` is there for Android's playback capture, which sends what apps are playing along with
+  the screen. Tawam never opens the microphone: its only `AudioRecord` is built with an
+  `AudioPlaybackCaptureConfiguration`, which takes no input from it (`SoundCapture.kt`).
 - Logs never contain message contents, notification text, clipboard data, file names or URLs —
   only types, sizes, timings and errors. The exported diagnostics bundle is human-readable so users
   can check before sharing it.

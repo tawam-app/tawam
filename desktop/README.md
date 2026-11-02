@@ -155,7 +155,9 @@ frames when the window falls behind and asking the phone for a keyframe. The win
 GStreamer (`app/linux/runner/mirror.cc`; `decodebin` picks a VA-API hardware decoder when there is
 one). Building the window needs `libgstreamer1.0-dev` and `libgstreamer-plugins-base1.0-dev`;
 running it needs the H.264 parser and a decoder: `gstreamer1.0-plugins-bad` and
-`gstreamer1.0-libav` (or `gstreamer1.0-vaapi`). Built without GStreamer, the window says so.
+`gstreamer1.0-libav` (or `gstreamer1.0-vaapi`). The phone's sound comes through a second pipe
+(`MirrorSoundPipe`) as AAC, which needs `gstreamer1.0-plugins-good` and an AAC decoder
+(`gstreamer1.0-libav` has one). Built without GStreamer, the window says so.
 Design: [docs/mirroring.md](../docs/mirroring.md).
 
 ## Phone as webcam

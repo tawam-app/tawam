@@ -319,6 +319,9 @@ enum MediaKind {
   MEDIA_KIND_SCREEN = 1;
   // The phone's camera.
   MEDIA_KIND_CAMERA = 2;
+  // What's playing on the phone, beside the screen session with this
+  // session_id, on a media stream of its own.
+  MEDIA_KIND_SCREEN_SOUND = 3;
 }
 
 // Which of the phone's cameras.
@@ -333,6 +336,9 @@ enum MediaCodec {
   MEDIA_CODEC_UNSPECIFIED = 0;
   // H.264 in Annex B (start codes before each NAL unit).
   MEDIA_CODEC_H264 = 1;
+  // AAC-LC: a config packet holds the AudioSpecificConfig, every other packet
+  // one raw frame (keyframe set: each can be decoded on its own).
+  MEDIA_CODEC_AAC = 2;
 }
 
 // Desktop -> phone, not queued (sent only while connected): please start
@@ -389,6 +395,22 @@ enum InputControl {
   INPUT_CONTROL_READY = 3;
 }
 
+// Whether a screen session's sound is coming.
+enum MediaSound {
+  // The phone doesn't say (yet).
+  MEDIA_SOUND_UNSPECIFIED = 0;
+  // Turned off in the phone's settings.
+  MEDIA_SOUND_OFF = 1;
+  // The phone's user didn't give the permission Android asks for.
+  MEDIA_SOUND_NOT_ALLOWED = 2;
+  // The phone can't: Android 9 or older.
+  MEDIA_SOUND_UNSUPPORTED = 3;
+  // Capturing it failed.
+  MEDIA_SOUND_FAILED = 4;
+  // It's coming, on a media stream of kind SCREEN_SOUND.
+  MEDIA_SOUND_ON = 5;
+}
+
 // Phone -> desktop, while a session runs. Sent once the video starts and
 // whenever it changes. Screen sessions: whether it takes input. Camera
 // sessions: which camera, and how to turn the picture.
@@ -405,6 +427,8 @@ message MediaInfo {
   // Degrees (0, 90, 180, 270) to turn the picture clockwise so it's upright:
   // a camera sends at its sensor's angle, whichever way the phone is held.
   uint32 rotation = 6;
+  // Screen sessions: whether its sound is coming.
+  MediaSound sound = 7;
 }
 
 enum PointerAction {
@@ -484,8 +508,9 @@ message MediaPacket {
   int64 pts_us = 1;
   // Decodable on its own (an IDR frame).
   bool keyframe = 2;
-  // Codec config (SPS and PPS) instead of a frame; comes before the first
-  // keyframe and again whenever the picture's size changes.
+  // Codec config (SPS and PPS, or AAC's AudioSpecificConfig) instead of a
+  // frame; comes before the first keyframe and again whenever the picture's
+  // size changes.
   bool config = 3;
   // The encoded bytes; the whole packet fits in a 1 MiB frame.
   bytes data = 4;

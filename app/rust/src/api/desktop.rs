@@ -51,6 +51,10 @@ pub struct MirrorState {
     pub control: String,
     /// The phone's backlight is at its lowest (`mirror_dim`).
     pub dimmed: bool,
+    /// Whether the phone sends its sound: "" it doesn't say, "off" turned off
+    /// on the phone, "not-allowed" its user didn't give Android's permission,
+    /// "unsupported" too old an Android, "failed", "on".
+    pub sound: String,
     /// The camera: "back" or "front" ("" until the phone says).
     pub facing: String,
     /// The camera: the phone has another one (`camera_facing`).
@@ -682,6 +686,26 @@ pub async fn start_mirror(id: String) -> anyhow::Result<i32> {
     }
 }
 
+/// The running screen session's sound: a file descriptor (a handle on Windows)
+/// as `start_mirror` returns, with AAC with ADTS headers coming out of it.
+pub async fn start_mirror_sound() -> anyhow::Result<i32> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::IntoRawFd;
+        let fd = daemon::call(|p| async move { p.mirror_sound_pipe().await }).await?;
+        Ok(std::os::fd::OwnedFd::from(fd).into_raw_fd())
+    }
+    #[cfg(windows)]
+    {
+        let name = daemon::call(|p| async move { p.mirror_sound_pipe().await }).await?;
+        media_handle(&name)
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        anyhow::bail!("screen mirroring isn't on this platform")
+    }
+}
+
 /// Opens the pipe `tawamd` named; its handle, now the caller's. Handles fit
 /// in 32 bits on 64-bit Windows (it keeps them so for 32-bit processes).
 #[cfg(windows)]
@@ -1225,6 +1249,7 @@ mod daemon {
             width: m.width,
             height: m.height,
             control: m.control,
+            sound: m.sound,
             dimmed: m.dimmed,
             facing: m.facing,
             can_switch: m.can_switch,

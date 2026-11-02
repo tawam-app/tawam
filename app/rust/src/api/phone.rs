@@ -290,6 +290,18 @@ pub fn set_phone_controls_enabled(enabled: bool) -> anyhow::Result<()> {
 
 /// Whether the desktop's mirror window may tap and type on this phone (Android's
 /// accessibility service for it must be on too).
+/// Whether the phone's sound goes along with its screen.
+pub fn screen_sound_enabled() -> anyhow::Result<bool> {
+    Ok(phone_core::get()?.settings().screen_sound)
+}
+
+pub fn set_screen_sound_enabled(enabled: bool) -> anyhow::Result<()> {
+    let core = phone_core::get()?;
+    let mut s = core.settings();
+    s.screen_sound = enabled;
+    core.set_settings(s)
+}
+
 pub fn screen_control_enabled() -> anyhow::Result<bool> {
     Ok(phone_core::get()?.settings().screen_control)
 }

@@ -34,6 +34,11 @@ pub const CAMERA_MAX_SIZE: u32 = 1280;
 /// frames a second.
 pub const QUEUE_LIMIT: usize = 6;
 
+/// The same for sound, whose frames are short (about 21 ms each) and go
+/// steadily: about a third of a second. Every one is a keyframe, so backing up
+/// drops what waits and goes on.
+pub const SOUND_QUEUE_LIMIT: usize = 16;
+
 /// Config packets waiting at most. A new one comes only with a new encoder (a
 /// new picture size), so when more wait the oldest is stale and goes; without
 /// a limit, a peer sending nothing but config would grow the queue forever.
@@ -61,6 +66,65 @@ pub fn fit(width: u32, height: u32, max_size: u32) -> (u32, u32) {
         )
     };
     ((w / 8 * 8).max(8), (h / 8 * 8).max(8))
+}
+
+/// AAC's sample rates, by the number its config and ADTS headers call them.
+const AAC_RATES: [u32; 13] = [
+    96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000,
+    7_350,
+];
+
+/// A sound stream's parameters, from its config packet (an
+/// AudioSpecificConfig).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundConfig {
+    /// The AudioSpecificConfig, as it came.
+    pub raw: Vec<u8>,
+    object_type: u8,
+    rate_index: u8,
+    pub channels: u8,
+}
+
+impl SoundConfig {
+    /// `None` unless it's AAC at a rate and layout ADTS can say.
+    pub fn parse(data: &[u8]) -> Option<Self> {
+        let [first, second, ..] = *data else {
+            return None;
+        };
+        let object_type = first >> 3;
+        let rate_index = (first & 0x07) << 1 | second >> 7;
+        let channels = second >> 3 & 0x0f;
+        let fits = (1..=4).contains(&object_type)
+            && (rate_index as usize) < AAC_RATES.len()
+            && (1..=7).contains(&channels)
+            && data.len() <= 64;
+        fits.then(|| Self {
+            raw: data.to_vec(),
+            object_type,
+            rate_index,
+            channels,
+        })
+    }
+
+    pub fn rate(&self) -> u32 {
+        AAC_RATES[self.rate_index as usize]
+    }
+
+    /// The ADTS header for a raw frame of `len` bytes: with it, the frames in a
+    /// pipe need nothing else to be decoded. `None` if the frame is too long
+    /// to be one.
+    pub fn adts_header(&self, len: usize) -> Option<[u8; 7]> {
+        let total = len.checked_add(7).filter(|&total| total < 1 << 13)? as u16;
+        Some([
+            0xff,
+            0xf1, // MPEG-4, no checksum
+            (self.object_type - 1) << 6 | self.rate_index << 2 | self.channels >> 2,
+            (self.channels & 3) << 6 | (total >> 11) as u8,
+            (total >> 3) as u8,
+            ((total & 7) as u8) << 5 | 0x1f,
+            0xfc,
+        ])
+    }
 }
 
 /// What happened to a packet offered to a [`FrameQueue`].
@@ -197,6 +261,10 @@ pub async fn send(
     header: v1::MediaHeader,
     queue: &FrameQueue,
 ) -> Result<(), BulkError> {
+    // A late picture is dropped and hardly seen; a gap in the sound is heard.
+    if header.kind() == v1::MediaKind::ScreenSound {
+        let _ = stream.set_priority(1);
+    }
     let header = v1::BulkHeader {
         media: Some(header),
         ..Default::default()
@@ -215,8 +283,11 @@ pub async fn send(
 /// Whether a media header from the peer is one this side can show.
 pub fn supported(header: &v1::MediaHeader) -> bool {
     header.session_id.len() == SESSION_ID_LEN
-        && matches!(header.kind(), v1::MediaKind::Screen | v1::MediaKind::Camera)
-        && header.codec() == v1::MediaCodec::H264
+        && match header.kind() {
+            v1::MediaKind::Screen | v1::MediaKind::Camera => header.codec() == v1::MediaCodec::H264,
+            v1::MediaKind::ScreenSound => header.codec() == v1::MediaCodec::Aac,
+            v1::MediaKind::Unspecified => false,
+        }
 }
 
 /// Reads packets from a media stream (its header already read) into `queue`
@@ -303,6 +374,62 @@ mod tests {
         assert_eq!(fit(720, 1280, 1920), (720, 1280));
         assert_eq!(fit(1080, 2340, 0), (1080, 2336));
         assert_eq!(fit(4, 4, 0), (8, 8));
+    }
+
+    #[test]
+    fn sound_config_reads_what_android_sends() {
+        // AAC-LC, 48 kHz, stereo.
+        let config = SoundConfig::parse(&[0x11, 0x90]).unwrap();
+        assert_eq!((config.rate(), config.channels), (48_000, 2));
+        // 373 bytes in all, as ffmpeg's adts muxer writes it.
+        assert_eq!(
+            config.adts_header(366).unwrap(),
+            [0xff, 0xf1, 0x4c, 0x80, 0x2e, 0xbf, 0xfc]
+        );
+        assert!(config.adts_header(8_184).is_some());
+        assert!(config.adts_header(8_185).is_none());
+        assert!(config.adts_header(usize::MAX).is_none());
+    }
+
+    #[test]
+    fn sound_config_refuses_what_adts_cant_say() {
+        assert!(SoundConfig::parse(&[]).is_none());
+        assert!(SoundConfig::parse(&[0x11]).is_none());
+        // Object type 0, rate 15 (given outright), no channel layout.
+        assert!(SoundConfig::parse(&[0x01, 0x90]).is_none());
+        assert!(SoundConfig::parse(&[0x17, 0x80]).is_none());
+        assert!(SoundConfig::parse(&[0x11, 0x80]).is_none());
+        assert!(SoundConfig::parse(&[0x11; 65]).is_none());
+    }
+
+    #[test]
+    fn only_the_right_codec_for_the_kind() {
+        let header = |kind, codec| {
+            let mut header = v1::MediaHeader {
+                session_id: vec![0; SESSION_ID_LEN],
+                ..Default::default()
+            };
+            header.set_kind(kind);
+            header.set_codec(codec);
+            header
+        };
+        use v1::MediaCodec::{Aac, H264};
+        use v1::MediaKind::{Screen, ScreenSound, Unspecified};
+        assert!(supported(&header(Screen, H264)));
+        assert!(supported(&header(ScreenSound, Aac)));
+        assert!(!supported(&header(Screen, Aac)));
+        assert!(!supported(&header(ScreenSound, H264)));
+        assert!(!supported(&header(Unspecified, H264)));
+    }
+
+    #[test]
+    fn sound_backing_up_drops_what_waits() {
+        let queue = FrameQueue::new(3);
+        queue.push(config(0));
+        for n in 1..=4 {
+            assert_eq!(queue.push(key(n)), Pushed::Queued);
+        }
+        assert_eq!(drain(&queue), [0, 4]);
     }
 
     #[test]

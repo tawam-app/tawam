@@ -4,6 +4,7 @@
 #![cfg(target_os = "linux")]
 
 use std::collections::HashMap;
+use std::io::Read;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -392,4 +393,172 @@ async fn recording_saves_the_screen() {
     assert!(bytes.windows(4).any(|w| w == b"moov"));
     assert!(bytes.windows(4).any(|w| w == b"avcC"));
     s.client.stop_mirror().await.unwrap();
+}
+
+/// Opens a media stream of `kind` for the session; packets go in the queue.
+fn send_stream(
+    link: &PhoneLink,
+    session_id: Vec<u8>,
+    kind: v1::MediaKind,
+    codec: v1::MediaCodec,
+    limit: usize,
+) -> Arc<FrameQueue> {
+    let queue = Arc::new(FrameQueue::new(limit));
+    let wire = link.wire();
+    let sending = queue.clone();
+    tokio::spawn(async move {
+        let stream = wire.open_bulk().await.unwrap();
+        let mut header = v1::MediaHeader {
+            session_id,
+            width: 320,
+            height: 640,
+            ..Default::default()
+        };
+        header.set_kind(kind);
+        header.set_codec(codec);
+        let _ = media::send(stream, header, &sending).await;
+    });
+    queue
+}
+
+fn sound_packet(pts_us: i64, data: &[u8]) -> v1::MediaPacket {
+    v1::MediaPacket {
+        keyframe: true,
+        pts_us,
+        data: data.to_vec(),
+        ..Default::default()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_phones_sound_reaches_the_window_and_the_recording() {
+    let mut s = setup().await;
+    // Nothing to give sound of yet.
+    assert!(s.client.mirror_sound_pipe().await.is_err());
+    let _pipe = s.client.start_mirror(&s.phone_id).await.unwrap();
+    let id = next(&mut s.link, |body| match body {
+        Body::MediaStart(start) => Some(start.session_id),
+        _ => None,
+    })
+    .await;
+    let fd = s.client.mirror_sound_pipe().await.unwrap();
+    let mut pipe = std::fs::File::from(std::os::fd::OwnedFd::from(fd));
+    let video = send_stream(
+        &s.link,
+        id.clone(),
+        v1::MediaKind::Screen,
+        v1::MediaCodec::H264,
+        media::QUEUE_LIMIT,
+    );
+    video.push(config_packet(320, 640));
+    video.push(frame(true, 0));
+    eventually("the screen runs", async || {
+        (s.client.get_state().await.unwrap().mirror.state == "running").then_some(())
+    })
+    .await;
+
+    // The phone says what it's doing about sound.
+    assert_eq!(s.client.get_state().await.unwrap().mirror.sound, "");
+    let mut info = v1::MediaInfo {
+        session_id: id.clone(),
+        ..Default::default()
+    };
+    info.set_sound(v1::MediaSound::On);
+    s.link.send(Body::MediaInfo(info));
+    eventually("sound said to be on", async || {
+        (s.client.get_state().await.unwrap().mirror.sound == "on").then_some(())
+    })
+    .await;
+
+    // Refused: another session's sound, or the wrong codec. Neither gets in
+    // the way of the real one.
+    let stray = send_stream(
+        &s.link,
+        media::new_session_id(),
+        v1::MediaKind::ScreenSound,
+        v1::MediaCodec::Aac,
+        media::SOUND_QUEUE_LIMIT,
+    );
+    stray.push(sound_packet(0, b"stray"));
+    let wrong = send_stream(
+        &s.link,
+        id.clone(),
+        v1::MediaKind::ScreenSound,
+        v1::MediaCodec::H264,
+        media::SOUND_QUEUE_LIMIT,
+    );
+    wrong.push(sound_packet(0, b"wrong"));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let sound = send_stream(
+        &s.link,
+        id.clone(),
+        v1::MediaKind::ScreenSound,
+        v1::MediaCodec::Aac,
+        media::SOUND_QUEUE_LIMIT,
+    );
+    // Before its config there's nothing to say how to play it: left out.
+    sound.push(sound_packet(0, b"early"));
+    sound.push(v1::MediaPacket {
+        config: true,
+        data: vec![0x11, 0x90],
+        ..Default::default()
+    });
+    sound.push(sound_packet(21_000, b"aac!"));
+    let (got, mut pipe) = tokio::task::spawn_blocking(move || {
+        let mut got = vec![0u8; 11];
+        pipe.read_exact(&mut got).unwrap();
+        (got, pipe)
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        got,
+        [
+            0xff, 0xf1, 0x4c, 0x80, 0x01, 0x7f, 0xfc, b'a', b'a', b'c', b'!'
+        ]
+    );
+
+    // A recording has the picture and the sound.
+    s.client
+        .start_mirror_recording("2026-11-03 01.02.03")
+        .await
+        .unwrap();
+    let path = s
+        .dir
+        .path()
+        .join("Downloads/Tawam/Tawam recording 2026-11-03 01.02.03.mp4");
+    video.push(frame(true, 1_000_000));
+    eventually("the file starts", async || path.exists().then_some(())).await;
+    sound.push(sound_packet(1_021_000, b"more"));
+    sound.push(sound_packet(1_042_000, b"more"));
+    // Its pipe goes on while it records.
+    let (got, mut pipe) = tokio::task::spawn_blocking(move || {
+        let mut got = vec![0u8; 22];
+        pipe.read_exact(&mut got).unwrap();
+        (got, pipe)
+    })
+    .await
+    .unwrap();
+    assert_eq!(&got[7..11], b"more");
+    s.client.stop_mirror_recording().await.unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.windows(4).any(|w| w == b"mp4a"));
+    assert!(bytes.windows(4).any(|w| w == b"avcC"));
+
+    // Sound ending leaves the picture going.
+    sound.close();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(s.client.get_state().await.unwrap().mirror.state, "running");
+
+    // The session ending ends the window's pipe.
+    s.client.stop_mirror().await.unwrap();
+    let rest = tokio::task::spawn_blocking(move || {
+        let mut rest = Vec::new();
+        pipe.read_to_end(&mut rest).unwrap();
+        rest
+    })
+    .await
+    .unwrap();
+    assert!(rest.is_empty());
 }

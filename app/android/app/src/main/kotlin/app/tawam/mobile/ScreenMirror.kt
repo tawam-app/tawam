@@ -1,5 +1,6 @@
 package app.tawam.mobile
 
+import android.Manifest
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,10 +9,12 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,8 +27,8 @@ import android.view.Display
  * the user, whose tap opens Android's own consent screen ([MirrorActivity]).
  * Then the screen goes through a virtual display into a hardware H.264
  * encoder, and each encoded buffer to the core (TawamCore.mirrorFrame), which
- * sends it on. Everything here runs on the main thread except the encoder's
- * output loop.
+ * sends it on; what's playing goes the same way ([SoundCapture]). Everything
+ * here runs on the main thread except the encoders' output loops.
  */
 object ScreenMirror {
     private const val TAG = "ScreenMirror"
@@ -49,6 +52,7 @@ object ScreenMirror {
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var encoder: VideoEncoder? = null
+    private var sound: SoundCapture? = null
     private var displayListener: DisplayManager.DisplayListener? = null
 
     /** Whether the screen is being sent now (main thread). */
@@ -74,7 +78,7 @@ object ScreenMirror {
         this.desktop = desktopName.ifEmpty { context.getString(R.string.your_desktop) }
         if (projection != null) {
             // Already sending: the new session takes over the same capture.
-            restartEncoder(context)
+            if (restartEncoder(context)) restartSound(context)
             return
         }
         makeChannel(context)
@@ -113,8 +117,9 @@ object ScreenMirror {
     fun begin(context: Context, resultCode: Int, data: Intent) {
         cancelAsk(context)
         // Android 10+ wants a foreground service of type mediaProjection running
-        // before the projection is made (Android 14 enforces it).
-        if (!TawamService.startMirroring()) {
+        // before the projection is made (Android 14 enforces it). Capturing
+        // sound in the background also takes the microphone type.
+        if (!TawamService.startMirroring(sound = soundAllowed(context))) {
             Log.w(TAG, "the service isn't running")
             TawamCore.mirrorStopped(STOP_FAILED)
             return
@@ -140,6 +145,7 @@ object ScreenMirror {
             }
         }, main)
         if (!restartEncoder(context)) return
+        restartSound(context)
         watchRotation(context)
         // "Showing your screen", with Stop.
         TawamService.refresh()
@@ -162,6 +168,7 @@ object ScreenMirror {
             context.getSystemService(DisplayManager::class.java).unregisterDisplayListener(it)
         }
         displayListener = null
+        releaseSound()
         encoder?.release()
         encoder = null
         display?.release()
@@ -208,6 +215,48 @@ object ScreenMirror {
         }
         new.start(main) { stop(context, null) }
         return true
+    }
+
+    /** Whether Android lets Tawam capture sound, and the user wants it sent. */
+    private fun soundAllowed(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && TawamCore.mirrorSoundWanted() &&
+            context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** Captures what's playing for the session, or tells the desktop why not. */
+    private fun restartSound(context: Context) {
+        val projection = projection ?: return
+        releaseSound()
+        if (!TawamCore.mirrorSoundWanted()) {
+            TawamCore.mirrorSoundState(TawamCore.SOUND_OFF)
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            TawamCore.mirrorSoundState(TawamCore.SOUND_UNSUPPORTED)
+            return
+        }
+        if (!soundAllowed(context)) {
+            TawamCore.mirrorSoundState(TawamCore.SOUND_NOT_ALLOWED)
+            return
+        }
+        val new = try {
+            SoundCapture(projection)
+        } catch (e: Exception) {
+            Log.w(TAG, "no sound", e)
+            TawamCore.mirrorSoundState(TawamCore.SOUND_FAILED)
+            return
+        }
+        if (TawamCore.mirrorSoundState(TawamCore.SOUND_ON)) {
+            new.start()
+            sound = new
+        } else {
+            new.release()
+        }
+    }
+
+    private fun releaseSound() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) sound?.release()
+        sound = null
     }
 
     /** The phone turned: encode at the new shape. */
@@ -282,6 +331,26 @@ class MirrorActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return
+        // Android asks once for sound, before its own screen; saying no only
+        // leaves the sound out.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && TawamCore.mirrorSoundWanted() &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_SOUND)
+        } else {
+            askToCapture()
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (requestCode == REQUEST_SOUND) askToCapture()
+    }
+
+    private fun askToCapture() {
         val manager = getSystemService(MediaProjectionManager::class.java)
         try {
             @Suppress("DEPRECATION")
@@ -308,5 +377,6 @@ class MirrorActivity : Activity() {
 
     private companion object {
         const val REQUEST = 1
+        const val REQUEST_SOUND = 2
     }
 }

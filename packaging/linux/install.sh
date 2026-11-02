@@ -113,6 +113,8 @@ esac
 if command -v gst-inspect-1.0 >/dev/null; then
     gst-inspect-1.0 h264parse >/dev/null 2>&1 \
         || echo "Note: screen mirroring needs GStreamer's H.264 plugins (gstreamer1.0-plugins-bad and gstreamer1.0-libav on Debian and Ubuntu)."
+    gst-inspect-1.0 aacparse >/dev/null 2>&1 \
+        || echo "Note: the phone's sound needs GStreamer's AAC parser (gstreamer1.0-plugins-good on Debian and Ubuntu)."
 fi
 
 echo "Tawam is installed. Open it from your app menu, or run: $lib/tawam"

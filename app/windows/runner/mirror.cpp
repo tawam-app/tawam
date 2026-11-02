@@ -146,6 +146,18 @@ void Mirror::HandleCall(
         flutter::EncodableValue(back_),
     }));
   }
+  if (method == "startSound") {
+    auto handle = AsInt(args);
+    if (!handle) return result->Error("arguments", "bad arguments");
+    StartSound(reinterpret_cast<HANDLE>(
+        static_cast<intptr_t>(static_cast<int32_t>(*handle))));
+    return result->Success();
+  }
+  if (method == "soundMuted") {
+    auto muted = args != nullptr ? std::get_if<bool>(args) : nullptr;
+    if (muted != nullptr) sound_muted_ = *muted;
+    return result->Success();
+  }
   if (method == "stop") {
     Stop();
     return result->Success();
@@ -221,7 +233,64 @@ void Mirror::Start(HANDLE pipe, bool camera, int width,
   result->Success(flutter::EncodableValue(texture_id_));
 }
 
+void Mirror::StartSound(HANDLE pipe) {
+  StopSound();
+  sound_pipe_ = pipe;
+  sound_stopping_ = false;
+  const unsigned generation = generation_;
+  sound_thread_ = std::thread([this, pipe, generation] {
+    RunSound(pipe, generation);
+  });
+}
+
+void Mirror::StopSound() {
+  if (sound_thread_.joinable()) {
+    sound_stopping_ = true;
+    // A read waiting for the phone ends only when cancelled.
+    HANDLE thread = sound_thread_.native_handle();
+    while (::WaitForSingleObject(thread, 20) == WAIT_TIMEOUT) {
+      ::CancelSynchronousIo(thread);
+    }
+    sound_thread_.join();
+  }
+  if (sound_pipe_ != nullptr) {
+    ::CloseHandle(sound_pipe_);
+    sound_pipe_ = nullptr;
+  }
+}
+
+// The sound's thread. A frame per read, as with the picture. A failure leaves
+// the picture alone, and closing the pipe tells tawamd to stop writing to it.
+void Mirror::RunSound(HANDLE pipe, unsigned generation) {
+  ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  std::string error;
+  SoundPlayer player;
+  std::vector<uint8_t> buffer(1 << 14);
+  while (!sound_stopping_) {
+    DWORD read = 0;
+    if (!::ReadFile(pipe, buffer.data(), static_cast<DWORD>(buffer.size()),
+                    &read, nullptr)) {
+      const DWORD why = ::GetLastError();
+      if (!sound_stopping_ && why != ERROR_BROKEN_PIPE) {
+        error = "reading the sound failed (" + std::to_string(why) + ")";
+      }
+      break;
+    }
+    if (!player.Play(buffer.data(), read, sound_muted_, &error)) break;
+  }
+  if (!error.empty() && !sound_stopping_) {
+    {
+      std::lock_guard<std::mutex> hold(lock_);
+      sound_error_ = error;
+    }
+    Post(kSoundError, generation);
+  }
+  player.Close();
+  ::CoUninitialize();
+}
+
 void Mirror::Stop() {
+  StopSound();
   if (thread_.joinable()) {
     generation_++;
     stopping_ = true;
@@ -398,6 +467,16 @@ void Mirror::OnPosted(WPARAM event, LPARAM generation) {
     case kEnded:
       channel_->InvokeMethod("ended", nullptr);
       break;
+    case kSoundError: {
+      std::string error;
+      {
+        std::lock_guard<std::mutex> hold(lock_);
+        error = sound_error_;
+      }
+      channel_->InvokeMethod("soundError",
+                             std::make_unique<flutter::EncodableValue>(error));
+      break;
+    }
     case kError: {
       std::string error;
       {

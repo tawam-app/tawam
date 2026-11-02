@@ -4,6 +4,7 @@
 use std::fs::File;
 use std::process::Command;
 
+use tawam_core::media::SoundConfig;
 use tawam_core::mp4::{Config, Mp4Writer, nal_units};
 
 const FPS: i64 = 30;
@@ -99,4 +100,128 @@ fn ffprobe_reads_a_recording() {
         .and_then(|d| d.parse().ok())
         .unwrap_or(0.0);
     assert!((duration - 2.0).abs() < 0.1, "duration {duration}");
+}
+
+/// Raw AAC frames (two seconds of a tone) and their config: what comes from
+/// Android's encoder.
+fn encode_sound(dir: &std::path::Path) -> Option<(SoundConfig, Vec<Vec<u8>>)> {
+    let path = dir.join("in.aac");
+    let done = Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("sine=frequency=440:sample_rate=48000:duration=2")
+        .args(["-ac", "2", "-c:a", "aac", "-b:a", "128k", "-f", "adts"])
+        .arg(&path)
+        .status()
+        .ok()?;
+    if !done.success() {
+        return None;
+    }
+    let adts = std::fs::read(&path).ok()?;
+    let config = SoundConfig::parse(&[0x11, 0x90])?;
+    let mut frames = Vec::new();
+    let mut at = 0;
+    while at + 7 <= adts.len() {
+        let header = &adts[at..at + 7];
+        assert_eq!(header[0], 0xff);
+        let len = ((header[3] & 3) as usize) << 11
+            | (header[4] as usize) << 3
+            | (header[5] as usize) >> 5;
+        // What this side makes for the pipe is what ffmpeg made.
+        assert_eq!(config.adts_header(len - 7).unwrap()[..3], header[..3]);
+        frames.push(adts[at + 7..at + len].to_vec());
+        at += len;
+    }
+    Some((config, frames))
+}
+
+#[test]
+fn ffmpeg_hears_a_recordings_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let raw = dir.path().join("in.h264");
+    let Some(stream) = encode(&raw) else {
+        eprintln!("skipped: no ffmpeg with libx264");
+        return;
+    };
+    let Some((sound, sound_frames)) = encode_sound(dir.path()) else {
+        eprintln!("skipped: no ffmpeg with aac");
+        return;
+    };
+    let mut config = Vec::new();
+    let mut frames: Vec<(Vec<u8>, bool)> = Vec::new();
+    for unit in nal_units(&stream) {
+        let start = [&[0, 0, 0, 1][..], unit].concat();
+        match unit[0] & 0x1f {
+            7 | 8 => config.extend_from_slice(&start),
+            kind @ (1 | 5) if unit[1] & 0x80 != 0 => frames.push((start, kind == 5)),
+            1 | 5 => frames.last_mut().unwrap().0.extend_from_slice(&start),
+            _ => {}
+        }
+    }
+    let out = dir.path().join("out.mp4");
+    let mut writer = Mp4Writer::new(
+        File::create(&out).unwrap(),
+        Config::parse(&config, 320, 640).unwrap(),
+    )
+    .unwrap();
+    // As they arrive: both in time order, the sound starting a little after the
+    // picture.
+    const START: i64 = 7_000_000;
+    const LATE: i64 = 250_000;
+    let mut sound_at = sound_frames.iter().enumerate().peekable();
+    for (i, (data, key)) in frames.iter().enumerate() {
+        let pts = START + i as i64 * 1_000_000 / FPS;
+        writer.add_frame(data, pts, *key).unwrap();
+        while let Some((n, frame)) = sound_at.peek() {
+            let sound_pts = START + LATE + *n as i64 * 1024 * 1_000_000 / 48_000;
+            if sound_pts > pts {
+                break;
+            }
+            writer.add_sound(&sound, frame, sound_pts).unwrap();
+            sound_at.next();
+        }
+    }
+    writer.finish().unwrap();
+
+    let probe = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "a:0"])
+        .args([
+            "-show_entries",
+            "stream=codec_name,sample_rate,channels,start_time",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&probe.stdout);
+    assert!(
+        probe.status.success() && probe.stderr.is_empty(),
+        "ffprobe: {}",
+        String::from_utf8_lossy(&probe.stderr)
+    );
+    for line in ["codec_name=aac", "sample_rate=48000", "channels=2"] {
+        assert!(text.contains(line), "no {line} in:\n{text}");
+    }
+    let start: f64 = text
+        .lines()
+        .find_map(|l| l.strip_prefix("start_time="))
+        .and_then(|d| d.parse().ok())
+        .expect("a start time");
+    assert!((start - 0.25).abs() < 0.03, "the sound starts at {start}");
+
+    // Decoded end to end with no complaint, and it isn't silence.
+    let heard = Command::new("ffmpeg")
+        .args(["-v", "info", "-nostats", "-i"])
+        .arg(&out)
+        .args(["-af", "volumedetect", "-f", "null", "-"])
+        .output()
+        .unwrap();
+    assert!(heard.status.success());
+    let log = String::from_utf8_lossy(&heard.stderr);
+    let mean: f64 = log
+        .lines()
+        .find_map(|l| l.split("mean_volume: ").nth(1))
+        .and_then(|v| v.trim_end_matches(" dB").parse().ok())
+        .unwrap_or_else(|| panic!("no volume in:\n{log}"));
+    assert!(mean > -40.0, "too quiet ({mean} dB):\n{log}");
 }

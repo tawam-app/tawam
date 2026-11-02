@@ -27,7 +27,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 # Screen mirroring decodes with GStreamer (mirror.cc). Without it the app still
 # builds; the mirror window then says it's missing.
 pkg_check_modules(GSTREAMER IMPORTED_TARGET
-  gstreamer-1.0 gstreamer-app-1.0 gstreamer-video-1.0)
+  gstreamer-1.0 gstreamer-app-1.0 gstreamer-audio-1.0 gstreamer-video-1.0)
 if(GSTREAMER_FOUND)
   target_compile_definitions(${BINARY_NAME} PRIVATE TAWAM_GSTREAMER)
   target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GSTREAMER)
