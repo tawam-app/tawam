@@ -173,8 +173,10 @@ pipe, so it needs no re-encoding and is the same code on Linux and Windows: `cor
 writes an MP4 as frames arrive, starting from a keyframe it asks the phone for. Both go in the
 folder for received files, and never over a file already there. When the picture changes shape (the
 phone turned) the file ends and `… part 2` starts, since an MP4's track has one size. Stopping,
-closing the window and the phone going away all finish the file; if `tawamd` itself dies, the
-unfinished file has no index and won't play. The sound, when it's coming, goes in the same file as
+closing the window and the phone going away all finish the file. While it records, a hidden
+journal beside the file (`.<name>.mp4.index`) lists each frame's size and time, and the file and
+journal are flushed about once a second; if `tawamd` dies, it rebuilds the index from the journal
+when it next starts, keeping the frames that reached the disk, and says so. The sound, when it's coming, goes in the same file as
 a second track; silencing it in the window doesn't silence the recording.
 
 ## Not done yet

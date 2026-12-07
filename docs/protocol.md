@@ -120,6 +120,15 @@ path uses a PAKE:
 - A wrong guess gives an attacker one online attempt; the desktop allows **3 failed attempts** per
   pairing session, then needs a new code.
 
+### Allowing a new phone
+
+A newly paired phone waits for the desktop's user to allow it. Until then it may connect, but the
+desktop drops everything it sends apart from the connection's own messages (pings, `PowerState`,
+`Unpair`), and sends it nothing. When the user allows it while it's connected, the desktop sends
+`Allowed {}`; the phone then sends again what it sends on connecting (battery, controls, DND,
+media players), since those are sent only when they change, and sends app icons again with its
+next notifications. Notifications it sent before then aren't sent again.
+
 ### Unpairing
 
 Either side sends `Unpair {}` if connected, then deletes the peer. A device that receives a
@@ -225,6 +234,7 @@ message Envelope {
     PairRequest pair_request = 20; PairResult pair_result = 21;
     PairCodeStart pair_code_start = 22; PairCodeReply pair_code_reply = 23;
     Unpair unpair = 24;           PairCodeConfirm pair_code_confirm = 25;
+    Allowed allowed = 26;
     NotificationPosted notification_posted = 30;
     NotificationRemoved notification_removed = 31;
     NotificationAction notification_action = 32;

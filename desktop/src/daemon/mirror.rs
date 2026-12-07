@@ -8,12 +8,12 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use tawam_core::identity::DeviceId;
 use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT, SOUND_QUEUE_LIMIT, SoundConfig};
-use tawam_core::mp4::{Config, Mp4Writer};
+use tawam_core::mp4::{self, Config, Mp4Writer};
 use tawam_core::protocol::{Body, v1};
 
 use std::sync::atomic::Ordering;
@@ -74,6 +74,8 @@ struct Recorder {
     /// The sound's latest parameters.
     sound: Option<SoundConfig>,
     writer: Option<Mp4Writer<BufWriter<File>>>,
+    /// The open file's journal, deleted once the file is finished.
+    journal: Option<PathBuf>,
     /// The first file of this recording.
     first_path: Option<PathBuf>,
 }
@@ -136,7 +138,16 @@ impl Recorder {
         let path = dir.join(file_name);
         // Never over something already there.
         let file = File::create_new(&path)?;
-        self.writer = Some(Mp4Writer::new(BufWriter::new(file), config.clone())?);
+        // Kept beside it until it's finished, so a recording cut off by
+        // `tawamd` dying can be made playable when it starts again.
+        let journal_path = journal_for(&path);
+        let journal = File::create(&journal_path)?;
+        self.writer = Some(Mp4Writer::with_journal(
+            BufWriter::new(file),
+            config.clone(),
+            Box::new(BufWriter::new(journal)),
+        )?);
+        self.journal = Some(journal_path);
         self.first_path.get_or_insert(path);
         Ok(())
     }
@@ -144,6 +155,10 @@ impl Recorder {
     fn close(&mut self) -> std::io::Result<()> {
         if let Some(writer) = self.writer.take() {
             writer.finish()?;
+        }
+        // Left there if finishing failed, for the next start to try.
+        if let Some(journal) = self.journal.take() {
+            let _ = std::fs::remove_file(journal);
         }
         Ok(())
     }
@@ -155,6 +170,51 @@ impl Recorder {
         let path = self.first_path.take();
         closed.map(|()| path)
     }
+}
+
+/// A recording's journal: hidden, beside it.
+fn journal_for(recording: &Path) -> PathBuf {
+    let name = recording
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    recording.with_file_name(format!(".{name}.index"))
+}
+
+/// The recording a journal in `dir` belongs to, if `name` is one's.
+fn recording_for(dir: &Path, name: &str) -> Option<PathBuf> {
+    let recording = name.strip_prefix('.')?.strip_suffix(".index")?;
+    (recording.ends_with(".mp4") && !recording.contains(['/', '\\'])).then(|| dir.join(recording))
+}
+
+/// Makes playable the recordings in `dir` that `tawamd` didn't get to
+/// finish, from their journals. Returns those it saved.
+fn recover_recordings(dir: &Path) -> Vec<(PathBuf, Result<usize, std::io::Error>)> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut done = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(recording) = recording_for(dir, &name) else {
+            continue;
+        };
+        let journal = entry.path();
+        if recording.exists() {
+            let result = File::options()
+                .read(true)
+                .write(true)
+                .open(&recording)
+                .and_then(|file| mp4::recover(file, File::open(&journal)?));
+            if let Ok(0) = result {
+                // Nothing in it to keep.
+                let _ = std::fs::remove_file(&recording);
+            }
+            done.push((recording, result));
+        }
+        let _ = std::fs::remove_file(&journal);
+    }
+    done
 }
 
 /// Whether `stamp` is safe in a file name: the window's date and time.
@@ -194,6 +254,40 @@ pub fn parse_facing(name: &str) -> Result<v1::CameraFacing, DaemonError> {
 }
 
 impl Daemon {
+    /// At start: recordings cut off when `tawamd` last stopped are made
+    /// playable, and the user told.
+    pub(super) fn recover_recordings(&self) {
+        let Some(dir) = self.receive_dir() else {
+            return;
+        };
+        for (path, result) in recover_recordings(&dir) {
+            let (icon, summary) = match result {
+                Ok(0) => continue,
+                Ok(frames) => {
+                    self.log(format!("recovered a recording ({frames} frames)"));
+                    ("video-x-generic", "A recording that was cut off was saved")
+                }
+                Err(e) => {
+                    self.log(format!("couldn't recover a recording: {e}"));
+                    (
+                        "dialog-error",
+                        "A recording that was cut off couldn't be saved",
+                    )
+                }
+            };
+            if let Some(notifier) = self.notifier.get() {
+                let tag = self.next_tag.fetch_add(1, Ordering::Relaxed);
+                notifier.show_local(
+                    tag,
+                    icon,
+                    summary.to_string(),
+                    path.display().to_string(),
+                    Vec::new(),
+                );
+            }
+        }
+    }
+
     fn media(&self, kind: v1::MediaKind) -> &Mutex<Option<Session>> {
         match kind {
             Camera => &self.camera,
@@ -874,11 +968,78 @@ mod tests {
         recorder.push(&config(640)).unwrap();
         recorder.push(&frame(true, 5_000)).unwrap();
         assert!(dir.path().join("clip part 2.mp4").exists());
+        assert!(dir.path().join(".clip part 2.mp4.index").exists());
         let first = recorder.stop().unwrap();
         assert_eq!(first, Some(dir.path().join("clip.mp4")));
+        // Finished: no journals left.
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left.len(), 2, "{left:?}");
         // Stopped: nothing more goes in, and it's said only once.
         recorder.push(&frame(true, 6_000)).unwrap();
         assert_eq!(recorder.stop().unwrap(), None);
+    }
+
+    #[test]
+    fn a_recording_cut_off_is_saved_at_the_next_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut recorder = Recorder::default();
+        recorder.push(&config(320)).unwrap();
+        recorder.start(dir.path().into(), "clip".into());
+        for i in 0..10 {
+            recorder.push(&frame(i % 5 == 0, i * 33_000)).unwrap();
+        }
+        // `tawamd` dies: never stopped, so no index.
+        drop(recorder);
+        let path = dir.path().join("clip.mp4");
+        let moov = |path: &Path| {
+            std::fs::read(path)
+                .unwrap()
+                .windows(4)
+                .any(|w| w == b"moov")
+        };
+        assert!(!moov(&path));
+        // Another that died before its first frame reached the disk.
+        std::fs::write(dir.path().join("empty.mp4"), b"").unwrap();
+        std::fs::write(dir.path().join(".empty.mp4.index"), b"").unwrap();
+        // Not a journal of ours: left alone.
+        std::fs::write(dir.path().join(".notes.index"), b"x").unwrap();
+
+        let done = recover_recordings(dir.path());
+        let saved: Vec<_> = done
+            .iter()
+            .filter_map(|(p, r)| r.as_ref().ok().filter(|n| **n > 0).map(|n| (p.clone(), *n)))
+            .collect();
+        assert_eq!(saved, [(path.clone(), 10)]);
+        assert!(moov(&path));
+        assert!(!dir.path().join(".clip.mp4.index").exists());
+        assert!(!dir.path().join(".empty.mp4.index").exists());
+        assert!(!dir.path().join("empty.mp4").exists());
+        assert!(dir.path().join(".notes.index").exists());
+        assert!(recover_recordings(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn journals_name_only_recordings_in_their_folder() {
+        let dir = Path::new("/r");
+        assert_eq!(
+            recording_for(dir, ".Tawam recording 1.mp4.index"),
+            Some(dir.join("Tawam recording 1.mp4"))
+        );
+        for name in [
+            "clip.mp4.index",
+            ".clip.mp4",
+            ".clip.mkv.index",
+            ".a/b.mp4.index",
+        ] {
+            assert_eq!(recording_for(dir, name), None, "{name}");
+        }
+        assert_eq!(
+            journal_for(&dir.join("clip.mp4")),
+            dir.join(".clip.mp4.index")
+        );
     }
 
     #[test]

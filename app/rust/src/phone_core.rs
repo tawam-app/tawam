@@ -1150,6 +1150,7 @@ impl PhoneCore {
                         Some(Body::DoNotDisturb(msg)) => self.dnd_received(&msg),
                         Some(Body::SetPhoneControl(msg)) => self.control_received(&msg),
                         Some(Body::DesktopPowerInfo(msg)) => self.power_info_received(&msg),
+                        Some(Body::Allowed(_)) => self.allowed(),
                         Some(body @ (Body::MediaPlayers(_) | Body::MediaCommand(_))) => {
                             self.media_message(body);
                         }
@@ -1265,26 +1266,7 @@ impl PhoneCore {
                 *last_connected = Some(unix_ms());
                 if !current.connected {
                     current.connected = true;
-                    if self.settings().clipboard_send {
-                        let unsent = self.clipboard.lock().expect("lock").on_connect();
-                        if let Some(clip) = unsent {
-                            self.send_clip(current, clip);
-                        }
-                    }
-                    for body in self.notifications.lock().expect("lock").on_connect() {
-                        current.link.send(body);
-                    }
-                    if self.settings().dnd_mirror {
-                        if let Some(body) = self.dnd.lock().expect("lock").connected() {
-                            current.link.send(body);
-                        }
-                    }
-                    if let Some(body) = self.battery.lock().expect("lock").connected() {
-                        current.link.send(body);
-                    }
-                    self.controls_connected(current);
-                    self.media_connected(current);
-                    current.files.connected();
+                    self.send_on_connecting(current);
                     match current.lost_at.take() {
                         Some(lost) => self.log(format!(
                             "reconnected to {name} at {addr} after {:.1} s",
@@ -1328,6 +1310,43 @@ impl PhoneCore {
             device_id: self.phone.id().short(),
             ..PhoneState::not_started()
         });
+    }
+
+    /// What the desktop hears on each new connection: what's unsent, and the
+    /// state it's told only on changes.
+    fn send_on_connecting(&self, current: &CurrentLink) {
+        if self.settings().clipboard_send {
+            let unsent = self.clipboard.lock().expect("lock").on_connect();
+            if let Some(clip) = unsent {
+                self.send_clip(current, clip);
+            }
+        }
+        for body in self.notifications.lock().expect("lock").on_connect() {
+            current.link.send(body);
+        }
+        if self.settings().dnd_mirror {
+            if let Some(body) = self.dnd.lock().expect("lock").connected() {
+                current.link.send(body);
+            }
+        }
+        if let Some(body) = self.battery.lock().expect("lock").connected() {
+            current.link.send(body);
+        }
+        self.controls_connected(current);
+        self.media_connected(current);
+        current.files.connected();
+    }
+
+    /// The desktop's user allowed this phone while it was connected: the
+    /// desktop dropped what it sent before, so send it again.
+    fn allowed(&self) {
+        let link = self.lock_link();
+        if let Some(current) = link.as_ref().filter(|c| c.connected) {
+            self.log(format!("{} allowed this phone", current.desktop.name));
+            // Icons went with notifications it dropped: send them again.
+            self.notifications.lock().expect("lock").on_disconnect();
+            self.send_on_connecting(current);
+        }
     }
 
     fn lock_link(&self) -> std::sync::MutexGuard<'_, Option<CurrentLink>> {
@@ -1509,9 +1528,28 @@ mod tests {
             .is_err());
         assert!(state().last_connected_ms.is_some());
 
-        // Clipboard, both ways, once the desktop allows the phone.
+        // The battery goes now and is dropped: the desktop hasn't allowed the
+        // phone yet. Allowing it sends `Allowed`, and the phone sends it again.
+        core.battery_changed(30, false);
         let phone_id = hub.connected()[0];
         hub.desktop().confirm(&phone_id).unwrap();
+        assert!(hub.send(&phone_id, Body::Allowed(v1::Allowed {})));
+        let battery = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(tawam_core::link::desktop::DesktopEvent::Message { envelope, .. }) =
+                    events.recv().await
+                {
+                    if let Some(Body::BatteryStatus(b)) = envelope.body {
+                        return b;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the battery again after Allowed");
+        assert_eq!((battery.percent, battery.charging), (30, false));
+
+        // Clipboard, both ways, once the desktop allows the phone.
         let mut clipboard = subscribe_clipboard();
         let from_desktop = Body::ClipboardSet(v1::ClipboardSet {
             text: "from desktop".into(),

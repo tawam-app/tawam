@@ -225,3 +225,109 @@ fn ffmpeg_hears_a_recordings_sound() {
         .unwrap_or_else(|| panic!("no volume in:\n{log}"));
     assert!(mean > -40.0, "too quiet ({mean} dB):\n{log}");
 }
+
+#[test]
+fn a_recording_cut_off_plays_after_recovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(stream) = encode(&dir.path().join("in.h264")) else {
+        eprintln!("skipped: no ffmpeg with libx264");
+        return;
+    };
+    let Some((sound, sound_frames)) = encode_sound(dir.path()) else {
+        eprintln!("skipped: no ffmpeg with aac");
+        return;
+    };
+    let mut config = Vec::new();
+    let mut frames: Vec<(Vec<u8>, bool)> = Vec::new();
+    for unit in nal_units(&stream) {
+        let start = [&[0, 0, 0, 1][..], unit].concat();
+        match unit[0] & 0x1f {
+            7 | 8 => config.extend_from_slice(&start),
+            kind @ (1 | 5) if unit[1] & 0x80 != 0 => frames.push((start, kind == 5)),
+            1 | 5 => frames.last_mut().unwrap().0.extend_from_slice(&start),
+            _ => {}
+        }
+    }
+    let out = dir.path().join("out.mp4");
+    let journal = dir.path().join("out.mp4.index");
+    // Unbuffered, as if what was written had reached the disk when it died.
+    let mut writer = Mp4Writer::with_journal(
+        File::create(&out).unwrap(),
+        Config::parse(&config, 320, 640).unwrap(),
+        Box::new(File::create(&journal).unwrap()),
+    )
+    .unwrap();
+    const START: i64 = 7_000_000;
+    let mut sound_at = sound_frames.iter().enumerate().peekable();
+    for (i, (data, key)) in frames.iter().enumerate() {
+        let pts = START + i as i64 * 1_000_000 / FPS;
+        writer.add_frame(data, pts, *key).unwrap();
+        while let Some((n, frame)) = sound_at.peek() {
+            let sound_pts = START + *n as i64 * 1024 * 1_000_000 / 48_000;
+            if sound_pts > pts {
+                break;
+            }
+            writer.add_sound(&sound, frame, sound_pts).unwrap();
+            sound_at.next();
+        }
+    }
+    // Dies: no index. The file's last bytes and half a journal record never
+    // made it either.
+    drop(writer);
+    let len = std::fs::metadata(&out).unwrap().len();
+    File::options()
+        .write(true)
+        .open(&out)
+        .unwrap()
+        .set_len(len - 3000)
+        .unwrap();
+    let journal_len = std::fs::metadata(&journal).unwrap().len();
+    File::options()
+        .write(true)
+        .open(&journal)
+        .unwrap()
+        .set_len(journal_len - 5)
+        .unwrap();
+    let unplayable = Command::new("ffprobe").arg(&out).output().unwrap();
+    assert!(!unplayable.status.success(), "it played before recovery");
+
+    let kept = tawam_core::mp4::recover(
+        File::options().read(true).write(true).open(&out).unwrap(),
+        File::open(&journal).unwrap(),
+    )
+    .unwrap();
+    assert!((50..60).contains(&kept), "{kept} frames kept");
+
+    let probe = Command::new("ffprobe")
+        .args(["-v", "error", "-count_frames"])
+        .args([
+            "-show_entries",
+            "stream=codec_name,nb_read_frames",
+            "-of",
+            "default=noprint_wrappers=1",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&probe.stdout);
+    assert!(
+        probe.status.success() && probe.stderr.is_empty(),
+        "ffprobe: {}",
+        String::from_utf8_lossy(&probe.stderr)
+    );
+    assert!(text.contains("codec_name=h264"), "{text}");
+    assert!(text.contains("codec_name=aac"), "{text}");
+    assert!(text.contains(&format!("nb_read_frames={kept}")), "{text}");
+    // Decodes to the end with no complaint.
+    let decoded = Command::new("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(&out)
+        .args(["-f", "null", "-"])
+        .output()
+        .unwrap();
+    assert!(
+        decoded.status.success() && decoded.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&decoded.stderr)
+    );
+}

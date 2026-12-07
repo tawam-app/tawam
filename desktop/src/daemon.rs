@@ -338,11 +338,20 @@ impl Daemon {
         let id = parse_id(id)?;
         match self.hub.desktop().confirm(&id) {
             Ok(true) => {
-                // Confirmed while connected: files can flow now.
-                if self.connected.lock().expect("lock").contains(&id)
-                    && let Some(engine) = self.engine(id)
-                {
-                    engine.connected();
+                // Allowed while connected: data flows from now, so each side
+                // sends what it sends on connecting, which the other dropped.
+                if self.connected.lock().expect("lock").contains(&id) {
+                    self.hub.send(&id, Body::Allowed(v1::Allowed {}));
+                    if let Some(engine) = self.engine(id) {
+                        engine.connected();
+                    }
+                    if self.settings().dnd_mirror
+                        && let Some(body) = self.dnd_mirror.lock().expect("lock").connected()
+                    {
+                        self.hub.send(&id, body);
+                    }
+                    self.media_connected(id);
+                    self.send_power_info(Some(id));
                 }
                 self.changed();
                 Ok(())
@@ -971,6 +980,7 @@ impl Daemon {
             receive_dir,
             bus,
         });
+        self.recover_recordings();
         // Every phone's engine now, so sends kept from before a restart show
         // (waiting, until their phone is back).
         let desktop = self.hub.desktop();

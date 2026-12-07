@@ -32,6 +32,7 @@ message Envelope {
     PairCodeReply pair_code_reply = 23;
     Unpair unpair = 24;
     PairCodeConfirm pair_code_confirm = 25;
+    Allowed allowed = 26;
 
     NotificationPosted notification_posted = 30;
     NotificationRemoved notification_removed = 31;
@@ -151,6 +152,12 @@ message PairCodeConfirm {
 
 // Either side: "I've forgotten you". The receiver forgets the sender too.
 message Unpair {}
+
+// Desktop -> phone: the desktop's user allowed this newly paired phone while
+// it was connected. The desktop drops a phone's messages until then, so the
+// phone sends again what it sends on connecting (battery, controls, DND,
+// media players), and app icons with its next notifications.
+message Allowed {}
 
 // Phone -> desktop: a notification was posted, or updated (same key: replace
 // it). State-like: one posted while disconnected is sent on reconnect if it's

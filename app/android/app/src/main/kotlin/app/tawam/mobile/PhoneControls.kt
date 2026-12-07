@@ -36,6 +36,11 @@ object PhoneControls {
     private const val RING_FOR_MS = 60_000L
     private const val BRIGHTNESS_MAX = 255
 
+    // The alarm volume from before ringing, kept on disk until it's put back,
+    // so the app being killed while ringing doesn't leave it at full.
+    private const val PREFS = "phone_controls"
+    private const val PREF_ALARM_BEFORE = "alarm_volume_before"
+
     // Listener.onPhoneControl kinds.
     private const val KIND_RING = 0
     private const val KIND_RINGER = 1
@@ -116,7 +121,31 @@ object PhoneControls {
             null
         }
         if (torchCamera != null) cameras.registerTorchCallback(torchCallback, main)
+        putBackAlarmVolume(app)
         report(app)
+    }
+
+    /**
+     * The app was killed while ringing, so [stopRing] never ran: the alarm
+     * volume goes back to what it was, unless the user has changed it since,
+     * and the ringing notification goes.
+     */
+    private fun putBackAlarmVolume(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (player != null || !prefs.contains(PREF_ALARM_BEFORE)) return
+        val before = prefs.getInt(PREF_ALARM_BEFORE, 0)
+        val audio = context.getSystemService(AudioManager::class.java)
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+        if (audio.getStreamVolume(AudioManager.STREAM_ALARM) == max) {
+            try {
+                audio.setStreamVolume(AudioManager.STREAM_ALARM, before, 0)
+                Log.i(TAG, "put the alarm volume back after ringing was cut off")
+            } catch (e: SecurityException) {
+                Log.w(TAG, "can't put the alarm volume back", e)
+            }
+        }
+        prefs.edit().remove(PREF_ALARM_BEFORE).commit()
+        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
     }
 
     fun stop(context: Context) {
@@ -224,6 +253,10 @@ object PhoneControls {
             ?: return
         try {
             val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
+            // On disk before it's raised: if the app dies now, the next
+            // start puts it back.
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putInt(PREF_ALARM_BEFORE, before).commit()
             audio.setStreamVolume(
                 AudioManager.STREAM_ALARM,
                 audio.getStreamMaxVolume(AudioManager.STREAM_ALARM),
@@ -272,6 +305,8 @@ object PhoneControls {
             }
         }
         alarmVolumeBefore = null
+        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .remove(PREF_ALARM_BEFORE).commit()
         app.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         report(app)
     }

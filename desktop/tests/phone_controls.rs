@@ -92,6 +92,11 @@ struct Setup {
 }
 
 async fn setup() -> Setup {
+    setup_with(true).await
+}
+
+/// `confirm`: whether the desktop's user allows the phone before it connects.
+async fn setup_with(confirm: bool) -> Setup {
     let bus = PrivateBus::start();
     let summaries = Arc::new(Mutex::new(Vec::new()));
     let services = bus.connect().await;
@@ -155,7 +160,9 @@ async fn setup() -> Setup {
     let phone_id = phone.id().to_hex();
     let (peer, session) = phone.pair_with_code(addr, &code).await.unwrap();
     session.close().await;
-    daemon.confirm(&phone_id).unwrap();
+    if confirm {
+        daemon.confirm(&phone_id).unwrap();
+    }
     let link = PhoneLink::spawn(
         phone.clone(),
         peer.id,
@@ -234,6 +241,37 @@ async fn battery_shows_and_alerts_once() {
     }));
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(battery().await, 19);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn allowing_a_connected_phone_tells_it() {
+    let mut s = setup_with(false).await;
+    // Dropped: the phone isn't allowed yet. It sends the battery only on a
+    // change, so it has to hear when it is.
+    s.link.send(Body::BatteryStatus(v1::BatteryStatus {
+        percent: 15,
+        charging: false,
+    }));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let device = s.client.get_state().await.unwrap().devices.remove(0);
+    assert!(!device.confirmed);
+    assert_eq!(device.battery, -1);
+
+    s.client.confirm(&s.phone_id).await.unwrap();
+    next(&mut s.link, |body| match body {
+        Body::Allowed(_) => Some(()),
+        _ => None,
+    })
+    .await;
+    s.link.send(Body::BatteryStatus(v1::BatteryStatus {
+        percent: 15,
+        charging: false,
+    }));
+    eventually("the battery shows", async || {
+        let device = s.client.get_state().await.unwrap().devices.remove(0);
+        (device.battery == 15).then_some(())
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

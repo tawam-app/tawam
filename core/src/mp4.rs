@@ -2,8 +2,14 @@
 //! if there's sound, as they arrive and without decoding them. The frames go
 //! straight into the file; the index (`moov`) goes after them when the
 //! recording finishes.
+//!
+//! A writer can also keep a journal: each frame's size and time, in a file of
+//! its own. If the program dies before [`Mp4Writer::finish`], [`recover`]
+//! rebuilds the index from it, and the file plays up to the last frame that
+//! reached the disk.
 
-use std::io::{self, Seek, SeekFrom, Write};
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
 use crate::media::SoundConfig;
 
@@ -56,6 +62,22 @@ fn nal_type(unit: &[u8]) -> u8 {
 const NAL_SPS: u8 = 7;
 const NAL_PPS: u8 = 8;
 const NAL_AUD: u8 = 9;
+
+/// Where `mdat`'s 64-bit size is: after `ftyp` (32 bytes) and `mdat`'s own
+/// first 8.
+const MDAT_SIZE_AT: u64 = 40;
+/// Where the frames start.
+const FIRST_DATA_AT: u64 = 48;
+
+/// The journal's first bytes, with its version.
+const JOURNAL_MAGIC: &[u8; 9] = b"TAWAMIDX1";
+const JOURNAL_FRAME: u8 = b'V';
+const JOURNAL_SOUND_CONFIG: u8 = b'S';
+const JOURNAL_SOUND: u8 = b'A';
+
+/// The journal and the file are flushed at least this often, in the stream's
+/// time, so dying loses about this much.
+const FLUSH_EVERY_US: i64 = 1_000_000;
 
 /// The stream's parameters, from a config packet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -177,6 +199,8 @@ pub struct Mp4Writer<W: Write + Seek> {
     sound: Option<Sound>,
     /// The last frame in the file was the sound's.
     last_was_sound: bool,
+    journal: Option<Box<dyn Write + Send>>,
+    flushed_at_us: Option<i64>,
 }
 
 impl<W: Write + Seek> Mp4Writer<W> {
@@ -193,24 +217,79 @@ impl<W: Write + Seek> Mp4Writer<W> {
         let mdat_size_at = out.stream_position()?;
         out.write_all(&0u64.to_be_bytes())?;
         let first_data_at = out.stream_position()?;
-        Ok(Self {
+        debug_assert_eq!((mdat_size_at, first_data_at), (MDAT_SIZE_AT, FIRST_DATA_AT));
+        Ok(Self::resumed(out, config))
+    }
+
+    /// Like [`Self::new`], and keeps a journal in `journal` that [`recover`]
+    /// can rebuild the index from. The caller deletes it after
+    /// [`Self::finish`].
+    pub fn with_journal(
+        out: W,
+        config: Config,
+        mut journal: Box<dyn Write + Send>,
+    ) -> io::Result<Self> {
+        let mut head = JOURNAL_MAGIC.to_vec();
+        head.extend_from_slice(&config.width.to_be_bytes());
+        head.extend_from_slice(&config.height.to_be_bytes());
+        for set in [&config.sps, &config.pps] {
+            head.extend_from_slice(&(set.len() as u16).to_be_bytes());
+            head.extend_from_slice(set);
+        }
+        journal.write_all(&head)?;
+        journal.flush()?;
+        let mut writer = Self::new(out, config)?;
+        writer.journal = Some(journal);
+        Ok(writer)
+    }
+
+    /// The state for a file whose header is already written.
+    fn resumed(out: W, config: Config) -> Self {
+        Self {
             out,
             config,
-            mdat_size_at,
+            mdat_size_at: MDAT_SIZE_AT,
             written: 0,
-            first_data_at,
+            first_data_at: FIRST_DATA_AT,
             video: Track::default(),
             keyframes: Vec::new(),
             first_pts_us: None,
             sound: None,
             last_was_sound: false,
-        })
+            journal: None,
+            flushed_at_us: None,
+        }
+    }
+
+    fn journal(&mut self, record: &[u8]) -> io::Result<()> {
+        match &mut self.journal {
+            Some(journal) => journal.write_all(record),
+            None => Ok(()),
+        }
+    }
+
+    /// Now and then, the frames and then the journal go to the disk, so the
+    /// journal never says more than the file holds for long.
+    fn maybe_flush(&mut self, pts_us: i64) -> io::Result<()> {
+        if self.journal.is_none() {
+            return Ok(());
+        }
+        let due = self
+            .flushed_at_us
+            .is_none_or(|at| pts_us.saturating_sub(at) >= FLUSH_EVERY_US || pts_us < at);
+        if due {
+            self.out.flush()?;
+            if let Some(journal) = &mut self.journal {
+                journal.flush()?;
+            }
+            self.flushed_at_us = Some(pts_us);
+        }
+        Ok(())
     }
 
     /// Adds one frame (Annex B). The first must be a keyframe, which the
     /// caller waits for.
     pub fn add_frame(&mut self, data: &[u8], pts_us: i64, keyframe: bool) -> io::Result<()> {
-        let at = self.first_data_at + self.written;
         let mut size = 0u32;
         for unit in nal_units(data) {
             if matches!(nal_type(unit), NAL_SPS | NAL_PPS | NAL_AUD) {
@@ -225,6 +304,18 @@ impl<W: Write + Seek> Mp4Writer<W> {
         if size == 0 {
             return Ok(());
         }
+        self.index_frame(size, pts_us, keyframe);
+        let mut record = vec![JOURNAL_FRAME];
+        record.extend_from_slice(&size.to_be_bytes());
+        record.extend_from_slice(&pts_us.to_be_bytes());
+        record.push(keyframe as u8);
+        self.journal(&record)?;
+        self.maybe_flush(pts_us)
+    }
+
+    /// A frame of `size` bytes went in after the others.
+    fn index_frame(&mut self, size: u32, pts_us: i64, keyframe: bool) {
+        let at = self.first_data_at + self.written;
         let delta = self.video.last_pts_us.map(|last| {
             // Dropped frames only stretch this; a clock going back mustn't
             // make a negative one.
@@ -238,26 +329,51 @@ impl<W: Write + Seek> Mp4Writer<W> {
             self.keyframes.push(self.video.sizes.len() as u32);
         }
         self.written += size as u64;
-        Ok(())
     }
 
     /// Adds one raw AAC frame, on the same clock as the picture's. Sound from
     /// before the file's first picture has nothing to go with, and is left
     /// out. The file has one sound format: another one's frames are too.
     pub fn add_sound(&mut self, config: &SoundConfig, data: &[u8], pts_us: i64) -> io::Result<()> {
-        let Some(first_pts_us) = self.first_pts_us.filter(|&first| pts_us >= first) else {
+        let started = self.sound.is_some();
+        if !self.takes_sound(config, pts_us) {
             return Ok(());
+        }
+        if !started {
+            let mut record = vec![JOURNAL_SOUND_CONFIG, config.raw.len() as u8];
+            record.extend_from_slice(&config.raw);
+            self.journal(&record)?;
+        }
+        let size = u32::try_from(data.len())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "sound frame too long"))?;
+        self.out.write_all(data)?;
+        self.index_sound(size, pts_us);
+        let mut record = vec![JOURNAL_SOUND];
+        record.extend_from_slice(&size.to_be_bytes());
+        record.extend_from_slice(&pts_us.to_be_bytes());
+        self.journal(&record)?;
+        self.maybe_flush(pts_us)
+    }
+
+    /// Whether a sound frame belongs in the file; the first one starts the
+    /// sound's track.
+    fn takes_sound(&mut self, config: &SoundConfig, pts_us: i64) -> bool {
+        let Some(first_pts_us) = self.first_pts_us.filter(|&first| pts_us >= first) else {
+            return false;
         };
         let sound = self.sound.get_or_insert_with(|| Sound {
             config: config.clone(),
             track: Track::default(),
             starts_after_us: pts_us.saturating_sub(first_pts_us),
         });
-        if sound.config != *config {
-            return Ok(());
-        }
-        let size = u32::try_from(data.len())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "sound frame too long"))?;
+        sound.config == *config
+    }
+
+    /// A sound frame of `size` bytes went in after the others.
+    fn index_sound(&mut self, size: u32, pts_us: i64) {
+        let Some(sound) = &mut self.sound else {
+            return;
+        };
         let rate = sound.config.rate() as i128;
         let delta = sound.track.last_pts_us.map(|last| {
             let ticks = pts_us.saturating_sub(last) as i128 * rate / 1_000_000;
@@ -270,13 +386,11 @@ impl<W: Write + Seek> Mp4Writer<W> {
             }
         });
         let at = self.first_data_at + self.written;
-        self.out.write_all(data)?;
         sound
             .track
             .add(at, size, delta, pts_us, !self.last_was_sound);
         self.last_was_sound = true;
         self.written += size as u64;
-        Ok(())
     }
 
     /// How many frames of picture are in it.
@@ -286,6 +400,9 @@ impl<W: Write + Seek> Mp4Writer<W> {
 
     /// Writes the index and hands back the output.
     pub fn finish(mut self) -> io::Result<W> {
+        if let Some(journal) = &mut self.journal {
+            journal.flush()?;
+        }
         self.out.flush()?;
         let moov = self.moov();
         self.out.write_all(&moov)?;
@@ -488,6 +605,127 @@ fn sound_stsd(config: &SoundConfig) -> Vec<u8> {
 }
 
 /// Every frame is in this file.
+/// Makes a recording that was never finished playable, from its journal (see
+/// [`Mp4Writer::with_journal`]): frames the journal names that are all in the
+/// file are kept, anything after them is cut off, and the index goes after
+/// them. Returns how many frames of picture it has; with none (or if it died
+/// before anything reached the disk), the file is left as it was, for the
+/// caller to delete.
+pub fn recover(mut file: File, mut journal: impl Read) -> io::Result<usize> {
+    let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, what.to_string());
+    let mut journal_bytes = Vec::new();
+    journal.read_to_end(&mut journal_bytes)?;
+    // Died before anything reached the disk.
+    if journal_bytes.is_empty() || file.metadata()?.len() < FIRST_DATA_AT {
+        return Ok(0);
+    }
+    let mut j = Reader(&journal_bytes);
+    if j.take(JOURNAL_MAGIC.len()) != Some(&JOURNAL_MAGIC[..]) {
+        return Err(bad("not a recording's journal"));
+    }
+    let (Some(width), Some(height)) = (j.u32(), j.u32()) else {
+        return Err(bad("the journal is cut short"));
+    };
+    let mut sets = Vec::new();
+    for _ in 0..2 {
+        let set = j.u16().and_then(|len| j.take(len as usize));
+        sets.push(set.ok_or_else(|| bad("the journal is cut short"))?.to_vec());
+    }
+    let pps = sets.pop().unwrap_or_default();
+    let sps = sets.pop().unwrap_or_default();
+    let config = Config {
+        sps,
+        pps,
+        width,
+        height,
+    };
+
+    let mut head = [0u8; FIRST_DATA_AT as usize];
+    file.seek(SeekFrom::Start(0))?;
+    file.read_exact(&mut head)
+        .map_err(|_| bad("not a recording"))?;
+    if &head[4..8] != b"ftyp" || &head[36..40] != b"mdat" {
+        return Err(bad("not a recording"));
+    }
+    let data_len = file.metadata()?.len().saturating_sub(FIRST_DATA_AT);
+
+    let mut writer = Mp4Writer::resumed(file, config);
+    let mut sound_config = None;
+    // Up to the first record that's cut short, or whose frame isn't all there.
+    while let Some(kind) = j.u8() {
+        match kind {
+            JOURNAL_FRAME => {
+                let (Some(size), Some(pts_us), Some(keyframe)) = (j.u32(), j.i64(), j.u8()) else {
+                    break;
+                };
+                if writer.written + size as u64 > data_len {
+                    break;
+                }
+                writer.index_frame(size, pts_us, keyframe != 0);
+            }
+            JOURNAL_SOUND_CONFIG => {
+                let Some(raw) = j.u8().and_then(|len| j.take(len as usize)) else {
+                    break;
+                };
+                sound_config = SoundConfig::parse(raw);
+            }
+            JOURNAL_SOUND => {
+                let (Some(size), Some(pts_us)) = (j.u32(), j.i64()) else {
+                    break;
+                };
+                if writer.written + size as u64 > data_len {
+                    break;
+                }
+                let Some(config) = &sound_config else {
+                    return Err(bad("sound in the journal without its format"));
+                };
+                if !writer.takes_sound(config, pts_us) {
+                    return Err(bad("the journal doesn't match its recording"));
+                }
+                writer.index_sound(size, pts_us);
+            }
+            _ => return Err(bad("the journal doesn't match its recording")),
+        }
+    }
+    let frames = writer.frames();
+    if frames == 0 {
+        return Ok(0);
+    }
+    let end = FIRST_DATA_AT + writer.written;
+    writer.out.set_len(end)?;
+    writer.out.seek(SeekFrom::Start(end))?;
+    let file = writer.finish()?;
+    file.sync_all()?;
+    Ok(frames)
+}
+
+/// Reads a journal from the front.
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (taken, rest) = self.0.split_at_checked(n)?;
+        self.0 = rest;
+        Some(taken)
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        self.take(2).map(|b| u16::from_be_bytes([b[0], b[1]]))
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        self.take(4)?.try_into().ok().map(u32::from_be_bytes)
+    }
+
+    fn i64(&mut self) -> Option<i64> {
+        self.take(8)?.try_into().ok().map(i64::from_be_bytes)
+    }
+}
+
 fn dinf() -> Vec<u8> {
     let url = boxed(b"url ", &[0, 0, 0, 1]);
     let mut dref = vec![0; 4];
