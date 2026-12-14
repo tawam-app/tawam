@@ -24,6 +24,11 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   /// unknown (not Android).
   bool? _serviceOn;
 
+  /// Android refused the camera, or the sound's "microphone", for good:
+  /// the switch shows off, with the way to allow it.
+  var _cameraBlocked = false;
+  var _soundBlocked = false;
+
   @override
   void initState() {
     super.initState();
@@ -60,8 +65,17 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   }
 
   Future<void> _checkService() async {
-    final on = await AndroidSystem.isControlServiceOn();
-    if (mounted) setState(() => _serviceOn = on);
+    final (on, camera, sound) = await (
+      AndroidSystem.isControlServiceOn(),
+      AndroidSystem.permissionState(AndroidPermission.camera),
+      AndroidSystem.permissionState(AndroidPermission.sound),
+    ).wait;
+    if (!mounted) return;
+    setState(() {
+      _serviceOn = on;
+      _cameraBlocked = camera == PermissionState.blocked;
+      _soundBlocked = sound == PermissionState.blocked;
+    });
   }
 
   Future<void> _set(bool v) async {
@@ -181,11 +195,18 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
                 'or newer. Android calls its permission “microphone”, but '
                 'Tawam never uses the microphone.',
               ),
-              value: (_enabled ?? false) && (_sound ?? false),
-              onChanged: _sound == null || !(_enabled ?? false)
+              value: (_enabled ?? false) && (_sound ?? false) && !_soundBlocked,
+              onChanged: _sound == null || !(_enabled ?? false) || _soundBlocked
                   ? null
                   : _setSound,
             ),
+            if ((_enabled ?? false) && (_sound ?? false) && _soundBlocked)
+              const _Blocked(
+                key: Key('phone-sound-blocked'),
+                text:
+                    'Android doesn’t allow it: Tawam needs the permission '
+                    'Android calls “microphone” (in App info, Permissions).',
+              ),
             SwitchListTile(
               key: const Key('phone-control'),
               title: const Text('Let your desktop control this screen'),
@@ -215,12 +236,36 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
               subtitle: const Text(
                 'As a webcam for its video calls; you say yes here each time',
               ),
-              value: _camera ?? false,
-              onChanged: _camera == null ? null : _setCamera,
+              value: (_camera ?? false) && !_cameraBlocked,
+              onChanged: _camera == null || _cameraBlocked ? null : _setCamera,
             ),
+            if ((_camera ?? false) && _cameraBlocked)
+              const _Blocked(
+                key: Key('phone-camera-blocked'),
+                text:
+                    'Android doesn’t allow the camera. Allow it in App info, '
+                    'under Permissions.',
+              ),
           ],
         ),
       ),
     );
   }
+}
+
+/// A feature that's on, but Android refused its permission for good.
+class _Blocked extends StatelessWidget {
+  const _Blocked({super.key, required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: const Icon(Icons.block_rounded),
+    subtitle: Text(text),
+    trailing: const TextButton(
+      onPressed: AndroidSystem.openAppInfo,
+      child: Text('Allow'),
+    ),
+  );
 }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/connection.dart';
 import 'package:tawam/src/desktop_setup.dart';
+import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/qr_view.dart';
 import 'package:tawam/src/rust/api/phone.dart';
@@ -162,43 +163,16 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
         skip: 'Not now',
         onSkip: _next,
       ),
-      OnboardingStep.notify => _Page(
+      OnboardingStep.notify => _Page.explaining(
+        Explanation.notify,
         key: const Key('onboarding-notify'),
-        title: 'Show that Tawam is connected',
-        body: const [
-          'Tawam keeps a quiet notification while it’s running, with a '
-              'button to send your clipboard. File transfers show their '
-              'progress there, and links and numbers from your desktop wait '
-              'there for a tap.',
-          'Android asks you to allow notifications. Without them Tawam still '
-              'connects, but can’t show you what arrives.',
-        ],
-        action: 'Allow',
         onAction: AndroidSystem.requestNotificationPermission,
         skip: 'Not now',
         onSkip: _next,
       ),
-      OnboardingStep.access => _Page(
+      OnboardingStep.access => _Page.explaining(
+        Explanation.access(desktop: desktop, mayRestrict: _mayRestrict),
         key: const Key('onboarding-access'),
-        title: 'Your notifications on $desktop',
-        body: [
-          'See, answer and dismiss your phone’s notifications from your '
-              'desktop. For that, Tawam reads the notifications your apps '
-              'show: the app, the title, the text and its reply buttons.',
-          'They go only to your paired desktop, over your own network, '
-              'encrypted. Tawam keeps none of them and sends them nowhere '
-              'else. Password managers, banking apps and one-time codes stay '
-              'hidden unless you show them.',
-          if (_mayRestrict)
-            'Android asks you to let Tawam read notifications. Greyed out? '
-                'Open App info, tap ⋮, choose “Allow restricted settings”, '
-                'then try again.'
-          else
-            'Android asks you to let Tawam read notifications.',
-          'Not now turns this off. Turn it on in Settings any time, and off '
-              'there or in Android’s settings.',
-        ],
-        action: 'Allow',
         onAction: AndroidSystem.requestNotificationAccess,
         extra: _mayRestrict
             ? const TextButton(
@@ -209,16 +183,9 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
         skip: 'Not now',
         onSkip: _declineAccess,
       ),
-      OnboardingStep.battery => _Page(
+      OnboardingStep.battery => _Page.explaining(
+        Explanation.battery,
         key: const Key('onboarding-battery'),
-        title: 'Keep the connection open',
-        body: const [
-          'Android may pause Tawam to save battery, which drops the '
-              'connection. Keeping one connection open uses very little.',
-          'Some phones need more than this; the tips say what. Not now: '
-              'Tawam connects while you use it, and Settings asks again.',
-        ],
-        action: 'Allow',
         onAction: () async {
           await AndroidSystem.requestBatteryExemption();
           await _skipAllowed();
@@ -408,6 +375,19 @@ class _Page extends StatelessWidget {
     this.skip = 'Skip',
     this.onSkip,
   });
+
+  /// A permission's page: the words Settings uses too (explain.dart).
+  _Page.explaining(
+    Explanation explanation, {
+    super.key,
+    required this.onAction,
+    this.extra,
+    this.skip = 'Skip',
+    this.onSkip,
+  }) : title = explanation.title,
+       body = explanation.body,
+       action = explanation.action,
+       content = null;
 
   final String title;
   final List<String> body;

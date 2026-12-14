@@ -20,7 +20,12 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private companion object {
         const val PICK_FILES = 7
+        const val ASK_PERMISSION = 8
     }
+
+    /** Waiting on Android's answer to "requestPermission". */
+    private var asking: MethodChannel.Result? = null
+    private var askingFor: String? = null
 
     private var multicastLock: WifiManager.MulticastLock? = null
 
@@ -40,6 +45,37 @@ class MainActivity : FlutterActivity() {
                             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
                             PackageManager.PERMISSION_GRANTED,
                     )
+                    // "granted", "ask" or "blocked" (Permissions.kt).
+                    "notificationState" -> result.success(Permissions.notificationState(this))
+                    "openNotificationSettings" -> {
+                        open(Permissions.notificationSettings(this))
+                        result.success(null)
+                    }
+                    // "camera" or "sound": "granted", "ask" or "blocked".
+                    "permissionState" -> {
+                        val permission = Permissions.named(call.arguments as String)
+                        if (permission == null) {
+                            result.notImplemented()
+                        } else {
+                            result.success(Permissions.state(this, permission))
+                        }
+                    }
+                    // Android's dialog, after Tawam's explanation; answers with
+                    // the state after it.
+                    "requestPermission" -> {
+                        val permission = Permissions.named(call.arguments as String)
+                        when {
+                            permission == null -> result.notImplemented()
+                            Permissions.state(this, permission) != Permissions.ASK || asking != null ->
+                                result.success(Permissions.state(this, permission))
+                            else -> {
+                                asking = result
+                                askingFor = permission
+                                Permissions.markAsked(this, permission)
+                                requestPermissions(arrayOf(permission), ASK_PERMISSION)
+                            }
+                        }
+                    }
                     "holdMulticast" -> {
                         holdMulticast(call.arguments as Boolean)
                         result.success(null)
@@ -169,6 +205,16 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != ASK_PERMISSION) return
+        val result = asking ?: return
+        val permission = askingFor ?: return
+        asking = null
+        askingFor = null
+        result.success(Permissions.state(this, permission))
+    }
+
     override fun onDestroy() {
         holdMulticast(false)
         super.onDestroy()
@@ -178,6 +224,7 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val permission = Manifest.permission.POST_NOTIFICATIONS
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            Permissions.markAsked(this, permission)
             requestPermissions(arrayOf(permission), 0)
         }
     }

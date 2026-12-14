@@ -1,5 +1,27 @@
 import 'package:flutter/services.dart';
 
+/// Where an Android permission stands (Permissions.kt).
+enum PermissionState {
+  granted,
+
+  /// Android will show its dialog.
+  ask,
+
+  /// Refused for good: only App info (or Android's notification settings)
+  /// can allow it now.
+  blocked;
+
+  static PermissionState? parse(String? name) => switch (name) {
+    'granted' => granted,
+    'ask' => ask,
+    'blocked' => blocked,
+    _ => null,
+  };
+}
+
+/// A runtime permission Tawam asks for at the moment of use.
+enum AndroidPermission { camera, sound }
+
 /// Android-only helpers (MainActivity.kt, channel `app.tawam/system`). On
 /// other platforms they do nothing and return null.
 abstract final class AndroidSystem {
@@ -48,6 +70,32 @@ abstract final class AndroidSystem {
   /// Opens Android's page for allowing notification access.
   static Future<void> requestNotificationAccess() =>
       _call<void>('requestNotificationAccess');
+
+  /// Where `permission` stands; null off Android.
+  static Future<PermissionState?> permissionState(
+    AndroidPermission permission,
+  ) => _call<String>(
+    'permissionState',
+    permission.name,
+  ).then(PermissionState.parse);
+
+  /// Android's dialog for `permission` (after Tawam's explanation), if it
+  /// still shows one; the state after it.
+  static Future<PermissionState?> requestPermission(
+    AndroidPermission permission,
+  ) => _call<String>(
+    'requestPermission',
+    permission.name,
+  ).then(PermissionState.parse);
+
+  /// Whether Tawam's own notifications show: blocked when they're turned off
+  /// for the app, or refused for good on Android 13+; null off Android.
+  static Future<PermissionState?> notificationState() =>
+      _call<String>('notificationState').then(PermissionState.parse);
+
+  /// Android's page for Tawam's notifications.
+  static Future<void> openNotificationSettings() =>
+      _call<void>('openNotificationSettings');
 
   /// Opens Tawam's App info page (for "Allow restricted settings").
   static Future<void> openAppInfo() => _call<void>('openAppInfo');

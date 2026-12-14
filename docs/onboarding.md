@@ -172,12 +172,13 @@ Ticked as each lands. Tests on real devices stay unticked until tried.
 - [ ] Tried on a real phone: Android 8, 13+, 15
 
 ### O2. Phone: ask at the moment of use
-- [ ] Camera (webcam): explanation before Android's prompt; denied twice → App info
-- [ ] Scan QR: explanation before Android's prompt; "Pair by code" on deny
-- [ ] Screen sharing: first ask from the desktop explains before the system consent
-- [ ] A feature on but its permission revoked in Android shows off, with "Allow", in its card
-- [ ] Turning a feature on in Settings shows the same explanation as onboarding (shared widget)
-- [ ] Notifications off (`POST_NOTIFICATIONS` denied): banner on the home screen
+- [x] Camera (webcam): explanation before Android's prompt; refused for good → App info (`Permissions.kt`: asked before, still denied, no rationale from Android)
+- [x] Scan QR: explanation before Android's prompt; "Pair by code" beside it; App info once refused for good
+- [x] Screen sharing: first ask from the desktop explains before the system consent (and again when it asks for the phone's sound, Android 10+)
+- [x] A feature on but its permission revoked in Android shows off, with "Allow", in its card (camera, sound)
+- [x] Turning a feature on in Settings shows the same explanation as onboarding (`explain.dart`: notifications, notification access, battery)
+- [x] Notifications off (turned off, or `POST_NOTIFICATIONS` refused): banner on the home screen, Android's dialog or its settings page
+- [x] Tried on Android 8 (Huawei): webcam explain, deny, App info; camera switch off when blocked and back on when allowed; screen-share explained once, skipped after · [ ] QR scan, notifications banner, Android 13+
 
 ### O3. Android builds for Play
 - [ ] `play` and `full` product flavors (F-Droid and GitHub use `full`)

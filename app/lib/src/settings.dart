@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/clipboard_card.dart';
 import 'package:tawam/src/controls_card.dart';
 import 'package:tawam/src/diagnostics.dart';
@@ -331,7 +332,7 @@ class _BatteryTileState extends State<_BatteryTile> {
             trailing: unrestricted == false
                 ? TextButton(
                     onPressed: () async {
-                      await AndroidSystem.requestBatteryExemption();
+                      await askToRunInBackground(context);
                       await _check();
                     },
                     child: const Text('Allow'),

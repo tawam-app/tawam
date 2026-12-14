@@ -385,20 +385,50 @@ object PhoneCamera {
 }
 
 /**
- * Opened from the notification: asks for the camera permission if Tawam
- * doesn't have it, then starts the camera while it's in front; invisible
- * itself.
+ * Opened from the notification: starts the camera while it's in front. The
+ * first time, Tawam says what the camera is for before Android asks for it;
+ * once Android won't ask again, it points to App info. Invisible itself but
+ * for those dialogs.
  */
 class CameraActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            PhoneCamera.begin(applicationContext)
-            finish()
-        } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST)
+        val desktop = PhoneCamera.desktopName.ifEmpty { getString(R.string.your_desktop) }
+        when (Permissions.state(this, Manifest.permission.CAMERA)) {
+            Permissions.GRANTED -> {
+                PhoneCamera.begin(applicationContext)
+                finish()
+            }
+            Permissions.BLOCKED -> Permissions.explain(
+                this,
+                getString(R.string.camera_explain_title, desktop),
+                getString(R.string.camera_blocked_text),
+                getString(R.string.app_info),
+                onGo = {
+                    PhoneCamera.declined(this)
+                    startActivity(Permissions.appInfo(this))
+                    finish()
+                },
+                onNo = { decline() },
+            )
+            else -> Permissions.explain(
+                this,
+                getString(R.string.camera_explain_title, desktop),
+                getString(R.string.camera_explain_text, desktop),
+                getString(R.string.allow),
+                onGo = {
+                    Permissions.markAsked(this, Manifest.permission.CAMERA)
+                    requestPermissions(arrayOf(Manifest.permission.CAMERA), REQUEST)
+                },
+                onNo = { decline() },
+            )
         }
+    }
+
+    private fun decline() {
+        PhoneCamera.declined(this)
+        finish()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {

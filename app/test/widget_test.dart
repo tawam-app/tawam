@@ -26,6 +26,7 @@ import 'package:tawam/src/reply_window.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/rust/frb_generated.dart';
+import 'package:tawam/src/scan_screen.dart';
 import 'package:tawam/src/time_ago.dart';
 
 import 'fakes.dart';
@@ -44,6 +45,12 @@ void main() {
   bool? notificationAccess;
   bool? makerSettings;
   String? startError;
+  // Where Android stands on Tawam's notifications, the camera and the
+  // sound's permission (Permissions.kt), and the camera after its dialog.
+  var notificationState = 'granted';
+  var cameraPermission = 'granted';
+  var soundPermission = 'granted';
+  var cameraAfterAsking = 'granted';
   final filesDir = Directory.systemTemp.createTempSync('tawam-files-');
   final setup = FakeSetup();
   setUpAll(() {
@@ -68,6 +75,11 @@ void main() {
             'filesDir' => filesDir.path,
             'startError' => startError,
             'isControlServiceOn' => false,
+            'notificationState' => notificationState,
+            'permissionState' =>
+              call.arguments == 'camera' ? cameraPermission : soundPermission,
+            'requestPermission' => cameraAfterAsking,
+            'mayRestrictSettings' => false,
             'networkInfo' => {
               'lan': true,
               'vpn': false,
@@ -91,6 +103,10 @@ void main() {
     api.calls.clear();
     system.clear();
     startError = null;
+    notificationState = 'granted';
+    cameraPermission = 'granted';
+    soundPermission = 'granted';
+    cameraAfterAsking = 'granted';
   });
 
   test('formatBytes', () {
@@ -1970,6 +1986,48 @@ void main() {
       expect(api.calls, ['camera false']);
       api.camera = true;
     });
+
+    testWidgets('a permission refused for good shows off, with Allow', (
+      tester,
+    ) async {
+      api.camera = true;
+      api.screenMirror = true;
+      api.screenSound = true;
+      cameraPermission = 'blocked';
+      soundPermission = 'blocked';
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: PhoneMirrorCard())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final key in ['phone-camera', 'phone-sound']) {
+        final tile = tester.widget<SwitchListTile>(find.byKey(Key(key)));
+        expect(tile.value, isFalse, reason: key);
+        expect(tile.onChanged, isNull, reason: key);
+        expect(find.byKey(Key('$key-blocked')), findsOneWidget);
+      }
+      final allow = find.descendant(
+        of: find.byKey(const Key('phone-camera-blocked')),
+        matching: find.text('Allow'),
+      );
+      await tester.ensureVisible(allow);
+      await tester.pumpAndSettle();
+      await tester.tap(allow);
+      expect(system, contains('openAppInfo'));
+      // Allowed in App info and back: the switch is on again.
+      cameraPermission = 'granted';
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SwitchListTile>(find.byKey(const Key('phone-camera')))
+            .value,
+        isTrue,
+      );
+      expect(find.byKey(const Key('phone-camera-blocked')), findsNothing);
+    });
   });
 
   group('phone notifications', () {
@@ -1989,9 +2047,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('notifications-send')), findsNothing);
       await tester.tap(find.byKey(const Key('notifications-allow')));
+      await tester.pumpAndSettle();
+      // The first run's disclosure, then Android's page.
+      expect(find.text('Your notifications on your desktop'), findsOneWidget);
+      expect(find.textContaining('Tawam keeps none of them'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('explain-go')));
+      await tester.pumpAndSettle();
       expect(system.last, 'requestNotificationAccess');
+      expect(api.calls, isNot(contains('notifications false')));
+      // Not now turns it off, as in the first run.
+      await tester.tap(find.byKey(const Key('notifications-allow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('explain-not-now')));
+      await tester.pumpAndSettle();
+      expect(api.calls, contains('notifications false'));
       await tester.tap(find.text('App info'));
       expect(system.last, 'openAppInfo');
+      api.notificationsOn = true;
     });
 
     testWidgets('main switch and per-app switches', (tester) async {
@@ -2203,8 +2275,101 @@ void main() {
     expect(find.byKey(const Key('battery-card')), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('battery-allow')));
     await tester.tap(find.byKey(const Key('battery-allow')));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    // The first run's words first, then Android's dialog.
+    expect(find.text('Keep the connection open'), findsOneWidget);
+    expect(system, isNot(contains('requestBatteryExemption')));
+    await tester.tap(find.byKey(const Key('explain-go')));
+    await tester.pumpAndSettle();
     expect(system, contains('requestBatteryExemption'));
+  });
+
+  group('notifications off', () {
+    Future<void> pumpCard(WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: NotificationsOffCard())),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('nothing while they show', (tester) async {
+      await pumpCard(tester);
+      expect(find.byKey(const Key('notifications-off-card')), findsNothing);
+    });
+
+    testWidgets('Android 13+ asks after the explanation', (tester) async {
+      notificationState = 'ask';
+      await pumpCard(tester);
+      await tester.tap(find.byKey(const Key('notifications-off-allow')));
+      await tester.pumpAndSettle();
+      expect(find.text('Show that Tawam is connected'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('explain-go')));
+      await tester.pumpAndSettle();
+      expect(system, contains('requestNotificationPermission'));
+    });
+
+    testWidgets('turned off for good: Android\'s settings', (tester) async {
+      notificationState = 'blocked';
+      await pumpCard(tester);
+      expect(find.byKey(const Key('notifications-off-card')), findsOneWidget);
+      // Not now: nothing opens.
+      await tester.tap(find.byKey(const Key('notifications-off-allow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('explain-not-now')));
+      await tester.pumpAndSettle();
+      expect(system, isNot(contains('openNotificationSettings')));
+      await tester.tap(find.byKey(const Key('notifications-off-allow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('explain-go')));
+      await tester.pumpAndSettle();
+      expect(system, contains('openNotificationSettings'));
+      expect(system, isNot(contains('requestNotificationPermission')));
+    });
+  });
+
+  group('scanning the QR code', () {
+    String? scanned = 'nothing yet';
+    Future<void> openScan(WidgetTester tester) async {
+      scanned = 'nothing yet';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => scanned = await scanPairingCode(context),
+              child: const Text('scan'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('scan'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('says why before Android asks', (tester) async {
+      cameraPermission = 'ask';
+      cameraAfterAsking = 'ask';
+      await openScan(tester);
+      expect(find.byKey(const Key('scan-explain')), findsOneWidget);
+      expect(find.text('Scan with the camera'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('scan-allow')));
+      await tester.pumpAndSettle();
+      expect(system, contains('requestPermission camera'));
+      // Refused once: still explained, and pairing by code goes back.
+      expect(find.byKey(const Key('scan-explain')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('scan-by-code')));
+      await tester.pumpAndSettle();
+      expect(scanned, isNull);
+    });
+
+    testWidgets('refused for good: App info', (tester) async {
+      cameraPermission = 'blocked';
+      await openScan(tester);
+      expect(find.text('The camera is off for Tawam'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('scan-allow')));
+      await tester.pumpAndSettle();
+      expect(system, contains('openAppInfo'));
+      expect(system, isNot(contains('requestPermission camera')));
+    });
   });
 
   group('connection check', () {

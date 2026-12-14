@@ -370,15 +370,41 @@ class MirrorActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return
-        // Android asks once for sound, before its own screen; saying no only
-        // leaves the sound out.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && TawamCore.mirrorSoundWanted() &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_SOUND)
-        } else {
+        val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
+        val askSound = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && TawamCore.mirrorSoundWanted() &&
+            Permissions.state(this, Manifest.permission.RECORD_AUDIO) == Permissions.ASK
+        // The first time, and whenever Android is about to ask for sound:
+        // what the desktop will see (and hear), before Android's screens.
+        if (prefs.getBoolean(PREF_EXPLAINED, false) && !askSound) {
             askToCapture()
+            return
         }
+        val desktop = ScreenMirror.desktopName.ifEmpty { getString(R.string.your_desktop) }
+        val text = buildString {
+            append(getString(R.string.mirror_explain_text, desktop))
+            if (askSound) append("\n\n").append(getString(R.string.mirror_explain_sound))
+            append("\n\n").append(getString(R.string.mirror_explain_then))
+        }
+        Permissions.explain(
+            this,
+            getString(R.string.mirror_ask, desktop),
+            text,
+            getString(R.string.mirror_explain_go),
+            onGo = {
+                prefs.edit().putBoolean(PREF_EXPLAINED, true).apply()
+                if (askSound) {
+                    // Saying no only leaves the sound out.
+                    Permissions.markAsked(this, Manifest.permission.RECORD_AUDIO)
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_SOUND)
+                } else {
+                    askToCapture()
+                }
+            },
+            onNo = {
+                ScreenMirror.declined(this)
+                finish()
+            },
+        )
     }
 
     override fun onRequestPermissionsResult(
@@ -417,5 +443,7 @@ class MirrorActivity : Activity() {
     private companion object {
         const val REQUEST = 1
         const val REQUEST_SOUND = 2
+        const val PREFS = "mirror"
+        const val PREF_EXPLAINED = "explained"
     }
 }

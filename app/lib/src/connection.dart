@@ -5,6 +5,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/controls_card.dart';
 import 'package:tawam/src/diagnostics.dart';
+import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/pair_band.dart';
 import 'package:tawam/src/rust/api/phone.dart';
@@ -117,6 +118,7 @@ class ConnectionPanel extends StatelessWidget {
                         ],
                       ),
                     ),
+                    const NotificationsOffCard(),
                     const BatteryCard(),
                     if (state.desktopPower ||
                         (state.canWakeDesktop &&
@@ -343,6 +345,85 @@ class _SendTile extends StatelessWidget {
   }
 }
 
+/// On the home screen while Tawam's own notifications don't show (refused
+/// on Android 13+, or turned off for the app): what's missing, and Allow.
+class NotificationsOffCard extends StatefulWidget {
+  const NotificationsOffCard({
+    super.key,
+    this.state = AndroidSystem.notificationState,
+  });
+
+  /// Where Tawam's notifications stand; null off Android.
+  final Future<PermissionState?> Function() state;
+
+  @override
+  State<NotificationsOffCard> createState() => _NotificationsOffCardState();
+}
+
+class _NotificationsOffCardState extends State<NotificationsOffCard> {
+  PermissionState? _state;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    _check();
+    // Back from Android's dialog or its settings.
+    _lifecycle = AppLifecycleListener(onResume: _check);
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final state = await widget.state();
+    if (mounted) setState(() => _state = state);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = _state;
+    if (state == null || state == PermissionState.granted) {
+      return const SizedBox.shrink();
+    }
+    final textTheme = Theme.of(context).textTheme;
+    return Card(
+      key: const Key('notifications-off-card'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Notifications are off', style: textTheme.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              'Tawam connects, but can’t show file transfers, or the links '
+              'and numbers your desktop sends.',
+              style: textTheme.bodyMedium,
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                FilledButton(
+                  key: const Key('notifications-off-allow'),
+                  onPressed: () async {
+                    await askForNotifications(context);
+                    await _check();
+                  },
+                  child: const Text('Allow'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Asks Android to let Tawam run unrestricted, while it doesn't. Without it,
 /// battery savers (aggressive on Samsung, Xiaomi, Huawei…) pause the app and
 /// the link drops.
@@ -463,7 +544,7 @@ class _BatteryCardState extends State<BatteryCard> {
                 FilledButton(
                   key: const Key('battery-allow'),
                   onPressed: () async {
-                    await AndroidSystem.requestBatteryExemption();
+                    await askToRunInBackground(context);
                     await _check();
                   },
                   child: const Text('Allow'),

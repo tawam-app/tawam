@@ -60,6 +60,17 @@
     <string name="camera_decline">Not now</string>
     <string name="camera_running">Your camera is on for %1$s</string>
     <string name="camera_stop">Stop camera</string>
+    <!-- Before Android's own dialogs (Permissions.kt); the same words as the app's. -->
+    <string name="not_now">Not now</string>
+    <string name="allow">Allow</string>
+    <string name="app_info">App info</string>
+    <string name="camera_explain_title">Let %1$s use this camera?</string>
+    <string name="camera_explain_text">%1$s\'s video apps see what this phone\'s camera sees, as a webcam, until you stop it here or there. The picture goes straight to %1$s over your own network, encrypted, and nowhere else.\n\nAndroid asks you for the camera next.</string>
+    <string name="camera_blocked_text">Android won\'t ask for the camera again. Open App info, then Permissions, and allow Camera.</string>
+    <string name="mirror_explain_text">%1$s sees everything on this screen, notifications and what you type included, until you stop it from the notification or the desktop. The picture goes straight to %1$s over your own network, encrypted, and nowhere else. Apps that protect what they show stay black.</string>
+    <string name="mirror_explain_sound">With \u201cSend the phone\'s sound\u201d on, Android first asks about the microphone: that\'s its name for capturing what apps play. Tawam never uses the microphone. Saying no only leaves the sound out.</string>
+    <string name="mirror_explain_then">Android asks you next, each time.</string>
+    <string name="mirror_explain_go">Continue</string>
     <string name="mirror_controlled">%1$s is controlling your screen</string>
     <string name="control_service">Tawam control</string>
     <string name="control_brighten">Brighten</string>

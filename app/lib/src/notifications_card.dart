@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
@@ -124,7 +125,17 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
           const SizedBox(width: 8),
           FilledButton(
             key: const Key('notifications-allow'),
-            onPressed: AndroidSystem.requestNotificationAccess,
+            // The same disclosure as the first run, then Android's page.
+            onPressed: () async {
+              final go = await askForNotificationAccess(
+                context,
+                desktop: 'your desktop',
+              );
+              // As in the first run, not now turns it off.
+              if (!go) {
+                await _save(() => setNotificationsEnabled(enabled: false));
+              }
+            },
             child: const Text('Allow'),
           ),
         ],
