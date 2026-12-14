@@ -12,6 +12,7 @@ import 'package:tawam/src/call_dialog.dart';
 import 'package:tawam/src/desktop.dart';
 import 'package:tawam/src/desktop_setup.dart';
 import 'package:tawam/src/pair_band.dart';
+import 'package:tawam/src/camera_setup.dart';
 import 'package:tawam/src/camera_window.dart';
 import 'package:tawam/src/connection.dart';
 import 'package:tawam/src/files_card.dart';
@@ -1145,11 +1146,12 @@ void main() {
       rotation: rotation,
     );
 
-    testWidgets('a camera window without the Tawam camera shows the setup', (
+    testWidgets('a camera window without the Tawam camera installs it', (
       tester,
     ) async {
       String? device;
       var starts = 0;
+      var installing = Completer<CameraInstall>();
       const channel = MethodChannel('tawam/mirror');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
@@ -1164,16 +1166,38 @@ void main() {
             stop: () async {},
             findDevice: () async => device,
             osRelease: () async => 'ID=fedora\n',
+            install: (osRelease) {
+              expect(osRelease, 'ID=fedora\n');
+              return installing.future;
+            },
           ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('camera-setup')), findsOneWidget);
+      // No commands to paste.
+      expect(find.textContaining('sudo'), findsNothing);
+      expect(find.text('Do it by hand'), findsNothing);
+      await tester.tap(find.byKey(const Key('camera-install')));
+      await tester.pump();
+      expect(find.byKey(const Key('camera-installing')), findsOneWidget);
+      expect(find.byKey(const Key('camera-install')), findsNothing);
+      // It didn't work: why, and only then the way by hand.
+      installing.complete(
+        const CameraInstall.failed('No package.', log: 'E: no such package'),
+      );
+      installing = Completer();
+      await tester.pumpAndSettle();
+      expect(find.text('No package.'), findsOneWidget);
+      await tester.tap(find.text('Do it by hand'));
+      await tester.pumpAndSettle();
       expect(find.textContaining('akmod-v4l2loopback'), findsOneWidget);
       expect(starts, 0);
-      // Made: it starts.
+      // Made: it starts by itself.
+      await tester.tap(find.byKey(const Key('camera-install')));
+      await tester.pump();
       device = '/dev/video42';
-      await tester.tap(find.byKey(const Key('camera-check-again')));
+      installing.complete(const CameraInstall.done());
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('camera-setup')), findsNothing);
       expect(starts, 1);

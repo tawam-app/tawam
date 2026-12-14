@@ -152,7 +152,7 @@ Welcome  →  Get Tawam on your phone  →  Set up this desktop  →  pairing co
      (see docs/clipboard.md), instead of letting them find out.
    - **Send files from your file manager**: install the Dolphin service menu / Nautilus script.
    - **Phone as webcam**: only when the user first taps "Use its camera" and `v4l2loopback` is
-     missing: the per-distro setup commands (as today in `camera_window.dart`). Not in the
+     missing: the window's **Install** sets it up, as an administrator (`camera_setup.dart`). Not in the
      checklist up front, since it needs root.
 4. Every checklist item is also in desktop Settings, so "Later" is never lost.
 

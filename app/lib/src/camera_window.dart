@@ -5,11 +5,8 @@ import 'dart:ui' show AppExitResponse;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/camera_setup.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
-
-/// What other apps call the Tawam camera device (v4l2loopback's
-/// `card_label`, docs/webcam.md).
-const tawamCameraLabel = 'Tawam camera';
 
 /// The size the Tawam camera device sends at: 720p, letterboxed when the
 /// phone is held upright. Apps reading it can't follow a change of size.
@@ -45,34 +42,6 @@ Future<String?> findTawamCamera() async {
   return null;
 }
 
-/// The commands that make the Tawam camera device, for the distro that
-/// /etc/os-release ([osRelease]) describes (docs/webcam.md, "Setup per
-/// distro"). The last ones make it last past a reboot.
-List<String> cameraSetupCommands(String osRelease) {
-  final ids = <String>{};
-  for (final line in osRelease.split('\n')) {
-    final match = RegExp(r'^(ID|ID_LIKE)=(.*)$').firstMatch(line.trim());
-    if (match == null) continue;
-    ids.addAll(match.group(2)!.replaceAll('"', '').split(' '));
-  }
-  final install = switch (ids) {
-    _ when ids.contains('fedora') => 'sudo dnf install akmod-v4l2loopback  # from RPM Fusion; reboot once after',
-    _ when ids.contains('arch') =>
-      'sudo pacman -S v4l2loopback-dkms linux-headers',
-    _ when ids.contains('suse') || ids.contains('opensuse') =>
-      'sudo zypper install v4l2loopback-kmp-default',
-    _ => 'sudo apt install v4l2loopback-dkms',
-  };
-  const options =
-      'devices=1 video_nr=42 card_label="$tawamCameraLabel" exclusive_caps=1';
-  return [
-    install,
-    'sudo modprobe v4l2loopback $options',
-    "echo 'options v4l2loopback $options' | sudo tee /etc/modprobe.d/tawam-camera.conf",
-    'echo v4l2loopback | sudo tee /etc/modules-load.d/tawam-camera.conf',
-  ];
-}
-
 /// The whole of a camera window (`tawam --camera ID`): asks phone [id] for its
 /// camera (it asks its user), shows it, and hands it to the Tawam camera
 /// device, where browsers and video call apps find it. tawamd hands over the
@@ -89,6 +58,7 @@ class CameraWindow extends StatefulWidget {
     this.switchTo = _switchTo,
     this.findDevice = findTawamCamera,
     this.osRelease = _osRelease,
+    this.install = installCamera,
     this.channel = const MethodChannel('tawam/mirror'),
     this.windows,
   });
@@ -106,6 +76,9 @@ class CameraWindow extends StatefulWidget {
   final Future<void> Function(String facing) switchTo;
   final Future<String?> Function() findDevice;
   final Future<String> Function() osRelease;
+
+  /// Makes the Tawam camera device, as an administrator (Linux).
+  final Future<CameraInstall> Function(String osRelease) install;
 
   /// The runner's decoder.
   final MethodChannel channel;
@@ -136,7 +109,7 @@ class _CameraWindowState extends State<CameraWindow> {
 
   /// The Tawam camera device; null until looked for, "" if there's none.
   String? _device;
-  List<String> _setup = const [];
+  String _osRelease = '';
 
   /// The decoder's texture, once started.
   int? _texture;
@@ -237,13 +210,11 @@ class _CameraWindowState extends State<CameraWindow> {
     try {
       final device = await widget.findDevice();
       if (device == null) {
-        final setup = _windows
-            ? const <String>[]
-            : cameraSetupCommands(await widget.osRelease());
+        final osRelease = _windows ? '' : await widget.osRelease();
         if (mounted) {
           setState(() {
             _device = '';
-            _setup = setup;
+            _osRelease = osRelease;
           });
         }
         return;
@@ -295,7 +266,15 @@ class _CameraWindowState extends State<CameraWindow> {
     final texture = _texture;
     final size = _size;
     if (_device == '') {
-      return Scaffold(body: _SetupHelp(_setup, _begin, windows: _windows));
+      return Scaffold(
+        body: _windows
+            ? _WindowsSetup(_begin)
+            : _LinuxSetup(
+                osRelease: _osRelease,
+                install: widget.install,
+                again: _begin,
+              ),
+      );
     }
     if (_error == null &&
         state == 'running' &&
@@ -421,82 +400,35 @@ class _CameraWindowState extends State<CameraWindow> {
   }
 }
 
-/// No Tawam camera device yet: the commands that make one.
-class _SetupHelp extends StatelessWidget {
-  const _SetupHelp(this.commands, this.again, {required this.windows});
+/// No Tawam camera device yet, on Windows: the installer registers it.
+class _WindowsSetup extends StatelessWidget {
+  const _WindowsSetup(this.again);
 
-  final List<String> commands;
   final VoidCallback again;
-  final bool windows;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final scheme = Theme.of(context).colorScheme;
-    Widget command(String text) => Container(
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.only(left: 12),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: SelectableText(
-              text,
-              style: textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.copy_rounded, size: 18),
-            tooltip: 'Copy',
-            onPressed: () => Clipboard.setData(ClipboardData(text: text)),
-          ),
-        ],
-      ),
-    );
     return ListView(
       key: const Key('camera-setup'),
       padding: const EdgeInsets.all(24),
       children: [
         Text('Set up the Tawam camera', style: textTheme.titleMedium),
         const SizedBox(height: 8),
-        if (windows) ...[
-          Text(
-            'Other apps see your phone through a virtual camera, which is '
-            'set up for the whole computer. Run the Tawam installer again, '
-            'choose to install for all users, and tick “Register the Tawam '
-            'camera”. It asks for administrator.',
-            style: textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Apps that use DirectShow cameras find it: browsers, Zoom, OBS '
-            'and most video call apps. Open them after this window starts '
-            'the camera.',
-            style: textTheme.bodySmall,
-          ),
-        ] else ...[
-          Text(
-            'Other apps see your phone through a virtual camera, which needs '
-            'the v4l2loopback kernel module. Run these once in a terminal:',
-            style: textTheme.bodyMedium,
-          ),
-          for (final c in commands.take(2)) command(c),
-          const SizedBox(height: 16),
-          Text(
-            'To keep it after a reboot, also run:',
-            style: textTheme.bodyMedium,
-          ),
-          for (final c in commands.skip(2)) command(c),
-          const SizedBox(height: 16),
-          Text(
-            'With Secure Boot on, the module must be signed; your distro '
-            'asks you to enroll a key on the next boot.',
-            style: textTheme.bodySmall,
-          ),
-        ],
+        Text(
+          'Other apps see your phone through a virtual camera, which is '
+          'set up for the whole computer. Run the Tawam installer again, '
+          'choose to install for all users, and tick “Register the Tawam '
+          'camera”. It asks for administrator.',
+          style: textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Apps that use DirectShow cameras find it: browsers, Zoom, OBS '
+          'and most video call apps. Open them after this window starts '
+          'the camera.',
+          style: textTheme.bodySmall,
+        ),
         const SizedBox(height: 16),
         Align(
           alignment: Alignment.centerLeft,
@@ -509,4 +441,163 @@ class _SetupHelp extends StatelessWidget {
       ],
     );
   }
+}
+
+/// No Tawam camera device yet, on Linux: a button that makes it. The commands
+/// to do it by hand show only where Tawam couldn't.
+class _LinuxSetup extends StatefulWidget {
+  const _LinuxSetup({
+    required this.osRelease,
+    required this.install,
+    required this.again,
+  });
+
+  final String osRelease;
+  final Future<CameraInstall> Function(String osRelease) install;
+
+  /// Looks for the device again, and starts the camera if it's there.
+  final VoidCallback again;
+
+  @override
+  State<_LinuxSetup> createState() => _LinuxSetupState();
+}
+
+class _LinuxSetupState extends State<_LinuxSetup> {
+  var _installing = false;
+  CameraInstall? _result;
+
+  Future<void> _install() async {
+    setState(() {
+      _installing = true;
+      _result = null;
+    });
+    final result = await widget.install(widget.osRelease);
+    if (!mounted) return;
+    setState(() {
+      _installing = false;
+      _result = result;
+    });
+    if (result.problem == null) widget.again();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    final result = _result;
+    final problem = result?.problem;
+    return ListView(
+      key: const Key('camera-setup'),
+      padding: const EdgeInsets.all(24),
+      children: [
+        Text('Set up the Tawam camera', style: textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Text(
+          'Video apps see your phone through a virtual camera. Tawam installs '
+          'it once, from your distro’s own packages (v4l2loopback), and it '
+          'stays after a restart. Your computer asks for an administrator’s '
+          'password.',
+          style: textTheme.bodyMedium,
+        ),
+        const SizedBox(height: 16),
+        if (_installing)
+          Row(
+            key: const Key('camera-installing'),
+            children: [
+              const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.5),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  'Installing… This can take a few minutes.',
+                  style: textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          )
+        else ...[
+          if (problem != null) ...[
+            Text(
+              problem,
+              key: const Key('camera-setup-problem'),
+              style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                key: const Key('camera-install'),
+                onPressed: _install,
+                child: Text(problem == null ? 'Install' : 'Try again'),
+              ),
+              if (problem != null)
+                TextButton(
+                  key: const Key('camera-check-again'),
+                  onPressed: widget.again,
+                  child: const Text('Check again'),
+                ),
+            ],
+          ),
+          if (result != null && result.log.isNotEmpty)
+            _more('Details', [
+              SelectableText(
+                result.log,
+                style: textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+              ),
+            ]),
+          if (problem != null && result!.byHand)
+            _more('Do it by hand', [
+              for (final c in cameraSetupCommands(widget.osRelease))
+                _Command(c),
+            ]),
+        ],
+      ],
+    );
+  }
+
+  Widget _more(String title, List<Widget> children) => ExpansionTile(
+    title: Text(title),
+    tilePadding: EdgeInsets.zero,
+    shape: const Border(),
+    expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+    children: children,
+  );
+}
+
+/// A command to copy.
+class _Command extends StatelessWidget {
+  const _Command(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.only(left: 12),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: SelectableText(
+            text,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(fontFamily: 'monospace'),
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.copy_rounded, size: 18),
+          tooltip: 'Copy',
+          onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+        ),
+      ],
+    ),
+  );
 }

@@ -168,7 +168,9 @@ phone asks its user ("Start camera"); then the window shows the camera and write
 window has a mirror switch and, on a phone with two cameras, a switch between them. Closing the
 window, or Stop camera on the phone, ends it.
 
-The Tawam camera is a v4l2loopback device, which needs the kernel module (once, as root):
+The Tawam camera is a v4l2loopback device, which needs the kernel module. The first time, the
+window offers **Install**, which does it after asking for an administrator's password and keeps it
+after a reboot. By hand, on Debian or Ubuntu:
 
 ```bash
 sudo apt install v4l2loopback-dkms
@@ -178,8 +180,7 @@ sudo apt install v4l2loopback-dkms
 sudo modprobe v4l2loopback devices=1 video_nr=42 card_label="Tawam camera" exclusive_caps=1
 ```
 
-Without it the window shows these commands for the distro it's on, and how to keep the device after
-a reboot. It always sends 1280×720 at 30 frames a second, the picture turned upright and
+The device always gets 1280×720 at 30 frames a second, the picture turned upright and
 letterboxed. The window's pipeline is the mirror window's plus `videoflip` and `v4l2sink`
 (`app/linux/runner/mirror.cc`). Design and other distros: [docs/webcam.md](../docs/webcam.md).
 

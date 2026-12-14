@@ -320,11 +320,12 @@ object PhoneCamera {
 
     /**
      * Degrees to turn the picture clockwise so it's upright, as for a JPEG's
-     * orientation: the sensor's angle, less (back) or plus (front) the phone's
-     * own turn.
+     * orientation: the sensor's angle, plus (back) or less (front) the phone's
+     * own turn, which [OrientationEventListener] counts clockwise (a Display's
+     * rotation goes the other way).
      */
     private fun rotation(sensor: Int, front: Boolean): Int =
-        if (front) (sensor + deviceDegrees) % 360 else (sensor - deviceDegrees + 360) % 360
+        if (front) (sensor - deviceDegrees + 360) % 360 else (sensor + deviceDegrees) % 360
 
     /**
      * Follows how the phone is held, from its accelerometer (so even with

@@ -74,9 +74,9 @@ try.
    - The device is made once, at a fixed number so other loopback users (OBS) aren't disturbed:
      `video_nr=42 card_label="Tawam camera" exclusive_caps=1`. `exclusive_caps=1` is needed for
      Chrome to list it.
-   - Setup: Tawam's window checks for the device. Without it, **Set up the camera** shows the
-     commands for the user's distro (below) and, if they agree, runs the load step through
-     `pkexec` (as OBS does). Tawam never installs packages itself.
+   - Setup: Tawam's window checks for the device. Without it, **Install** does it all from the window
+     ([below](#setup-from-the-window)), through `pkexec`. (Until December 2026 it only showed the
+     commands.)
    - Between sessions the device shows a still "Open Tawam on your phone" frame, so apps that
      opened it don't lose it.
 2. **A PipeWire camera node** comes later, for users who can't or won't load a module (Flatpak-only
@@ -90,8 +90,8 @@ the `org.freedesktop.portal.Camera` route for the PipeWire one.
 ## What the user does
 
 1. In the Tawam window, **Use its camera** next to a connected phone. A window of its own opens
-   (`tawam --camera ID`). Without the Tawam camera device it shows the commands to make it (below)
-   and **Check again**.
+   (`tawam --camera ID`). Without the Tawam camera device it offers **Install**, which asks for an
+   administrator's password, then goes on by itself.
 2. The phone shows a notification: "Use this phone's camera on Workstation?" with **Start camera**
    and **Not now**. Tapping it opens Tawam for a moment (Android asks for the camera permission the
    first time).
@@ -142,10 +142,28 @@ refused at once and the window says so. Screen mirroring can run at the same tim
   picture comes back when a window sends again (no reopening the camera). Tried in Chrome on
   Windows 10: 1280×720 at 30 a second, mirroring and switching cameras carried through.
 
+## Setup from the window
+
+**Install** (`app/lib/src/camera_setup.dart`) runs one script as root with `pkexec`; the desktop asks
+for the password, Tawam never sees it. The script is passed as an argument, not a file another
+program could change, and holds nothing from outside. It:
+
+1. installs the module from the distro's own packages, with the running kernel's headers, unless
+   it's there (`apt` with `--no-remove`);
+2. writes the two files below, so the camera is there after a restart;
+3. loads the module and checks the Tawam camera appeared.
+
+It leaves another program's v4l2loopback options alone, and adds our device beside them with
+`v4l2loopback-ctl` if it can. When something stops it, the window says what: RPM Fusion off on
+Fedora, a kernel that needs a restart, Secure Boot. The commands to do it by hand (below) show only
+after Tawam couldn't: an unknown distro, Flatpak, no `pkexec`.
+
+To undo it: remove `/etc/modprobe.d/tawam-camera.conf` and `/etc/modules-load.d/tawam-camera.conf`,
+and the package.
+
 ## Setup per distro
 
-The module, then loading it now and at every boot. Commands are for the user to run (or for Tawam
-to run through `pkexec` after they agree).
+The module, then loading it now and at every boot, by hand.
 
 | Distro | Install |
 |---|---|
@@ -184,7 +202,8 @@ are from each distro's repositories as of this writing; check them when the setu
 - Between sessions the device has no writer, so an app that had it open loses it; a still "Open
   Tawam on your phone" picture would keep it.
 - The window must stay open; a way to run it from the tray without a window.
-- Setup through `pkexec` from the window instead of a terminal.
+- **Install** tried for real on each distro (the script is tested with stand-ins for the system's
+  programs, `app/test/camera_setup_test.dart`).
 - Resolution choice (1080p) and the phone's flash, zoom and focus.
 - A PipeWire camera node for systems without the module.
 - Android 11+ (the camera's foreground-service rules) on a real phone; tried so far on none.
