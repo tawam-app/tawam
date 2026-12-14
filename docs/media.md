@@ -9,7 +9,7 @@ Related: [protocol.md](protocol.md) ("Media control"), [architecture.md](archite
 Three parts. Each is useful on its own.
 
 1. **Pause for calls (M1, M4).** When the phone rings, music and videos playing on the desktop pause
-   (or turn down, M4). When the call ends (answered and hung up, declined, or missed), the players Tawam paused play
+   (or turn down once it is answered, M4). When the call ends (answered and hung up, declined, or missed), the players Tawam paused play
    again. Players the user played, stopped or closed during the call are left alone.
 2. **The phone's media on the desktop (M2).** What the phone is playing (Spotify, YouTube, a
    podcast app) shows on the desktop as a player of its own, "Spotify on Pixel". The desktop's
@@ -94,6 +94,10 @@ the same slider the system's volume mixer shows per app.
 
 ### The rules
 
+- **When**: once the call is answered (`CALL_PHASE_IN_CALL`: also dialling out and VoIP calls), not
+  while it rings. What plays may be a meeting, and a call left ringing, silenced or declined
+  shouldn't make it hard to hear. Pausing still starts at the first ring, so the ring is heard
+  (`counts_as_call`).
 - **Which streams**: the ones playing (Linux: not corked; Windows: `AudioSessionStateActive`) and
   not muted when the call starts, but not `tawamd`'s own, nor Windows' system sounds.
 - **How far**: to the chosen share of its volume, so 20 % makes a stream at 100 % play at 20 % and

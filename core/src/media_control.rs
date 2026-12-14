@@ -263,6 +263,18 @@ pub struct Lowered {
     pub set: Vec<u32>,
 }
 
+/// Whether a phone in `phase` counts as in a call. Pausing starts when it
+/// rings, so the ring is heard. Turning down (`lower`) waits until the call
+/// is answered: what plays may be a meeting, and a call left ringing or
+/// declined shouldn't make it hard to hear.
+pub fn counts_as_call(phase: v1::CallPhase, lower: bool) -> bool {
+    match phase {
+        v1::CallPhase::Idle => false,
+        v1::CallPhase::Ringing => !lower,
+        v1::CallPhase::InCall => true,
+    }
+}
+
 /// The volume to turn a stream at `before` down to for a call: `percent` of
 /// it on each channel, so the result is never louder and the channels keep
 /// their balance. `None` for a silent stream.
@@ -697,6 +709,35 @@ mod tests {
             before: vec![before, before],
             set: vec![set, set],
         }
+    }
+
+    #[test]
+    fn turning_down_waits_for_the_call_to_be_answered() {
+        use v1::CallPhase::{Idle, InCall, Ringing};
+        // Pausing: from the first ring.
+        assert!(counts_as_call(Ringing, false));
+        assert!(counts_as_call(InCall, false));
+        assert!(!counts_as_call(Idle, false));
+        // Turning down: a call that rings and is declined does nothing.
+        let mut calls = CallPause::default();
+        assert_eq!(
+            calls.phase(&1, counts_as_call(Ringing, true), 0),
+            CallAction::Nothing
+        );
+        assert_eq!(
+            calls.phase(&1, counts_as_call(Idle, true), 1),
+            CallAction::Nothing
+        );
+        // Answered: down, and back up when it ends.
+        calls.phase(&1, counts_as_call(Ringing, true), 2);
+        assert_eq!(
+            calls.phase(&1, counts_as_call(InCall, true), 3),
+            CallAction::Start
+        );
+        assert_eq!(
+            calls.phase(&1, counts_as_call(Idle, true), 4),
+            CallAction::End(Done::default())
+        );
     }
 
     #[test]

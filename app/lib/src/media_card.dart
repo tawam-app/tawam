@@ -195,9 +195,10 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                 padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
                 child: Text(
                   s.turnDownAvailable
-                      ? 'Of each app’s own volume, and back up after the '
-                            'call. An app you turn up or down meanwhile stays '
-                            'where you put it.'
+                      ? 'Once you answer, not while it rings. Of each '
+                            'app’s own volume, and back up after the call. An '
+                            'app you turn up or down meanwhile stays where '
+                            'you put it.'
                       : Platform.isWindows
                       ? 'Tawam can’t reach Windows’ app volumes, so it '
                             'pauses instead.'

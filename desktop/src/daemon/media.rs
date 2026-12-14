@@ -16,7 +16,7 @@ use tawam_core::identity::DeviceId;
 use tawam_core::links;
 use tawam_core::media_control::{
     self as rules, CallAction, CallPause, Incoming, Lowered, LoweredFile, Outgoing, Player,
-    RESUME_WITHIN_MS,
+    RESUME_WITHIN_MS, counts_as_call,
 };
 use tawam_core::protocol::{Body, v1};
 
@@ -252,13 +252,13 @@ impl Daemon {
     }
 
     fn call_from(self: &Arc<Self>, peer: DeviceId, phase: v1::CallPhase) {
-        let in_call = phase != v1::CallPhase::Idle;
+        let settings = self.settings();
+        let in_call = counts_as_call(phase, settings.media_call_lower);
         let now = unix_ms();
         let mut media = self.media.lock().expect("lock");
         let overdue = media.calls.overdue(now);
         let action = media.calls.phase(&peer, in_call, now);
         drop(media);
-        let settings = self.settings();
         if self.media_setup.get().is_none() {
             return;
         }
