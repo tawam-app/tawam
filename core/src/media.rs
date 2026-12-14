@@ -9,6 +9,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 pub use quinn::RecvStream;
 use quinn::SendStream;
@@ -30,9 +31,9 @@ pub const DEFAULT_MAX_SIZE: u32 = 1920;
 /// The same for a camera: 720p, what most webcams send.
 pub const CAMERA_MAX_SIZE: u32 = 1280;
 
-/// Frames waiting before the queue counts as backed up: about 100 ms at 60
+/// Frames waiting before the queue counts as backed up: about 100 ms at 120
 /// frames a second.
-pub const QUEUE_LIMIT: usize = 6;
+pub const QUEUE_LIMIT: usize = 12;
 
 /// The same for sound, whose frames are short (about 21 ms each) and go
 /// steadily: about a third of a second. Every one is a keyframe, so backing up
@@ -253,6 +254,146 @@ impl FrameQueue {
     }
 }
 
+/// How often a [`Meter`] says how the video is doing.
+pub const REPORT_EVERY: Duration = Duration::from_millis(250);
+
+/// Measures a video stream as it arrives. The two clocks aren't the same, so
+/// a frame's delay can't be known, but how much later it comes than the
+/// quickest of the last while can: that's what has piled up on the way.
+#[derive(Debug, Default)]
+pub struct Meter {
+    /// The clock everything here counts from.
+    start: Option<Instant>,
+    /// The least of arrival less capture time, µs, in this stretch and the one
+    /// before: the clocks drift apart, so it isn't kept forever.
+    least: Option<i64>,
+    least_before: Option<i64>,
+    stretch: Duration,
+    /// The same since the last report.
+    window: Option<i64>,
+    reported: Duration,
+    /// Arrivals in the last second, with their sizes.
+    recent: VecDeque<(Duration, usize)>,
+    late_ms: u32,
+}
+
+/// What a [`Meter`] reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    /// Frames in the last second.
+    pub fps: u32,
+    /// Kilobits in the last second.
+    pub kbps: u32,
+    /// How far behind the quickest frames the latest ones came.
+    pub late_ms: u32,
+}
+
+impl Meter {
+    /// How long the quickest frame counts, at least.
+    const STRETCH: Duration = Duration::from_secs(20);
+
+    /// A frame captured at `pts_us` arrived at `now`. Every
+    /// [`REPORT_EVERY`], how late the frames since the last report came: the
+    /// least late of them, since one late frame is only a hiccup.
+    pub fn frame(&mut self, pts_us: i64, size: usize, now: Instant) -> Option<u32> {
+        let at = now.duration_since(*self.start.get_or_insert(now));
+        self.recent.push_back((at, size));
+        self.forget(at);
+        let transit = (at.as_micros() as i64).saturating_sub(pts_us);
+        if at.saturating_sub(self.stretch) > Self::STRETCH {
+            self.stretch = at;
+            self.least_before = self.least.take();
+        }
+        let least = |a: Option<i64>| Some(a.map_or(transit, |a| a.min(transit)));
+        self.least = least(self.least);
+        self.window = least(self.window);
+        if at.saturating_sub(self.reported) < REPORT_EVERY {
+            return None;
+        }
+        self.reported = at;
+        let quickest = self.least.into_iter().chain(self.least_before).min()?;
+        let late = self.window.take()?.saturating_sub(quickest).max(0) / 1000;
+        self.late_ms = u32::try_from(late).unwrap_or(u32::MAX);
+        Some(self.late_ms)
+    }
+
+    fn forget(&mut self, at: Duration) {
+        while (self.recent.front()).is_some_and(|(t, _)| at.saturating_sub(*t) >= SECOND) {
+            self.recent.pop_front();
+        }
+    }
+
+    pub fn read(&mut self, now: Instant) -> Reading {
+        let Some(start) = self.start else {
+            return Reading::default();
+        };
+        self.forget(now.saturating_duration_since(start));
+        let bytes: usize = self.recent.iter().map(|(_, size)| size).sum();
+        Reading {
+            fps: self.recent.len() as u32,
+            kbps: (bytes * 8 / 1000) as u32,
+            late_ms: self.late_ms,
+        }
+    }
+}
+
+const SECOND: Duration = Duration::from_secs(1);
+
+/// The encoder's bitrate, as a percentage of its full one, from how late the
+/// desktop says frames come: down at once when they pile up, up again slowly
+/// once they've kept up for a while.
+#[derive(Debug)]
+pub struct RateControl {
+    percent: u32,
+    lowered: Option<Instant>,
+    /// Since when frames have kept up.
+    steady: Option<Instant>,
+}
+
+impl Default for RateControl {
+    fn default() -> Self {
+        Self {
+            percent: 100,
+            lowered: None,
+            steady: None,
+        }
+    }
+}
+
+impl RateControl {
+    /// Later than this and frames are piling up; a Wi-Fi hiccup is less.
+    const LATE_MS: u32 = 80;
+    /// Earlier than this and they're keeping up.
+    const FINE_MS: u32 = 40;
+    const LEAST: u32 = 10;
+    /// What piled up needs this long to go through before lowering again.
+    const SETTLE: Duration = Duration::from_millis(700);
+    const STEADY: Duration = Duration::from_secs(2);
+
+    /// The desktop's report; the new percentage if it changed.
+    pub fn report(&mut self, late_ms: u32, now: Instant) -> Option<u32> {
+        let before = self.percent;
+        if late_ms > Self::LATE_MS {
+            self.steady = None;
+            if (self.lowered).is_none_or(|t| now.duration_since(t) >= Self::SETTLE) {
+                let keep = if late_ms > 300 { 50 } else { 75 };
+                self.percent = (self.percent * keep / 100).max(Self::LEAST);
+                self.lowered = Some(now);
+            }
+        } else if late_ms < Self::FINE_MS {
+            let since = *self.steady.get_or_insert(now);
+            if now.duration_since(since) >= Self::STEADY {
+                self.percent = (self.percent + self.percent / 8 + 1).min(100);
+                // Half as long before the next step.
+                self.steady = now.checked_sub(Self::STEADY / 2);
+            }
+        } else {
+            self.steady = None;
+        }
+        (self.percent != before).then_some(self.percent)
+    }
+}
+
 /// Writes `header` on a media stream just opened to the peer, then the
 /// packets from `queue` until it closes, then finishes the stream. Fails if
 /// the peer stops reading (it ended the session).
@@ -292,11 +433,13 @@ pub fn supported(header: &v1::MediaHeader) -> bool {
 
 /// Reads packets from a media stream (its header already read) into `queue`
 /// until the sender finishes it or `queue` closes. `want_keyframe` is called
-/// when the queue backs up. Ok when the sender finished cleanly.
+/// when the queue backs up, `arrived` for each packet. Ok when the sender
+/// finished cleanly.
 pub async fn receive(
     mut stream: RecvStream,
     queue: &FrameQueue,
     mut want_keyframe: impl FnMut(),
+    mut arrived: impl FnMut(&v1::MediaPacket),
 ) -> Result<(), FrameError> {
     loop {
         let packet: v1::MediaPacket = tokio::select! {
@@ -309,6 +452,7 @@ pub async fn receive(
                 return Ok(());
             }
         };
+        arrived(&packet);
         match queue.push(packet) {
             Pushed::WantKeyframe => want_keyframe(),
             Pushed::Closed => {
@@ -353,6 +497,70 @@ mod tests {
             keyframe: true,
             ..frame(n)
         }
+    }
+
+    #[test]
+    fn the_meter_reads_what_piles_up_whatever_the_clocks_say() {
+        let mut meter = Meter::default();
+        let start = Instant::now();
+        // The phone's clock is far ahead; a frame every 10 ms, 1250 bytes.
+        let pts = |i: u64| 9_000_000_000 + i as i64 * 10_000;
+        let mut reports = Vec::new();
+        for i in 0..200 {
+            let now = start + Duration::from_millis(i * 10 + 5);
+            reports.extend(meter.frame(pts(i), 1250, now));
+        }
+        assert!(reports.len() >= 7 && reports.iter().all(|&ms| ms == 0));
+        let now = start + Duration::from_millis(1999);
+        let reading = meter.read(now);
+        assert_eq!((reading.fps, reading.kbps), (100, 1000));
+        // Each frame now comes 1 ms later than the one before.
+        for i in 200..400 {
+            let now = start + Duration::from_millis(i * 10 + 5 + (i - 200));
+            reports.extend(meter.frame(pts(i), 1250, now));
+        }
+        assert!((150..200).contains(reports.last().unwrap()), "{reports:?}");
+        // One quick frame among late ones isn't keeping up for long, but one
+        // late frame among quick ones is nothing.
+        let mut meter = Meter::default();
+        let late: Vec<_> = (0..100)
+            .filter_map(|i| {
+                let held = if i == 50 { 90 } else { 0 };
+                let now = start + Duration::from_millis(i * 10 + held.min(9));
+                meter.frame(pts(i), 1, now)
+            })
+            .collect();
+        assert!(late.iter().all(|&ms| ms == 0), "{late:?}");
+        // Nothing for a second: it stopped.
+        assert_eq!(meter.read(start + Duration::from_secs(9)).fps, 0);
+    }
+
+    #[test]
+    fn the_bitrate_follows_the_network() {
+        let mut rate = RateControl::default();
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert_eq!(rate.report(0, at(0)), None);
+        // Behind: down, then time for it to help.
+        assert_eq!(rate.report(120, at(250)), Some(75));
+        assert_eq!(rate.report(150, at(500)), None);
+        assert_eq!(rate.report(400, at(1000)), Some(37));
+        // Never to nothing.
+        for i in 2..20 {
+            rate.report(400, at(i * 1000));
+        }
+        assert_eq!(rate.percent, RateControl::LEAST);
+        // Neither: it stays.
+        assert_eq!(rate.report(60, at(20_000)), None);
+        // Keeping up: up in steps, after a while, to full.
+        assert_eq!(rate.report(5, at(21_000)), None);
+        assert_eq!(rate.report(5, at(22_900)), None);
+        assert_eq!(rate.report(5, at(23_100)), Some(12));
+        assert_eq!(rate.report(5, at(23_350)), None);
+        for i in 0..200 {
+            rate.report(5, at(24_000 + i * 250));
+        }
+        assert_eq!(rate.percent, 100);
     }
 
     fn config(n: i64) -> v1::MediaPacket {

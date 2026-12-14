@@ -50,6 +50,7 @@ interface beside this one, so old clients keep working.
 | `OpenMirror(id)` | method | Opens the mirror window for a phone (`tawam --mirror ID`) |
 | `StartMirror(id) → h` | method | Asks a phone to show its screen; returns a pipe with the video (H.264 byte stream). `State.mirror` says how it goes |
 | `StopMirror()` | method | Ends screen mirroring |
+| `MirrorStats() → (fps, kbps, late_ms)` | method | How the mirrored screen's video arrives: frames and kilobits in the last second, and how much later than the quickest frames the latest came. Zeros while none runs |
 | `OpenCamera(id)` | method | Opens the camera window for a phone (`tawam --camera ID`) |
 | `StartCamera(id, facing) → h` | method | Asks a phone for its camera (`back`, `front` or `""`, the phone's choice); returns a pipe as `StartMirror` does. `State.camera` says how it goes, with `facing`, `can_switch` and `rotation` |
 | `StopCamera()`, `CameraFacing(facing)` | methods | End the camera session; switch it to the `back` or `front` camera |

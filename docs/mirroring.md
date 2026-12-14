@@ -44,29 +44,38 @@ sequenceDiagram
 
 - **Phone (Kotlin, `ScreenMirror.kt`).** The screen goes through a virtual display into a hardware
   H.264 encoder's input surface. Size: the screen's, scaled so the longer side is at most 1920
-  (multiples of 8); about 8 Mb/s at that size, 60 fps, a keyframe every 10 s or when asked, the
+  (multiples of 8); up to 120 frames a second when the phone's screen and its encoder do that, else
+  60; at most about 15 Mb/s at that size and 120 fps (10 at 60), less as the network needs
+  ([below](#keeping-up-with-the-network)); a keyframe every 10 s or when asked, the
   last frame repeated after 100 ms of a still screen so a keyframe asked for always comes. When the
   phone turns, the old encoder is released first (many phones have only one), then a new one at
   the new shape takes over the same virtual display and the same media stream: its config packet
   carries the new size. The foreground
   service adds the `mediaProjection` type while it runs, as Android 10+ requires.
+- **For the least delay on the phone**, the encoder is asked to hold one frame at most
+  (`KEY_LATENCY`) and to send none out of order; the thread that takes its frames runs at display
+  priority, so a game using every core doesn't hold them up; and a Wi-Fi lock keeps the radio's
+  power saving off while video goes out.
 - **Frames cross JNI encoded**, straight from the encoder's direct buffer (`mirrorFrame`); the core
   copies them into a packet. The answer says go on, make a keyframe, or stop.
-- **Core (`core/src/media.rs`).** Each side queues at most 6 frames (about 100 ms at 60 fps).
+- **Core (`core/src/media.rs`).** Each side queues at most 12 frames (about 100 ms at 120 fps).
   Live video is better late frames dropped than shown late: when the queue backs up, frames are
   dropped until the next keyframe; codec config (SPS, PPS) is never dropped for that, but only
   the newest 4 config packets wait (older ones are stale). The phone's queue
-  backs up when the network is slow; the desktop's when the window decodes slowly, and then the
+  backs up when the network is slow (once QUIC's own buffer, about 1 MB, is full: see below); the desktop's when the window decodes slowly, and then the
   desktop asks the phone for a keyframe (`MediaControl`).
 - **Desktop (`desktop/src/daemon/mirror.rs`).** One screen session at a time (and one camera session beside it, [webcam.md](webcam.md)). `tawamd` writes each packet's
   bytes into the pipe from a thread of its own; a write failing means the window closed, and the
   phone is told. `State.mirror` (`asking`, `running`, `stopped` with why) is what the window shows.
 - **Window (`app/linux/runner/mirror.cc`, `lib/src/mirror_window.dart`).**
-  `fdsrc ! h264parse ! decodebin ! videoconvert ! RGBA ! appsink` with no clock, so each frame
+  `fdsrc ! h264parse ! decodebin ! queue ! videoconvert ! RGBA ! appsink` with no clock, so each frame
   shows as soon as it's decoded; `decodebin` takes a VA-API decoder when there is one. Frames go
   into a Flutter pixel-buffer texture. `avdec_h264` (software, when there's no VA-API or NVDEC) is
   set to slice threading: its default frame threading holds back a frame per thread, a visible
-  delay on many-core desktops. `tawamd` logs the frame rate and drops when a session ends. The
+  delay on many-core desktops. The pipe is a plain byte stream, where `h264parse` finds a frame's end
+  only from what follows, so `tawamd` writes two access unit delimiters after each frame: without
+  them the window held each picture back by two frames. Measured from the pipe to the decoded
+  picture, 1920×864 at 60 a second with `avdec_h264`: 41 ms without, 8 ms with. `tawamd` logs the frame rate and drops when a session ends. The
   window keeps the picture's shape, black around it.
 
 - **Windows (`app/windows/runner/mirror.cpp`, `video_decoder.cpp`).** Windows' connection to
@@ -89,8 +98,24 @@ sequenceDiagram
   Linux has one window per process, and the main window stays usable.
 - **H.264 only**, for now: every Android encoder has it, and every desktop can decode it. H.265
   would halve the bitrate where both sides have it.
-- **No adaptive bitrate yet.** Dropping to the next keyframe keeps the delay bounded; lowering the
-  bitrate when that happens often is the next step.
+
+## Keeping up with the network
+
+- **The desktop measures, the phone adjusts.** The two clocks differ, so `tawamd` compares each
+  frame's arrival with its capture time, and that with the quickest of the last 20 to 40 seconds:
+  the difference is what has piled up on the way (`Meter`, `core/src/media.rs`). It tells the phone
+  four times a second (`MediaControl.late_ms`), counting the least late frame since the last report,
+  so one late frame changes nothing.
+- **The phone's bitrate** (`RateControl`) goes down by a quarter when frames come over 80 ms late, by
+  half over 300 ms, and not again for 0.7 s; to 10% at the least. Once they've been under 40 ms for
+  2 s it goes up by an eighth a second, to full. The encoder changes without a restart. The camera
+  does the same.
+- **Frames a second** go from 120 to 60 for the rest of the session when the window's queue backs up
+  three times in 10 seconds although the frames came in time: then it's the desktop that can't
+  keep up (`MediaControl.max_fps`).
+- **The badge** in the picture's corner shows frames a second, Mb/s and the network's health, from
+  the same numbers (D-Bus `MirrorStats`): good under 40 ms late, fair to 80, then poor. A click
+  shrinks it to its icon. It isn't in screenshots or recordings.
 
 ## Control
 
@@ -153,13 +178,17 @@ the phone's settings (on by default) turns it off.
   all have it, and an MP4 takes it as it is. It goes on a media stream of its own (`SCREEN_SOUND`),
   so a late picture never holds it up, at a higher priority than the video. `MediaInfo.sound` says
   whether it's coming, or why not.
-- **On the desktop**, the queue holds about a third of a second. `tawamd` puts an ADTS header on each
+- **On the desktop**, `tawamd`'s queue holds at most a third of a second. `tawamd` puts an ADTS header on each
   frame and writes it to a second pipe the window asks for (`MirrorSoundPipe`), and the recorder takes
   the same frames. On Linux the window runs a second GStreamer pipeline, `fdsrc ! aacparse ! decodebin
   ! audioconvert ! audioresample ! volume ! queue ! autoaudiosink`, with no clock and a leaky queue,
   so a backlog is dropped rather than staying as delay. On Windows, Media Foundation's AAC decoder
   (`sound_player.cpp`) into `waveOut`, at most about 160 ms queued. If it can't play (no decoder, no
   output), the window says so and the picture goes on.
+- **Its delay.** With no clock, sound that waited once (a Wi-Fi hiccup, the output starting) goes on
+  waiting, so the buffers are short: 60 ms in the leaky queue, 50 ms in the output. Measured on
+  Debian 12 with PipeWire from the pipe to the output: about 100 ms, also after a hiccup (with 200 and 100 ms buffers: 220, and 285 after one). On the phone, each
+  encoded frame is sent as soon as it's made, not when the next is read (21 ms earlier).
 - **With the picture:** both go by the phone's monotonic clock. Live, each plays as it arrives. In a
   recording the sound starts at its time from the first frame (an edit list).
 
@@ -182,7 +211,10 @@ a second track; silencing it in the window doesn't silence the recording.
 ## Not done yet
 
 - Tried on a real phone and measured: delay (target under 100 ms on 5 GHz Wi-Fi), CPU on the desktop.
-- Adaptive bitrate; H.265.
+- H.265. On a network too slow for the video, up to about 1 MB (a second) can wait
+  in QUIC's send buffer before the phone's queue notices and drops frames.
+- 120 frames a second and the bitrate following the network, measured on a real phone. Windows'
+  sound still queues up to 160 ms.
 - Apps that block capture (banking, DRM video) show black: say so in the window.
 - Sound: tried from an Android 16 emulator to the Linux window and a recording (in the background, turning, permission refused), and from that emulator to the Windows window and to GNOME 48 on Debian 13, each with a recording; not yet on a real phone. A still screen's keyframe can be up to about a second old, so a recording's sound may start that much after its picture.
 - Whether Android shows its microphone dot while capturing: check on a real phone, and say so in the switch if it does.

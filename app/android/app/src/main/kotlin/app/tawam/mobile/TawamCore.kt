@@ -257,7 +257,9 @@ object TawamCore {
 
     /**
      * One output buffer of the screen encoder ([buffer] is direct), with its
-     * MediaCodec.BufferInfo values. 0 go on, 1 request a keyframe, 2 stop.
+     * MediaCodec.BufferInfo values. 0 go on, 1 request a keyframe, 2 stop, 3
+     * fewer frames a second; plus 256 times a percentage of the full bitrate to
+     * change to, or 0.
      */
     @JvmStatic external fun mirrorFrame(
         buffer: java.nio.ByteBuffer,

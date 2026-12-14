@@ -10,6 +10,7 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import androidx.annotation.RequiresApi
 
@@ -80,6 +81,8 @@ class SoundCapture(projection: MediaProjection) {
     }
 
     private fun run() {
+        // Ahead of the game that's playing it.
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
         val info = MediaCodec.BufferInfo()
         // The first sample's time; each later one is counted from it, so the
         // frames are evenly spaced, unless capture stalled.
@@ -87,6 +90,7 @@ class SoundCapture(projection: MediaProjection) {
         var frames = 0L
         try {
             while (running) {
+                var fed = false
                 val input = codec.dequeueInputBuffer(WAIT_US)
                 if (input >= 0) {
                     val buffer = codec.getInputBuffer(input) ?: continue
@@ -105,9 +109,13 @@ class SoundCapture(projection: MediaProjection) {
                     val ptsUs = startUs + frames * 1_000_000L / RATE
                     frames += readFrames
                     codec.queueInputBuffer(input, 0, read, ptsUs, 0)
+                    fed = true
                 }
                 while (running) {
-                    val output = codec.dequeueOutputBuffer(info, 0)
+                    // Waits a moment for what just went in: else it would stay
+                    // until the next sound was read, 21 ms later.
+                    val output = codec.dequeueOutputBuffer(info, if (fed) ENCODE_US else 0)
+                    fed = false
                     if (output == MediaCodec.INFO_TRY_AGAIN_LATER) break
                     if (output < 0) continue
                     val buffer = codec.getOutputBuffer(output)
@@ -154,6 +162,7 @@ class SoundCapture(projection: MediaProjection) {
         /** Bytes taken from capture at a time: an AAC frame's worth, about 21 ms. */
         const val READ = 1024 * BYTES_PER_FRAME
         const val WAIT_US = 10_000L
+        const val ENCODE_US = 8_000L
 
         /** Further behind the clock than this and capture missed some. */
         const val STALL_US = 100_000L

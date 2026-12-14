@@ -5,10 +5,10 @@
 //! which taps and types. What's playing goes on a media stream of its own.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use tawam_core::media::{self, FrameQueue, Pushed, QUEUE_LIMIT, SOUND_QUEUE_LIMIT};
+use tawam_core::media::{self, FrameQueue, Pushed, RateControl, QUEUE_LIMIT, SOUND_QUEUE_LIMIT};
 use tawam_core::protocol::{v1, Body};
 use tokio::sync::watch;
 
@@ -37,6 +37,35 @@ pub enum FrameAnswer {
     Keyframe = 1,
     /// The session is over: stop capturing.
     Stop = 2,
+    /// Go on at 60 frames a second at most: the desktop can't keep up.
+    Slower = 3,
+}
+
+/// A video session's bitrate, following the desktop's reports.
+#[derive(Default)]
+pub(super) struct Rate {
+    control: Mutex<RateControl>,
+    /// A percentage for the encoder to take up, or 0.
+    pending: AtomicU32,
+}
+
+impl Rate {
+    /// The desktop's report; the new percentage if it changed.
+    pub(super) fn report(&self, late_ms: u32) -> Option<u32> {
+        let percent = self
+            .control
+            .lock()
+            .expect("lock")
+            .report(late_ms, std::time::Instant::now())?;
+        self.pending.store(percent, Ordering::Relaxed);
+        Some(percent)
+    }
+
+    /// The bitrate the encoder should change to, in percent of its full one;
+    /// 0 to leave it.
+    pub(super) fn take(&self) -> u32 {
+        self.pending.swap(0, Ordering::Relaxed)
+    }
 }
 
 /// Input from the desktop for the accessibility service; x and y are
@@ -176,6 +205,9 @@ pub(super) struct MirrorSession {
     queue: Option<Arc<FrameQueue>>,
     /// The desktop asked for a keyframe.
     want_key: Arc<AtomicBool>,
+    rate: Arc<Rate>,
+    /// The desktop asked for fewer frames.
+    slower: Arc<AtomicBool>,
     /// What the desktop was last told about control, dimming and sound, once
     /// the video started.
     control_sent: Option<(v1::InputControl, bool, v1::MediaSound)>,
@@ -206,11 +238,19 @@ impl PhoneCore {
                     command(MirrorCommand::Stop);
                 }
             }
-            Body::MediaControl(control) if control.request_keyframe => {
-                if let Some(s) = self.mirror.lock().expect("lock").as_ref() {
-                    if s.id == control.session_id {
-                        s.want_key.store(true, Ordering::Relaxed);
-                    }
+            Body::MediaControl(control) => {
+                let mirror = self.mirror.lock().expect("lock");
+                let Some(s) = mirror.as_ref().filter(|s| s.id == control.session_id) else {
+                    return;
+                };
+                if control.request_keyframe {
+                    s.want_key.store(true, Ordering::Relaxed);
+                }
+                if (1..=60).contains(&control.max_fps) {
+                    s.slower.store(true, Ordering::Relaxed);
+                }
+                if let Some(late_ms) = control.late_ms {
+                    s.rate.report(late_ms);
                 }
             }
             Body::MediaInput(msg) => self.mirror_input(msg),
@@ -321,6 +361,8 @@ impl PhoneCore {
             max_size,
             queue: None,
             want_key: Arc::new(AtomicBool::new(false)),
+            rate: Arc::default(),
+            slower: Arc::default(),
             control_sent: None,
             sound_queue: None,
             sound: v1::MediaSound::Unspecified,
@@ -481,7 +523,7 @@ impl PhoneCore {
 
     /// One encoded unit from Android's encoder (Annex B), with its
     /// `MediaCodec.BufferInfo` time and whether it's a keyframe or the codec
-    /// config.
+    /// config. Also the bitrate to change to, in percent of the full one, or 0.
     pub fn mirror_frame(
         &self,
         data: &[u8],
@@ -489,16 +531,25 @@ impl PhoneCore {
         keyframe: bool,
         config: bool,
         size: (u32, u32),
-    ) -> FrameAnswer {
+    ) -> (FrameAnswer, u32) {
         let mirror = self.mirror.lock().expect("lock");
-        let Some((queue, want_key)) = mirror
-            .as_ref()
-            .and_then(|s| Some((s.queue.clone()?, s.want_key.clone())))
-        else {
-            return FrameAnswer::Stop;
+        let Some((queue, want_key, rate, slower)) = mirror.as_ref().and_then(|s| {
+            Some((
+                s.queue.clone()?,
+                s.want_key.clone(),
+                s.rate.clone(),
+                s.slower.clone(),
+            ))
+        }) else {
+            return (FrameAnswer::Stop, 0);
         };
         drop(mirror);
-        push_frame(&queue, &want_key, data, pts_us, keyframe, config, size)
+        let answer = push_frame(&queue, &want_key, data, pts_us, keyframe, config, size);
+        // The new encoder this makes starts with a keyframe.
+        if answer != FrameAnswer::Stop && slower.swap(false, Ordering::Relaxed) {
+            return (FrameAnswer::Slower, rate.take());
+        }
+        (answer, rate.take())
     }
 
     /// Android stopped (the user stopped it, said no, or capture failed).

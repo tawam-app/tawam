@@ -161,6 +161,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MirrorState dco_decode_mirror_state(dynamic raw);
 
   @protected
+  MirrorStats dco_decode_mirror_stats(dynamic raw);
+
+  @protected
   NearbyDesktop dco_decode_nearby_desktop(dynamic raw);
 
   @protected
@@ -378,6 +381,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   MirrorState sse_decode_mirror_state(SseDeserializer deserializer);
+
+  @protected
+  MirrorStats sse_decode_mirror_stats(SseDeserializer deserializer);
 
   @protected
   NearbyDesktop sse_decode_nearby_desktop(SseDeserializer deserializer);
@@ -644,6 +650,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_mirror_state(MirrorState self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_mirror_stats(MirrorStats self, SseSerializer serializer);
 
   @protected
   void sse_encode_nearby_desktop(NearbyDesktop self, SseSerializer serializer);

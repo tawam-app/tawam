@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'phone.dart';
 
 // These functions are ignored because they are not marked as `pub`: `not_running`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// The daemon's state, then every change. Starts the daemon if D-Bus
 /// activation is set up; reports `running: false` while it's away.
@@ -186,6 +186,9 @@ Future<int> startMirrorSound() =>
 /// time for its name.
 Future<void> startMirrorRecording({required String stamp}) =>
     RustLib.instance.api.crateApiDesktopStartMirrorRecording(stamp: stamp);
+
+Future<MirrorStats> mirrorStats() =>
+    RustLib.instance.api.crateApiDesktopMirrorStats();
 
 /// Stops saving it; the file, or empty if nothing went in.
 Future<String> stopMirrorRecording() =>
@@ -606,6 +609,40 @@ class MirrorState {
           facing == other.facing &&
           canSwitch == other.canSwitch &&
           rotation == other.rotation;
+}
+
+/// How the mirrored screen's video arrives.
+class MirrorStats {
+  /// Frames in the last second.
+  final int fps;
+
+  /// Kilobits in the last second.
+  final int kbps;
+
+  /// How much later than the quickest frames the latest came, in
+  /// milliseconds.
+  final int lateMs;
+
+  const MirrorStats({
+    required this.fps,
+    required this.kbps,
+    required this.lateMs,
+  });
+
+  static Future<MirrorStats> default_() =>
+      RustLib.instance.api.crateApiDesktopMirrorStatsDefault();
+
+  @override
+  int get hashCode => fps.hashCode ^ kbps.hashCode ^ lateMs.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MirrorStats &&
+          runtimeType == other.runtimeType &&
+          fps == other.fps &&
+          kbps == other.kbps &&
+          lateMs == other.lateMs;
 }
 
 class PairedPhone {

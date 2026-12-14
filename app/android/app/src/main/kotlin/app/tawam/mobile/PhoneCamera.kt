@@ -216,7 +216,7 @@ object PhoneCamera {
             ?.filter { it.upper == FPS }
             ?.maxByOrNull { it.lower }
         val new = try {
-            VideoEncoder(size.width, size.height, FPS, BITS_PER_PIXEL, "tawam-camera", TawamCore::cameraFrame)
+            VideoEncoder(size.width, size.height, FPS, BITS_PER_PIXEL, "tawam-camera", send = TawamCore::cameraFrame)
         } catch (e: Exception) {
             Log.w(TAG, "no encoder for $size", e)
             stop(context, ScreenMirror.STOP_FAILED)

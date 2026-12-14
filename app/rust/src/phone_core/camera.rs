@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT};
 use tawam_core::protocol::{v1, Body};
 
-use super::mirror::{push_frame, wake};
+use super::mirror::{push_frame, wake, Rate};
 use super::{FrameAnswer, PhoneCore, MAX_COMMANDS};
 
 /// What the core asks of the Android side for the camera.
@@ -56,6 +56,7 @@ pub(super) struct CameraSession {
     queue: Option<Arc<FrameQueue>>,
     /// The desktop asked for a keyframe.
     want_key: Arc<AtomicBool>,
+    rate: Arc<Rate>,
     /// What the desktop was last told ([`v1::MediaInfo`]).
     info_sent: Option<(v1::CameraFacing, bool, u32)>,
 }
@@ -86,9 +87,12 @@ impl PhoneCore {
                 true
             }
             Body::MediaControl(control) if ours(&control.session_id) => {
-                if control.request_keyframe {
-                    if let Some(s) = self.camera.lock().expect("lock").as_ref() {
+                if let Some(s) = self.camera.lock().expect("lock").as_ref() {
+                    if control.request_keyframe {
                         s.want_key.store(true, Ordering::Relaxed);
+                    }
+                    if let Some(late_ms) = control.late_ms {
+                        s.rate.report(late_ms);
                     }
                 }
                 if control.facing() != v1::CameraFacing::Unspecified {
@@ -118,6 +122,7 @@ impl PhoneCore {
             id: start.session_id.clone(),
             queue: None,
             want_key: Arc::new(AtomicBool::new(false)),
+            rate: Arc::default(),
             info_sent: None,
         });
         if let Some(queue) = old.and_then(|s| s.queue) {
@@ -217,16 +222,17 @@ impl PhoneCore {
         keyframe: bool,
         config: bool,
         size: (u32, u32),
-    ) -> FrameAnswer {
+    ) -> (FrameAnswer, u32) {
         let camera = self.camera.lock().expect("lock");
-        let Some((queue, want_key)) = camera
+        let Some((queue, want_key, rate)) = camera
             .as_ref()
-            .and_then(|s| Some((s.queue.clone()?, s.want_key.clone())))
+            .and_then(|s| Some((s.queue.clone()?, s.want_key.clone(), s.rate.clone())))
         else {
-            return FrameAnswer::Stop;
+            return (FrameAnswer::Stop, 0);
         };
         drop(camera);
-        push_frame(&queue, &want_key, data, pts_us, keyframe, config, size)
+        let answer = push_frame(&queue, &want_key, data, pts_us, keyframe, config, size);
+        (answer, rate.take())
     }
 
     /// Android stopped the camera (the user stopped it, said no, or it

@@ -19,6 +19,7 @@ import 'package:tawam/src/files_card.dart';
 import 'package:tawam/src/links_card.dart';
 import 'package:tawam/src/media_card.dart';
 import 'package:tawam/src/mirror_card.dart';
+import 'package:tawam/src/mirror_health.dart';
 import 'package:tawam/src/mirror_window.dart';
 import 'package:tawam/src/notifications_card.dart';
 import 'package:tawam/src/reply_window.dart';
@@ -1114,6 +1115,47 @@ void main() {
       await tester.tap(find.byKey(const Key('mirror-aa')));
       await tester.pumpAndSettle();
       expect(api.calls.last, 'mirror aa');
+    });
+
+    testWidgets('the mirror window’s badge says how the video does', (
+      tester,
+    ) async {
+      var stats = const MirrorStats(fps: 118, kbps: 14240, lateMs: 5);
+      var away = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: MirrorHealth(
+              stats: () async => away ? throw StateError('away') : stats,
+            ),
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('mirror-health')), findsNothing);
+      Future<void> second() async {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump();
+      }
+
+      await second();
+      expect(find.text('118 fps · 14.2 Mb/s'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Network good')), findsOneWidget);
+      // Falling behind.
+      stats = const MirrorStats(fps: 70, kbps: 4000, lateMs: 140);
+      await second();
+      expect(find.bySemanticsLabel(RegExp('Network poor')), findsOneWidget);
+      expect(find.byTooltip(RegExp('140 ms behind')), findsOneWidget);
+      // Small, and back.
+      await tester.tap(find.byKey(const Key('mirror-health')));
+      await tester.pump();
+      expect(find.textContaining('fps'), findsNothing);
+      await tester.tap(find.byKey(const Key('mirror-health')));
+      await tester.pump();
+      expect(find.textContaining('70 fps'), findsOneWidget);
+      // tawamd went away.
+      away = true;
+      await second();
+      expect(find.byKey(const Key('mirror-health')), findsNothing);
     });
 
     testWidgets('"Use its camera" opens the camera window', (tester) async {

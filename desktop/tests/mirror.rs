@@ -186,7 +186,10 @@ async fn the_phone_screen_comes_out_of_the_pipe() {
     queue.push(packet(b"\0\0\0\x01\x67sps\0\0\0\x01\x68pps", false, true));
     queue.push(packet(b"\0\0\0\x01\x65idr", true, false));
     queue.push(packet(b"\0\0\0\x01\x41p", false, false));
-    let want = b"\0\0\0\x01\x67sps\0\0\0\x01\x68pps\0\0\0\x01\x65idr\0\0\0\x01\x41p";
+    // Each frame's end is marked, so the window needn't wait for the next.
+    let want = b"\0\0\0\x01\x67sps\0\0\0\x01\x68pps\
+        \0\0\0\x01\x65idr\0\0\0\x01\x09\xf0\0\0\0\x01\x09\xf0\
+        \0\0\0\x01\x41p\0\0\0\x01\x09\xf0\0\0\0\x01\x09\xf0";
     let got = tokio::task::spawn_blocking(move || {
         let mut got = vec![0u8; want.len()];
         pipe.read_exact(&mut got).unwrap();
@@ -305,13 +308,16 @@ async fn the_phone_screen_comes_out_of_the_pipe() {
     .await;
     queue.push(packet(b"\0\0\0\x01\x65cam", true, false));
     let got = tokio::task::spawn_blocking(move || {
-        let mut got = vec![0u8; 8];
+        let mut got = vec![0u8; 20];
         pipe.read_exact(&mut got).unwrap();
         (got, pipe)
     })
     .await
     .unwrap();
-    assert_eq!(got.0, b"\0\0\0\x01\x65cam");
+    assert_eq!(
+        got.0,
+        b"\0\0\0\x01\x65cam\0\0\0\x01\x09\xf0\0\0\0\x01\x09\xf0"
+    );
     let mut pipe = got.1;
     // Which camera, and how to turn it.
     let mut info = v1::MediaInfo {

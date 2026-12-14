@@ -506,7 +506,8 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorStarted(
 /// One output buffer of the screen encoder: `size` bytes at `offset` of the
 /// direct `buffer`, with `MediaCodec.BufferInfo`'s time and flags, and the
 /// picture's size. Returns 0 (go on), 1 (make the next frame a keyframe) or
-/// 2 (the session is over: stop capturing).
+/// 2 (the session is over: stop capturing) or 3 (fewer frames a second), plus 256 times the
+/// percentage of the full bitrate to change to (0: as now).
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorFrame(
     env: JNIEnv,
@@ -561,7 +562,8 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorSoundState(
 }
 
 /// One output buffer of the sound's encoder, as `mirrorFrame`. Returns 0 (go
-/// on) or 2 (the session is over: stop capturing).
+/// on) or 2 (the session is over: stop capturing) or 3 (fewer frames a second), plus 256 times the
+/// percentage of the full bitrate to change to (0: as now).
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorSoundFrame(
     env: JNIEnv,
@@ -576,7 +578,10 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_mirrorSoundFrame(
         return 2;
     };
     encoded_frame(&env, &buffer, offset, size, |data| {
-        core.mirror_sound_frame(data, pts_us, flags & CODEC_CONFIG != 0)
+        (
+            core.mirror_sound_frame(data, pts_us, flags & CODEC_CONFIG != 0),
+            0,
+        )
     })
 }
 
@@ -591,7 +596,7 @@ fn encoded_frame(
     buffer: &JByteBuffer,
     offset: jint,
     size: jint,
-    send: impl FnOnce(&[u8]) -> phone_core::FrameAnswer,
+    send: impl FnOnce(&[u8]) -> (phone_core::FrameAnswer, u32),
 ) -> jint {
     let (Ok(address), Ok(capacity)) = (
         env.get_direct_buffer_address(buffer),
@@ -608,7 +613,8 @@ fn encoded_frame(
     // SAFETY: a direct buffer of `capacity` bytes, checked above, which the
     // encoder doesn't touch until Kotlin releases it after this returns.
     let data = unsafe { std::slice::from_raw_parts(address.add(offset), size) };
-    send(data) as jint
+    let (answer, percent) = send(data);
+    answer as jint | (percent as jint) << 8
 }
 
 /// Android's camera is sending at `width` × `height` for the session the

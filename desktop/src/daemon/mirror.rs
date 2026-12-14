@@ -10,9 +10,12 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tawam_core::identity::DeviceId;
-use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT, SOUND_QUEUE_LIMIT, SoundConfig};
+use tawam_core::media::{
+    self, FrameQueue, Meter, QUEUE_LIMIT, Reading, SOUND_QUEUE_LIMIT, SoundConfig,
+};
 use tawam_core::mp4::{self, Config, Mp4Writer};
 use tawam_core::protocol::{Body, v1};
 
@@ -29,6 +32,17 @@ use v1::MediaKind::{Camera, Screen, ScreenSound};
 pub type PipeEnd = std::io::PipeReader;
 #[cfg(windows)]
 pub type PipeEnd = String;
+
+/// Written after each frame on Linux: two access unit delimiters. The pipe is
+/// a plain byte stream, so the window's parser finds where a frame ends only
+/// from what comes after it, and would hold each one back until the next two
+/// came (33 ms at 60 a second, more when the screen is still). The first ends
+/// the frame and the second ends the first; decoders skip them. Windows' pipe
+/// keeps frames apart itself.
+#[cfg(unix)]
+const FRAME_END: &[u8] = &[0, 0, 0, 1, 0x09, 0xf0, 0, 0, 0, 1, 0x09, 0xf0];
+#[cfg(windows)]
+const FRAME_END: &[u8] = &[];
 
 /// A pipe for a session's video: the window's end, and `tawamd`'s.
 fn new_pipe() -> std::io::Result<(PipeEnd, impl Write + Send + 'static)> {
@@ -47,7 +61,9 @@ pub(super) struct Session {
     /// Frames for the window's pipe.
     queue: Arc<FrameQueue>,
     /// When the phone's video started.
-    started: Option<std::time::Instant>,
+    started: Option<Instant>,
+    /// How the video is arriving.
+    meter: Arc<Mutex<Meter>>,
     /// Saving the frames to a file, while asked to.
     recorder: Arc<Mutex<Recorder>>,
     /// Screen sessions: the sound's frames, for the window's other pipe and
@@ -235,6 +251,27 @@ fn what(kind: v1::MediaKind) -> &'static str {
     }
 }
 
+/// Frames a second to ask for when the window can't show more.
+const SLOWER_FPS: u32 = 60;
+
+/// Tells a window that can't decode fast enough from one that was busy once.
+#[derive(Default)]
+struct SlowWindow {
+    since: Option<Instant>,
+    times: u32,
+}
+
+impl SlowWindow {
+    /// Its queue backed up at `now`; true the third time in 10 seconds.
+    fn backed_up(&mut self, now: Instant) -> bool {
+        match self.since {
+            Some(since) if now.duration_since(since) < Duration::from_secs(10) => self.times += 1,
+            _ => (self.since, self.times) = (Some(now), 1),
+        }
+        self.times == 3
+    }
+}
+
 /// The D-Bus name of a camera (`StartCamera`, `State.camera.facing`).
 pub fn facing_name(facing: v1::CameraFacing) -> &'static str {
     match facing {
@@ -392,6 +429,7 @@ impl Daemon {
             },
             queue: queue.clone(),
             started: None,
+            meter: Arc::default(),
             recorder: recorder.clone(),
             sound: sound.clone(),
             sound_pipe: sound_pipe.clone(),
@@ -404,6 +442,15 @@ impl Daemon {
         self.log(format!("{} asked of {}", what(kind), peer.short()));
         self.changed();
         Ok(reader)
+    }
+
+    /// How the running screen session's video arrives; zeros without one.
+    pub fn mirror_stats(&self) -> Reading {
+        let mirror = self.mirror.lock().expect("lock");
+        let Some(s) = mirror.as_ref().filter(|s| s.info.state == "running") else {
+            return Reading::default();
+        };
+        s.meter.lock().expect("lock").read(Instant::now())
     }
 
     /// The pipe the running screen session's sound comes out of, as AAC with
@@ -633,7 +680,7 @@ impl Daemon {
         if !matches!(kind, Screen | Camera) {
             return media::refuse(stream);
         }
-        let queue = {
+        let (queue, meter) = {
             let mut slot = self.media(kind).lock().expect("lock");
             match slot.as_mut() {
                 Some(s)
@@ -645,8 +692,8 @@ impl Daemon {
                     s.info.state = "running".into();
                     s.info.width = header.width;
                     s.info.height = header.height;
-                    s.started = Some(std::time::Instant::now());
-                    s.queue.clone()
+                    s.started = Some(Instant::now());
+                    (s.queue.clone(), s.meter.clone())
                 }
                 _ => return media::refuse(stream),
             }
@@ -662,17 +709,50 @@ impl Daemon {
         let daemon = self.clone();
         let id = header.session_id;
         tokio::spawn(async move {
-            let want_keyframe = || {
+            let control = |control: v1::MediaControl| {
                 daemon.hub.send(
                     &peer,
                     Body::MediaControl(v1::MediaControl {
                         session_id: id.clone(),
-                        request_keyframe: true,
-                        ..Default::default()
+                        ..control
                     }),
                 );
             };
-            let result = media::receive(stream, &queue, want_keyframe).await;
+            let mut slow = SlowWindow::default();
+            let want_keyframe = || {
+                // Frames that came in time and still backed up: it's the
+                // window that can't keep up, not the network.
+                let reading = meter.lock().expect("lock").read(Instant::now());
+                let too_slow = kind == Screen
+                    && reading.fps > SLOWER_FPS
+                    && reading.late_ms < 40
+                    && slow.backed_up(Instant::now());
+                if too_slow {
+                    daemon.log("the window can't keep up: asking for fewer frames");
+                }
+                control(v1::MediaControl {
+                    request_keyframe: true,
+                    max_fps: if too_slow { SLOWER_FPS } else { 0 },
+                    ..Default::default()
+                });
+            };
+            let arrived = |packet: &v1::MediaPacket| {
+                if packet.config {
+                    return;
+                }
+                let report = meter.lock().expect("lock").frame(
+                    packet.pts_us,
+                    packet.data.len(),
+                    Instant::now(),
+                );
+                if report.is_some() {
+                    control(v1::MediaControl {
+                        late_ms: report,
+                        ..Default::default()
+                    });
+                }
+            };
+            let result = media::receive(stream, &queue, want_keyframe, arrived).await;
             let detail = match result {
                 Ok(()) => "Stopped on the phone",
                 Err(_) => "The connection to the phone was lost",
@@ -706,7 +786,7 @@ impl Daemon {
         };
         self.log(format!("sound of {} started", peer.short()));
         tokio::spawn(async move {
-            let _ = media::receive(stream, &queue, || {}).await;
+            let _ = media::receive(stream, &queue, || {}, |_| {}).await;
         });
     }
 
@@ -893,7 +973,12 @@ impl Daemon {
                             daemon.mirror_recording_failed(&session_id);
                         }
                     }
-                    if writer.write_all(&packet.data).is_err() {
+                    let end = if packet.config { &[] } else { FRAME_END };
+                    if writer
+                        .write_all(&packet.data)
+                        .and_then(|()| writer.write_all(end))
+                        .is_err()
+                    {
                         // The window closed.
                         if let Some(daemon) = daemon.upgrade() {
                             let peer = daemon
@@ -924,6 +1009,20 @@ impl Daemon {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_is_slow_when_it_backs_up_again_and_again() {
+        let mut slow = SlowWindow::default();
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        // Now and then is nothing.
+        assert!((0..10).all(|i| !slow.backed_up(at(i * 11))));
+        assert!(!slow.backed_up(at(200)));
+        assert!(!slow.backed_up(at(201)));
+        assert!(slow.backed_up(at(202)));
+        // Asked once.
+        assert!(!slow.backed_up(at(203)));
+    }
 
     const CONFIG: &[u8] = &[
         0, 0, 0, 1, 0x67, 0x42, 0, 0x1f, 0xaa, 0, 0, 0, 1, 0x68, 0xce,

@@ -249,20 +249,20 @@ static gboolean mirror_sound_bus(GstBus* bus, GstMessage* message,
 static void mirror_sound_element_added(GstBin* bin, GstBin* sub_bin,
                                        GstElement* element, gpointer data) {
   if (GST_IS_AUDIO_BASE_SINK(element)) {
-    g_object_set(element, "buffer-time", static_cast<gint64>(100000),
+    g_object_set(element, "buffer-time", static_cast<gint64>(50000),
                  "latency-time", static_cast<gint64>(10000), nullptr);
   }
 }
 
 // Starts playing the AAC (with ADTS headers) from `fd`, now ours. With no
-// clock, it plays as it comes; the leaky queue keeps a backlog from staying as
-// a delay. An error for Dart, or null.
+// clock, it plays as it comes; what waits after a hiccup stays waiting, so the
+// queue is short and leaky: at most that much delay, not a growing one. An error for Dart, or null.
 static FlMethodResponse* mirror_sound_start(Mirror* m, int fd) {
   mirror_sound_stop(m);
   g_autofree gchar* description = g_strdup_printf(
       "fdsrc fd=%d ! aacparse ! decodebin ! audioconvert ! audioresample ! "
       "volume name=volume ! queue leaky=downstream max-size-buffers=0 "
-      "max-size-bytes=0 max-size-time=200000000 ! autoaudiosink sync=false",
+      "max-size-bytes=0 max-size-time=60000000 ! autoaudiosink sync=false",
       fd);
   g_autoptr(GError) error = nullptr;
   GstElement* pipeline = gst_parse_launch(description, &error);
@@ -305,6 +305,17 @@ static void mirror_element_added(GstBin* bin, GstBin* sub_bin,
   if (g_strcmp0(name, "avdec_h264") == 0) {
     gst_util_set_object_arg(G_OBJECT(element), "thread-type", "slice");
   }
+  // Hardware decoders: show each frame at once too (Android sends none out of
+  // order). VA-API's and NVIDIA's names for it.
+  GObjectClass* klass = G_OBJECT_GET_CLASS(element);
+  if (g_strcmp0(name, "vaapih264dec") == 0 &&
+      g_object_class_find_property(klass, "low-latency") != nullptr) {
+    g_object_set(element, "low-latency", TRUE, nullptr);
+  }
+  if (g_str_has_prefix(name, "nvh264") &&
+      g_object_class_find_property(klass, "max-display-delay") != nullptr) {
+    g_object_set(element, "max-display-delay", 0, nullptr);
+  }
   if (gst_element_factory_list_is_type(factory,
                                        GST_ELEMENT_FACTORY_TYPE_DECODER)) {
     g_message("mirror: decoding with %s", name);
@@ -319,12 +330,14 @@ static FlMethodResponse* mirror_start(Mirror* m, int fd, const gchar* device,
   mirror_stop(m);
   m->fd = fd;
   // decodebin picks a hardware decoder (VA-API, NVDEC) when there is one. No clock:
-  // each frame shows as soon as it's decoded.
+  // each frame shows as soon as it's decoded. Decoding and converting go on
+  // threads of their own, to keep up with 120 frames a second.
   g_autofree gchar* description = nullptr;
   if (device == nullptr) {
     description = g_strdup_printf(
-        "fdsrc fd=%d ! h264parse ! decodebin name=decode ! videoconvert ! "
-        "video/x-raw,format=RGBA ! appsink name=sink sync=false max-buffers=2 "
+        "fdsrc fd=%d ! h264parse ! decodebin name=decode ! "
+        "queue max-size-buffers=2 max-size-bytes=0 max-size-time=0 ! "
+        "videoconvert n-threads=4 ! video/x-raw,format=RGBA ! appsink name=sink sync=false max-buffers=2 "
         "drop=true",
         fd);
   } else {

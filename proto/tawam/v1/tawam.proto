@@ -387,6 +387,12 @@ message MediaControl {
   // Camera sessions: switch to this camera (the stream goes on, with new
   // codec config if the size changes).
   CameraFacing facing = 3;
+  // A few times a second while video comes: how much later than the quickest
+  // ones its frames arrive, in milliseconds. The phone lowers its bitrate when
+  // they fall behind, and raises it again when they keep up.
+  optional uint32 late_ms = 4;
+  // Screen sessions: the desktop can't show more frames a second than this.
+  uint32 max_fps = 5;
 }
 
 // Controlling the phone from the mirror window (docs/mirroring.md, "Control").

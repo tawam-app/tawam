@@ -29,6 +29,7 @@ import android.util.Log
 class TawamService : Service() {
     private lateinit var connectivity: ConnectivityManager
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var videoLock: WifiManager.WifiLock? = null
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         // A new network (e.g. Wi-Fi after mobile data), or a new address on this one.
@@ -115,10 +116,32 @@ class TawamService : Service() {
         unregisterReceiver(batteryReceiver)
         PhoneControls.stop(this)
         multicastLock?.release()
+        keepWifiAwake(false)
         super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /**
+     * While video is going out, Wi-Fi doesn't doze between frames: its power
+     * saving would hold them up.
+     */
+    private fun keepWifiAwake(on: Boolean) {
+        if (!on) {
+            videoLock?.release()
+            videoLock = null
+        } else if (videoLock == null) {
+            // Deprecated for a mode that only works with Tawam in front, which
+            // it isn't while another app's screen is shown.
+            @Suppress("DEPRECATION")
+            videoLock = applicationContext.getSystemService(WifiManager::class.java)
+                .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "tawam:video")
+                .apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+        }
+    }
 
     private fun refreshNotification() {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
@@ -315,6 +338,7 @@ class TawamService : Service() {
                 service.foreground(type)
                 this.mirroring = mirroring
                 this.camera = camera
+                service.keepWifiAwake(mirroring || camera)
                 true
             } catch (e: RuntimeException) {
                 // SecurityException: Android didn't accept the type.

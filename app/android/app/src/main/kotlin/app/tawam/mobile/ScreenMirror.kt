@@ -40,9 +40,16 @@ object ScreenMirror {
     const val STOP_DENIED = 2
     const val STOP_FAILED = 4
 
+    /** Frames a second, when the phone's screen shows more than [FPS]. */
+    private const val FAST_FPS = 120
     private const val FPS = 60
-    /** Bits per second per pixel per frame: about 8 Mb/s at 1920×864, 60 fps. */
-    private const val BITS_PER_PIXEL = 0.08
+    /**
+     * Bits per second per pixel per frame: about 10 Mb/s at 1920×864, 60 fps.
+     * Twice the frames change half as much each, so they get 15, not 20. It's
+     * the most: the desktop's reports bring it down to what the network takes.
+     */
+    private const val BITS_PER_PIXEL = 0.1
+    private const val FAST_BITS_PER_PIXEL = 0.075
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -53,6 +60,8 @@ object ScreenMirror {
     private var display: VirtualDisplay? = null
     private var encoder: VideoEncoder? = null
     private var sound: SoundCapture? = null
+    /** The most frames a second this session: fewer once the desktop can't keep up. */
+    private var mostFps = FAST_FPS
     private var displayListener: DisplayManager.DisplayListener? = null
 
     /** Whether the screen is being sent now (main thread). */
@@ -76,9 +85,10 @@ object ScreenMirror {
     fun onAsk(context: Context, desktopName: String, maxSize: Int) {
         this.maxSize = maxSize
         this.desktop = desktopName.ifEmpty { context.getString(R.string.your_desktop) }
+        mostFps = FAST_FPS
         if (projection != null) {
             // Already sending: the new session takes over the same capture.
-            if (restartEncoder(context)) restartSound(context)
+            if (restartEncoder(context, percent = 100)) restartSound(context)
             return
         }
         makeChannel(context)
@@ -180,8 +190,19 @@ object ScreenMirror {
         if (reason != null) TawamCore.mirrorStopped(reason)
     }
 
-    /** A new encoder at the screen's current size, feeding the virtual display. */
-    private fun restartEncoder(context: Context): Boolean {
+    /** The frames a second to send a picture of this size at. */
+    private fun fps(context: Context, width: Int, height: Int): Int {
+        val screen = context.getSystemService(DisplayManager::class.java)
+            .getDisplay(Display.DEFAULT_DISPLAY).supportedModes.maxOf { it.refreshRate }
+        val most = minOf(Math.round(screen), mostFps)
+        return if (most > FPS && VideoEncoder.canEncode(width, height, most)) most else FPS
+    }
+
+    /**
+     * A new encoder at the screen's current size, feeding the virtual display,
+     * at [percent] of the full bitrate (as the one before, if not said).
+     */
+    private fun restartEncoder(context: Context, percent: Int = encoder?.percent ?: 100): Boolean {
         val projection = projection ?: return false
         val metrics = screenMetrics(context)
         val (width, height) = fit(metrics.widthPixels, metrics.heightPixels, maxSize)
@@ -191,7 +212,7 @@ object ScreenMirror {
         encoder?.release()
         encoder = null
         val new = try {
-            VideoEncoder(width, height, FPS, BITS_PER_PIXEL, "tawam-mirror", TawamCore::mirrorFrame)
+            encoderAt(fps(context, width, height), width, height, percent)
         } catch (e: Exception) {
             Log.w(TAG, "no encoder for ${width}x$height", e)
             stop(context, STOP_FAILED)
@@ -213,8 +234,26 @@ object ScreenMirror {
             stop(context, null)
             return false
         }
-        new.start(main) { stop(context, null) }
+        val slower = {
+            if (encoder === new && new.fps > FPS) {
+                mostFps = FPS
+                restartEncoder(context)
+            }
+        }
+        new.start(main, slower) { stop(context, null) }
         return true
+    }
+
+    private fun encoderAt(fps: Int, width: Int, height: Int, percent: Int): VideoEncoder {
+        val bits = if (fps > FPS) FAST_BITS_PER_PIXEL else BITS_PER_PIXEL
+        return try {
+            VideoEncoder(width, height, fps, bits, "tawam-mirror", percent, TawamCore::mirrorFrame)
+        } catch (e: Exception) {
+            if (fps <= FPS) throw e
+            // It said it could.
+            Log.w(TAG, "no encoder at $fps frames a second", e)
+            encoderAt(FPS, width, height, percent)
+        }
     }
 
     /** Whether Android lets Tawam capture sound, and the user wants it sent. */

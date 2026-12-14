@@ -416,6 +416,14 @@ impl DaemonInterface {
         self.daemon.start_mirror_recording(stamp).map_err(to_fdo)
     }
 
+    /// How the screen's video arrives: frames and kilobits in the last second,
+    /// and how many milliseconds later than the quickest frames the latest
+    /// came. Zeros while none runs.
+    async fn mirror_stats(&self) -> (u32, u32, u32) {
+        let reading = self.daemon.mirror_stats();
+        (reading.fps, reading.kbps, reading.late_ms)
+    }
+
     /// Stops saving it; the file, or empty if nothing went in.
     async fn stop_mirror_recording(&self) -> fdo::Result<String> {
         self.daemon.stop_mirror_recording().map_err(to_fdo)
@@ -622,6 +630,7 @@ pub trait Tawam {
     fn stop_mirror(&self) -> zbus::Result<()>;
     fn start_mirror_recording(&self, stamp: &str) -> zbus::Result<()>;
     fn stop_mirror_recording(&self) -> zbus::Result<String>;
+    fn mirror_stats(&self) -> zbus::Result<(u32, u32, u32)>;
     fn open_camera(&self, id: &str) -> zbus::Result<()>;
     fn start_camera(&self, id: &str, facing: &str) -> zbus::Result<MediaPipe>;
     fn stop_camera(&self) -> zbus::Result<()>;

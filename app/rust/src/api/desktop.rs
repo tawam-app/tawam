@@ -728,6 +728,27 @@ pub async fn start_mirror_recording(stamp: String) -> anyhow::Result<()> {
     }
 }
 
+/// How the mirrored screen's video arrives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MirrorStats {
+    /// Frames in the last second.
+    pub fps: u32,
+    /// Kilobits in the last second.
+    pub kbps: u32,
+    /// How much later than the quickest frames the latest came, in
+    /// milliseconds.
+    pub late_ms: u32,
+}
+
+pub async fn mirror_stats() -> anyhow::Result<MirrorStats> {
+    #[cfg(any(target_os = "linux", windows))]
+    return daemon::call(|p| async move { p.mirror_stats().await })
+        .await
+        .map(|(fps, kbps, late_ms)| MirrorStats { fps, kbps, late_ms });
+    #[cfg(not(any(target_os = "linux", windows)))]
+    anyhow::bail!("no desktop daemon on this platform")
+}
+
 /// Stops saving it; the file, or empty if nothing went in.
 pub async fn stop_mirror_recording() -> anyhow::Result<String> {
     #[cfg(any(target_os = "linux", windows))]

@@ -374,9 +374,12 @@ built yet are sketched here and get their messages when they're built.
   the picture's size changes (the phone turned). A packet fits in one 1 MiB frame.
 - `MediaStop { session_id, reason: USER|DENIED|OFF|FAILED }` (71), either way: over, or never
   started (the phone's user said no, it's off in the phone's settings, or capture failed).
-- `MediaControl { session_id, request_keyframe, facing }` (72), desktop → phone; `facing`
-  (camera sessions) switches to that camera, the stream going on.
-- Live video doesn't wait: each side keeps at most 6 frames queued (about 100 ms). When a queue
+- `MediaControl { session_id, request_keyframe, facing, late_ms, max_fps }` (72), desktop → phone;
+  `facing` (camera sessions) switches to that camera, the stream going on. `late_ms`, about four
+  times a second, says how much later than the quickest frames the latest came: the phone's bitrate
+  follows it. `max_fps` (screen sessions) asks for fewer frames when the window can't keep up. An
+  older phone ignores both.
+- Live video doesn't wait: each side keeps at most 12 frames queued (100 ms at 120 a second). When a queue
   backs up, frames are dropped until the next keyframe, which the desktop asks for; codec config is
   never dropped (`core/src/media.rs`).
 - `MediaInfo { session_id, control: OFF|NOT_ENABLED|READY, dimmed, sound }` (74), phone → desktop, once

@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/mirror_health.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 
 /// The whole of a mirror window (`tawam --mirror ID`): asks phone [id] to show
@@ -24,6 +25,7 @@ class MirrorWindow extends StatefulWidget {
     this.start = _start,
     this.stop = _stop,
     this.startSound = _startSound,
+    this.stats = mirrorStats,
     this.channel = const MethodChannel('tawam/mirror'),
   });
 
@@ -39,6 +41,9 @@ class MirrorWindow extends StatefulWidget {
 
   /// Returns the sound's file descriptor; tests replace it.
   final Future<int> Function() startSound;
+
+  /// How the video arrives; tests replace it.
+  final Future<MirrorStats> Function() stats;
 
   /// The runner's decoder.
   final MethodChannel channel;
@@ -392,7 +397,19 @@ class _MirrorWindowState extends State<MirrorWindow> {
         onKeyEvent: _key,
         child: Column(
           children: [
-            Expanded(child: picture),
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  picture,
+                  Positioned(
+                    top: 8,
+                    right: 8,
+                    child: MirrorHealth(stats: widget.stats),
+                  ),
+                ],
+              ),
+            ),
             if (_mirror?.control case final control? when control.isNotEmpty)
               _bar(context, control),
           ],
