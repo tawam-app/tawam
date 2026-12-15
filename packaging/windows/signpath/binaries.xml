@@ -6,8 +6,8 @@
   own copy, so change both. See docs/code-signing.md.
 
   flutter_windows.dll and the Flutter plugin DLLs aren't ours and aren't in it.
-  The product name and version must be in every file's version resource:
-  tawamd.exe, tawam_bridge.dll and tawam_camera.dll don't have one yet.
+  Each file's version resource says product "Tawam" and the version from
+  app/pubspec.yaml without +build (packaging/windows/winres/version.rc.in).
 -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <parameters>

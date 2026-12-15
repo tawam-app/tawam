@@ -35,6 +35,10 @@ AppSupportURL=https://github.com/tawam-app/tawam/issues
 AppUpdatesURL=https://github.com/tawam-app/tawam/releases
 AppCopyright=Copyright (C) 2026 Kimagy. GPL-3.0-or-later.
 VersionInfoVersion={#NumericVersion}
+; As text, the version as tagged (1.0.0-rc1), like the programs inside: code
+; signing checks they match (docs/code-signing.md).
+VersionInfoTextVersion={#AppVersion}
+VersionInfoProductTextVersion={#AppVersion}
 DefaultDirName={autopf}\Tawam
 DisableProgramGroupPage=yes
 ; The camera's safety rests on the folder: see CameraAllowed.

@@ -1,0 +1,11 @@
+[package]
+name = "tawam-winres"
+version = "0.1.0"
+description = "Build-script helper: gives Tawam's Windows binaries their version resource"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+embed-resource = "3.0.12"

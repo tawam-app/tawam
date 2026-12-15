@@ -49,6 +49,21 @@ endfunction()
 set(FLUTTER_MANAGED_DIR "${CMAKE_CURRENT_SOURCE_DIR}/flutter")
 add_subdirectory(${FLUTTER_MANAGED_DIR})
 
+# The version our binaries carry, as app/pubspec.yaml has it without the +build
+# part: 1.2.0 or 1.2.0-rc1, the same as the release tag and the installer. Code
+# signing checks it (docs/code-signing.md).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../pubspec.yaml" TAWAM_PUBSPEC_VERSION
+  REGEX "^version:")
+string(REGEX REPLACE "^version: *([^+ ]+).*$" "\\1" TAWAM_VERSION "${TAWAM_PUBSPEC_VERSION}")
+if(NOT TAWAM_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+  message(FATAL_ERROR "app/pubspec.yaml has no valid version: ${TAWAM_PUBSPEC_VERSION}")
+endif()
+set(TAWAM_VERSION_MAJOR "${CMAKE_MATCH_1}")
+set(TAWAM_VERSION_MINOR "${CMAKE_MATCH_2}")
+set(TAWAM_VERSION_PATCH "${CMAKE_MATCH_3}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/../pubspec.yaml")
+
 # Application build; see runner/CMakeLists.txt.
 add_subdirectory("runner")
 

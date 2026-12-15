@@ -43,6 +43,15 @@ add_library(tawam_camera SHARED
   "${SOFTCAM}/baseclasses/wxlist.cpp"
   "${SOFTCAM}/baseclasses/wxutil.cpp"
 )
+# Its version resource: the template tawamd and tawam_bridge.dll use too.
+set(TAWAM_VERSION_NUMBERS "${TAWAM_VERSION_MAJOR},${TAWAM_VERSION_MINOR},${TAWAM_VERSION_PATCH},0")
+set(TAWAM_FILE_TYPE "0x2L")
+set(TAWAM_FILE_DESCRIPTION "Tawam camera")
+set(TAWAM_INTERNAL_NAME "tawam_camera")
+set(TAWAM_FILE_NAME "tawam_camera.dll")
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/../../../packaging/windows/winres/version.rc.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/version.rc" @ONLY)
+target_sources(tawam_camera PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
 target_include_directories(tawam_camera PRIVATE
   "${SOFTCAM}" "${SOFTCAM}/softcamcore" "${SOFTCAM}/baseclasses")
 target_compile_definitions(tawam_camera PRIVATE

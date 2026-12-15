@@ -190,12 +190,13 @@ To switch it on, after approval:
 4. Update the README, the site and [code-signing.md](code-signing.md) to say releases are
    signed, from which version.
 
+Every file SignPath signs says product "Tawam" and the version from `pubspec.yaml` without the
+`+build` part (`1.2.0`, `1.2.0-rc1`), which the artifact configurations check: `Runner.rc` for
+`tawam.exe`, `packaging/windows/winres/version.rc.in` for `tawamd.exe`, `tawam_bridge.dll` and
+`tawam_camera.dll`, and `tawam.iss` for the installer.
+
 Still to do before the first signed release:
 
-- `tawamd.exe`, `tawam_bridge.dll` and `tawam_camera.dll` have no version resource. SignPath
-  wants every signed file to say product "Tawam" and the release's version, so they need one
-  (like `app/windows/runner/Runner.rc` gives `tawam.exe`). `tawam.exe`'s product version is
-  Flutter's, with the `+build` part: make it match the others.
 - Inno Setup writes the uninstaller itself and only signs it through its own `SignTool`, which
   can't wait for a SignPath approval. Until that's solved, the uninstaller stays unsigned.
 

@@ -29,6 +29,12 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTT
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MINOR=${FLUTTER_VERSION_MINOR}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_PATCH=${FLUTTER_VERSION_PATCH}")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTTER_VERSION_BUILD}")
+# What Runner.rc puts in the version resource: the version without +build, like
+# our other binaries (CMakeLists.txt one level up).
+target_compile_definitions(${BINARY_NAME} PRIVATE "TAWAM_VERSION=\"${TAWAM_VERSION}\"")
+target_compile_definitions(${BINARY_NAME} PRIVATE "TAWAM_VERSION_MAJOR=${TAWAM_VERSION_MAJOR}")
+target_compile_definitions(${BINARY_NAME} PRIVATE "TAWAM_VERSION_MINOR=${TAWAM_VERSION_MINOR}")
+target_compile_definitions(${BINARY_NAME} PRIVATE "TAWAM_VERSION_PATCH=${TAWAM_VERSION_PATCH}")
 
 # Disable Windows macros that collide with C++ standard library functions.
 target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
