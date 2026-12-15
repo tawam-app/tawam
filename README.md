@@ -38,7 +38,8 @@ Get the latest version from [GitHub Releases](https://github.com/tawam-app/tawam
   `gstreamer1.0-plugins-good` on Debian and Ubuntu).
 - **Windows (preview):** `tawam-VERSION-windows-x64-setup.exe`, for Windows 10 or 11. Installing
   for just you needs no administrator; the webcam needs an install for all users. The installer
-  isn't code-signed yet, so SmartScreen asks first ("More info" → "Run anyway").
+  isn't code-signed yet, so SmartScreen asks first ("More info" → "Run anyway"). Signing is
+  being applied for: see the [code signing policy](docs/code-signing.md).
 
 `SHA256SUMS` beside them lists each file's checksum. Google Play, F-Droid and Flathub come
 later.

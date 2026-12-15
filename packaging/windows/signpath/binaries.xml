@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "binaries": the release workflow's
+  windows-unsigned-binaries artifact, a zip of the files we build ourselves.
+  A copy of what's set up in SignPath, kept here for review: SignPath uses its
+  own copy, so change both. See docs/code-signing.md.
+
+  flutter_windows.dll and the Flutter plugin DLLs aren't ours and aren't in it.
+  The product name and version must be in every file's version resource:
+  tawamd.exe, tawam_bridge.dll and tawam_camera.dll don't have one yet.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Tawam" product-version="${version}">
+      <include path="tawam.exe" />
+      <include path="tawamd.exe" />
+      <include path="tawam_bridge.dll" />
+      <include path="tawam_camera.dll" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>
