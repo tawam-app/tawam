@@ -159,6 +159,45 @@ must sit in a folder only administrators can write. The uninstaller removes what
 Send to entries, the toasts' app ID and, if registered, the camera.
 
 The installer isn't code-signed yet, so Windows SmartScreen warns before running it ("More info"
-→ "Run anyway"). Signing needs a code-signing certificate, separate from the Android key; for an
-open-source project, SignPath's free plan or Azure Trusted Signing can sign from CI.
+→ "Run anyway").
+
+### Code signing (applying, not in effect)
+
+Tawam is applying to SignPath Foundation's free plan for open-source projects. The rules we
+follow are in the [code signing policy](code-signing.md). Windows signing has nothing to do with
+the Android key: the certificate is SignPath Foundation's and stays on SignPath's servers.
+
+The release workflow already has the steps, switched off. They run only when the repository
+variable `SIGNPATH_ENABLED` is `true`:
+
+1. After `flutter build windows`, the `windows` job uploads our own binaries (`tawam.exe`,
+   `tawamd.exe`, `tawam_bridge.dll`, `tawam_camera.dll`) as an artifact and asks SignPath to sign
+   them (artifact configuration `binaries`). It waits for the approval and puts the signed
+   files back before Inno Setup packs them.
+2. After Inno Setup, it does the same for the setup exe (artifact configuration `installer`).
+
+So each release needs **two approvals** in SignPath, one per request. Approve only requests
+from the release workflow for the tag you just pushed. The run waits up to an hour for each.
+
+To switch it on, after approval:
+
+1. In SignPath: add the trusted build system "GitHub.com" to the project, create the artifact
+   configurations from `packaging/windows/signpath/` (slugs `binaries` and `installer`) and the
+   signing policy `release-signing`, and create an API token for a user who may submit to it.
+2. In GitHub (Settings → Secrets and variables → Actions): add the secret
+   `SIGNPATH_API_TOKEN`, and the variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`
+   and `SIGNPATH_ENABLED=true`. The token never goes in the repository.
+3. Run the workflow by hand once (`gh workflow run release.yml`) and check the signatures:
+   `Get-AuthenticodeSignature tawam.exe` on Windows.
+4. Update the README, the site and [code-signing.md](code-signing.md) to say releases are
+   signed, from which version.
+
+Still to do before the first signed release:
+
+- `tawamd.exe`, `tawam_bridge.dll` and `tawam_camera.dll` have no version resource. SignPath
+  wants every signed file to say product "Tawam" and the release's version, so they need one
+  (like `app/windows/runner/Runner.rc` gives `tawam.exe`). `tawam.exe`'s product version is
+  Flutter's, with the `+build` part: make it match the others.
+- Inno Setup writes the uninstaller itself and only signs it through its own `SignTool`, which
+  can't wait for a SignPath approval. Until that's solved, the uninstaller stays unsigned.
 

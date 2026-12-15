@@ -129,6 +129,10 @@ jobs:
     name: Windows installer
     runs-on: windows-latest
     needs: version
+    permissions:
+      contents: read
+      # SignPath's action reads the unsigned artifacts from the run.
+      actions: read
     env:
       VERSION: ${{ needs.version.outputs.version }}
     defaults:
@@ -147,6 +151,47 @@ jobs:
           channel: stable
       # Builds tawamd.exe and tawam_camera.dll beside tawam.exe (app/windows/CMakeLists.txt).
       - run: cd app && flutter build windows --release
+
+      # Code signing through SignPath: off until the repository variable
+      # SIGNPATH_ENABLED is "true". It needs the secret SIGNPATH_API_TOKEN and the
+      # variables SIGNPATH_ORGANIZATION_ID and SIGNPATH_PROJECT_SLUG. Each request
+      # waits for an approval in SignPath. See docs/code-signing.md and
+      # docs/releasing.md. Only files we build are signed, never flutter_windows.dll
+      # or plugin DLLs.
+      - name: Collect our own binaries for signing
+        if: vars.SIGNPATH_ENABLED == 'true'
+        run: |
+          mkdir -p signing/binaries
+          cd app/build/windows/x64/runner/Release
+          cp tawam.exe tawamd.exe tawam_bridge.dll tawam_camera.dll "$GITHUB_WORKSPACE/signing/binaries/"
+      - name: Upload the binaries to sign
+        id: unsigned-binaries
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-unsigned-binaries
+          path: signing/binaries/
+          if-no-files-found: error
+      - name: Sign the binaries
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: binaries
+          github-artifact-id: ${{ steps.unsigned-binaries.outputs.artifact-id }}
+          wait-for-completion: true
+          # An approver has to approve it by hand.
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signing/binaries-signed
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+      - name: Put the signed binaries back
+        if: vars.SIGNPATH_ENABLED == 'true'
+        run: cp signing/binaries-signed/* app/build/windows/x64/runner/Release/
+
       # PowerShell: Git Bash would turn ISCC's /D switches into file paths.
       - name: Build the installer
         shell: pwsh
@@ -155,6 +200,34 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
           & $iscc "/DAppVersion=$env:VERSION" "/DBundle=$env:GITHUB_WORKSPACE\app\build\windows\x64\runner\Release" packaging\windows\tawam.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload the installer to sign
+        id: unsigned-installer
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windows-unsigned-installer
+          path: dist/*.exe
+          if-no-files-found: error
+      - name: Sign the installer
+        if: vars.SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signing/installer-signed
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+      - name: Put the signed installer in place
+        if: vars.SIGNPATH_ENABLED == 'true'
+        run: cp signing/installer-signed/*.exe dist/
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows
