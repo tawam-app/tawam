@@ -1,5 +1,12 @@
 import 'dart:io';
 
+/// The desktop said no to starting Tawam at login (Flatpak's Background
+/// portal: the user refused, or turned it off in the background apps
+/// settings).
+class AutostartRefused implements Exception {
+  const AutostartRefused();
+}
+
 /// Runs a program and waits for it, as [Process.run] does.
 typedef RunProgram = Future<ProcessResult> Function(
   String exe,
@@ -13,6 +20,10 @@ typedef RunProgram = Future<ProcessResult> Function(
 /// On Windows: the `Run` registry key starts tawamd at login, Explorer's Send
 /// to has the phones, and the `tel:` handler is Windows' to choose (Settings,
 /// Default apps), so it isn't offered.
+///
+/// In Flatpak: `tawamd autostart` asks the Background portal, and the `tel:`
+/// handler is the desktop's to choose (the launcher says it opens them), since
+/// `xdg-mime` would only change the sandbox's own list.
 class DesktopSetup {
   DesktopSetup({
     Map<String, String>? env,
@@ -35,6 +46,12 @@ class DesktopSetup {
   final bool _flatpak;
   final bool _windows;
 
+  /// Whether this runs inside Flatpak.
+  bool get flatpak => _flatpak;
+
+  /// `tawamd autostart`'s exit status when the desktop says no.
+  static const _refused = 3;
+
   /// Where Windows starts programs at login, for this user.
   static const _runKey = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
 
@@ -54,10 +71,18 @@ class DesktopSetup {
   File get _userEntry => File('$_configHome/autostart/$_daemonEntry');
 
   /// Whether tawamd starts at login: the user's autostart entry (or the
-  /// system's, unless the user's hides it), or its systemd user unit. Null
-  /// where Tawam can't change it (Flatpak, until the Background portal).
+  /// system's, unless the user's hides it), or its systemd user unit; in
+  /// Flatpak, what `tawamd autostart` says. Null where Tawam can't tell.
   Future<bool?> autostart() async {
-    if (_flatpak) return null;
+    if (_flatpak) {
+      try {
+        final r = await _run(_daemonPath(), ['autostart']);
+        if (r.exitCode != 0) return null;
+        return (r.stdout as String).trim() == 'on';
+      } catch (_) {
+        return null;
+      }
+    }
     if (_windows) {
       try {
         final r = await _run('reg', ['query', _runKey, '/v', 'Tawam']);
@@ -76,8 +101,20 @@ class DesktopSetup {
   }
 
   /// Starts tawamd at login, or stops doing so, through the user's own
-  /// autostart entry, which wins over the system's.
+  /// autostart entry, which wins over the system's; in Flatpak, through the
+  /// Background portal. Throws [AutostartRefused] when the desktop says no.
   Future<void> setAutostart(bool on) async {
+    if (_flatpak) {
+      final r = await _run(_daemonPath(), [
+        'autostart',
+        if (on) 'on' else 'off',
+      ]);
+      if (r.exitCode == _refused) throw const AutostartRefused();
+      if (r.exitCode != 0) {
+        throw ProcessException(_daemonPath(), ['autostart'], '${r.stderr}');
+      }
+      return;
+    }
     if (_windows) {
       await _run(
         'reg',
@@ -162,7 +199,7 @@ class DesktopSetup {
   /// The launcher that opens `tel:` links ("app.tawam.Desktop.desktop"),
   /// "" when none does; null when `xdg-mime` can't say.
   Future<String?> telHandler() async {
-    if (_windows) return null;
+    if (_windows || _flatpak) return null;
     try {
       final r = await _run('xdg-mime', ['query', 'default', _tel]);
       if (r.exitCode != 0) return null;

@@ -9,6 +9,8 @@
 //! the file managers' menus, the media players, Do Not Disturb and where the
 //! device key is kept ([`keyring`]). Windows' own are in `src/windows/`.
 
+#[cfg(not(windows))]
+pub mod background;
 pub mod clipboard;
 pub mod daemon;
 pub mod dbus;

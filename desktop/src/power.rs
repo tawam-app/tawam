@@ -69,9 +69,26 @@ pub async fn sleep() -> bool {
     .await
 }
 
-/// Puts the desktop to sleep; whether that worked.
+/// Puts the desktop to sleep; whether that worked. logind over the system
+/// bus first, which also works inside Flatpak (with
+/// `--system-talk-name=org.freedesktop.login1`), where there's no `systemctl`.
 #[cfg(not(windows))]
 pub async fn sleep() -> bool {
+    if let Ok(system) = Connection::system().await {
+        let called = system
+            .call_method(
+                Some("org.freedesktop.login1"),
+                "/org/freedesktop/login1",
+                Some("org.freedesktop.login1.Manager"),
+                "Suspend",
+                // Not interactive: no password dialog for a phone's request.
+                &(false,),
+            )
+            .await;
+        if called.is_ok() {
+            return true;
+        }
+    }
     run("systemctl", &["suspend"]).await
 }
 
