@@ -31,6 +31,10 @@ futures-util = "0.3"
 tawam-desktop = { path = "../../desktop" }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
+# The version resource Windows shows and code signing checks.
+[target.'cfg(windows)'.build-dependencies]
+tawam-winres = { path = "../../packaging/windows/winres" }
+
 [dev-dependencies]
 tempfile = "3.27.0"
 

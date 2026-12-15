@@ -21,6 +21,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "syn
 url = "2.5.8"
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 
+# The version resource Windows shows and code signing checks.
+[target.'cfg(windows)'.build-dependencies]
+tawam-winres = { path = "../packaging/windows/winres" }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = "0.3"
 rustix = { version = "1.1.5", features = ["fs"] }

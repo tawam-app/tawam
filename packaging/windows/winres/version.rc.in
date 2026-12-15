@@ -1,0 +1,36 @@
+// The version resource of Tawam's own Windows binaries: product "Tawam" and the
+// version from app/pubspec.yaml, which code signing checks (docs/code-signing.md).
+// Filled in by packaging/windows/winres (tawamd.exe, tawam_bridge.dll) and by
+// app/windows/camera/CMakeLists.txt (tawam_camera.dll).
+//
+// No #include: rc.exe may run without the Windows SDK's include path, so the
+// constants are written out (VOS_NT_WINDOWS32, VFT_APP = 0x1L, VFT_DLL = 0x2L).
+
+1 VERSIONINFO
+ FILEVERSION @TAWAM_VERSION_NUMBERS@
+ PRODUCTVERSION @TAWAM_VERSION_NUMBERS@
+ FILEFLAGSMASK 0x3FL
+ FILEFLAGS 0x0L
+ FILEOS 0x40004L
+ FILETYPE @TAWAM_FILE_TYPE@
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904e4"
+        BEGIN
+            VALUE "CompanyName", "Kimagy\0"
+            VALUE "FileDescription", "@TAWAM_FILE_DESCRIPTION@\0"
+            VALUE "FileVersion", "@TAWAM_VERSION@\0"
+            VALUE "InternalName", "@TAWAM_INTERNAL_NAME@\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Kimagy. GPL-3.0-or-later.\0"
+            VALUE "OriginalFilename", "@TAWAM_FILE_NAME@\0"
+            VALUE "ProductName", "Tawam\0"
+            VALUE "ProductVersion", "@TAWAM_VERSION@\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1252
+    END
+END
