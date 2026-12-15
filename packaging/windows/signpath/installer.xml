@@ -4,6 +4,10 @@
   windows-unsigned-installer artifact, a zip holding the Inno Setup installer.
   A copy of what's set up in SignPath, kept here for review: SignPath uses its
   own copy, so change both. See docs/code-signing.md.
+
+  Inno Setup pads the setup exe's product name and version with spaces. If
+  SignPath doesn't trim them, its product-name/product-version check will
+  fail on this file: check that with the first signing request.
 -->
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <parameters>

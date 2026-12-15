@@ -218,10 +218,12 @@ jobs:
       - name: Check the installer's version info
         shell: pwsh
         run: |
+          # Inno Setup pads these values with spaces.
           $v = (Get-Item "dist\tawam-$env:VERSION-windows-x64-setup.exe").VersionInfo
-          "setup: {0} {1} ({2})" -f $v.ProductName, $v.ProductVersion, $v.FileVersionRaw
-          if ($v.ProductName -ne "Tawam" -or $v.ProductVersion -ne $env:VERSION) {
-            "::error::The installer says '$($v.ProductName)' '$($v.ProductVersion)', not 'Tawam' '$env:VERSION'"
+          $name = $v.ProductName.Trim(); $version = $v.ProductVersion.Trim()
+          "setup: {0} {1} ({2})" -f $name, $version, $v.FileVersionRaw
+          if ($name -ne "Tawam" -or $version -ne $env:VERSION) {
+            "::error::The installer says '$name' '$version', not 'Tawam' '$env:VERSION'"
             exit 1
           }
 
