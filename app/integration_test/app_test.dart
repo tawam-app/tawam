@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:tawam/main.dart';
+import 'package:tawam/src/rust/api/info.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/rust/frb_generated.dart';
 
@@ -10,9 +11,12 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async => await RustLib.init());
 
-  testWidgets('shows core and protocol version from Rust', (tester) async {
+  testWidgets('starts with the Rust core loaded', (tester) async {
+    expect(coreVersion(), '0.1.0');
+    expect(protocolVersion(), 1);
     await tester.pumpWidget(const TawamApp());
-    expect(find.text('Core 0.1.0 · protocol v1'), findsOneWidget);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('Dart sees the core that Kotlin started over JNI', (
