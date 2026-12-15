@@ -39,13 +39,18 @@ object PhoneClipboard {
     /**
      * Tawam's window has focus: send the clipboard if it changed since the last
      * look. Skips clips marked sensitive (passwords); the user can still send
-     * one on purpose from the share sheet or the tile.
+     * one on purpose from the share sheet or the tile, and clips Tawam put
+     * there from the desktop. Doesn't look at all while there's nowhere to
+     * send it (not paired, or sending turned off).
      */
     fun sendIfChanged(context: Context) {
+        if (!TawamCore.clipboardWanted()) return
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         val description = clipboard.primaryClipDescription ?: return
         if (description.timestamp == lastAutoRead) return
         lastAutoRead = description.timestamp
+        // Put there by Tawam from the desktop: sending it back would only echo it.
+        if (description.label?.toString() == context.getString(R.string.clip_label)) return
         if (isSensitive(description)) return
         send(context, false)
     }

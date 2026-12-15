@@ -159,6 +159,9 @@ object TawamCore {
 
     @JvmStatic external fun isPaired(): Boolean
 
+    /** Clipboard sending is on and a desktop is paired: worth reading the clipboard on focus. */
+    @JvmStatic external fun clipboardWanted(): Boolean
+
     /** The network changed: retry now rather than after the backoff. */
     @JvmStatic external fun nudge()
 

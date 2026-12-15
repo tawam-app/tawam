@@ -144,6 +144,19 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_isPaired(
     }
 }
 
+/// Whether a clipboard change would be sent anywhere
+/// (`PhoneCore::clipboard_wanted`).
+#[no_mangle]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_clipboardWanted(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    match phone_core::get() {
+        Ok(core) if core.clipboard_wanted() => JNI_TRUE,
+        _ => JNI_FALSE,
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_nudge(_env: JNIEnv, _class: JClass) {
     if let Ok(core) = phone_core::get() {

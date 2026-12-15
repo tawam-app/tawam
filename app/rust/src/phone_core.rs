@@ -547,6 +547,13 @@ impl PhoneCore {
         Ok(())
     }
 
+    /// Whether a clipboard change would go anywhere: sending is on and a
+    /// desktop is paired. Android checks this before reading the clipboard on
+    /// its own, so a phone with nowhere to send it never reads it.
+    pub fn clipboard_wanted(&self) -> bool {
+        self.settings().clipboard_send && self.is_paired()
+    }
+
     /// The phone's clipboard holds `clip`: send it to the desktop. `explicit`
     /// when the user asked (share sheet, tile), which sends even a repeat.
     pub fn send_clipboard(&self, clip: Clip, explicit: bool) -> ClipboardSend {
@@ -1494,6 +1501,8 @@ mod tests {
         ));
         assert!(state().started);
         assert_eq!(state().link, LinkState::Idle);
+        // Nowhere to send the clipboard yet, so Android doesn't read it.
+        assert!(!core.clipboard_wanted());
         assert_ne!(core.phone.id(), old.id());
         let file = std::fs::read(dir.path().join("tawam/identity.json")).unwrap();
         let reloaded = SealedKeyStore::new(dir.path().join("tawam/identity.json"), TestSealer)
@@ -1536,6 +1545,7 @@ mod tests {
             .unwrap();
         assert_eq!(info.name, "Test desktop");
         assert!(core.is_paired());
+        assert!(core.clipboard_wanted());
         wait_for(&mut states, |s| s.link == LinkState::Connected).await;
         assert_eq!(state().address, Some(format!("127.0.0.1:{port}")));
         assert_eq!(state().desktop, Some(info));
@@ -1717,6 +1727,7 @@ mod tests {
             core.send_clipboard(Clip::Text("x".into()), true),
             ClipboardSend::Off
         );
+        assert!(!core.clipboard_wanted());
         assert_eq!(
             SettingsFile::new(dir.path().join("tawam/settings.json")).load(),
             off
