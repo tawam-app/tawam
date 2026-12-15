@@ -88,7 +88,7 @@ The UI is calm and tonal, and the pair is the one bold thing on screen.
   the finger (`Pressable`) with a light haptic tap. Pages slide in from the side and swipe back, on
   every platform. Icons are Material's rounded set; "more" is a horizontal ellipsis.
 - **The band's light.** The band is lit faintly from above (a 9% white gradient). While looking,
-  rings go out from the phone's dot, the way AirDrop searches; while together, a soft mint glow
+  rings go out from the phone's dot, like a search sweeping outward; while together, a soft mint glow
   breathes around the pair.
 - **Type.** [Rubik](https://github.com/googlefonts/rubik) (OFL, bundled in `app/assets/fonts/`, one
   variable-weight file): its rounded ends match the mark's round caps, and it writes Arabic too.
@@ -158,3 +158,8 @@ just brand
 ```
 
 Needs Python 3 and ImageMagick (`convert`) for the PNG exports.
+
+## License
+
+The brand files (`brand/`, the app icons) are covered by the repository's license
+(GPL-3.0-or-later), like the rest of the repo.

@@ -20,10 +20,14 @@
       <li>Copy on one, paste on the other</li>
       <li>Send files and folders either way, by drag and drop</li>
       <li>Open links shared from the phone on the desktop</li>
-      <li>Mirror the phone's screen in a window, and control it from there</li>
+      <li>Carry on a video on the other screen where it was</li>
+      <li>Mirror the phone's screen in a window at up to 120 fps, with its sound, and control it from there; take screenshots and recordings</li>
       <li>Use the phone's camera as a webcam</li>
       <li>Control the phone's music, and quiet the desktop's for calls</li>
       <li>Click a phone number on the desktop to call it from the phone</li>
+      <li>See the phone's battery, find the phone, and set its ringer, volume, flashlight and brightness</li>
+      <li>Lock, sleep and wake the desktop from the phone</li>
+      <li>Turn Do Not Disturb on for both at once</li>
     </ul>
     <p>
       Pair with a code or a QR code. You need the Tawam app on your Android phone too.
@@ -63,6 +67,11 @@
   <content_rating type="oars-1.1"/>
   <releases>
     <!-- Newest first. Add each release here before tagging it. -->
+    <release version="1.0.0" date="2026-12-15" type="stable">
+      <description>
+        <p>The first release: notifications, clipboard, files, links and handoff, screen mirroring with sound, screenshots and recording, the webcam, media control, calls, battery and phone controls, desktop power and Do Not Disturb.</p>
+      </description>
+    </release>
     <release version="1.0.0~rc3" date="2026-10-31" type="development">
       <description>
         <p>The first release candidate: notifications, clipboard, files, links, screen mirroring, the webcam, media control and calls.</p>

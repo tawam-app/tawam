@@ -1,9 +1,8 @@
 # Phone as webcam
 
-Status: **built; tried on a real phone (Huawei, Android 8): 1280×720 at 28 fps, nothing dropped,
-and a browser saw the Tawam camera.** The spike (27 Oct 2026) settled how the desktop
-shows the phone's camera to other apps: a test picture through v4l2loopback showed in Firefox and
-Chrome. The phone side and the stream follow [mirroring.md](mirroring.md).
+Status: **current as of 1.0.** On Linux the desktop shows the phone's camera to other apps
+through v4l2loopback, on Windows as a DirectShow camera. The phone side and the stream follow
+[mirroring.md](mirroring.md).
 
 Related: [mirroring.md](mirroring.md) (the same media stream), [protocol.md](protocol.md),
 [architecture.md](architecture.md).
@@ -38,26 +37,20 @@ back end in Fedora 41 ([Phoronix][fedora41]); in a February 2026 kernel-list thr
 `pipewiresink` virtual camera worked "pretty reliably" in Firefox and Chromium
 ([LKML][lkml]), and a Zoom forum thread from January 2026 shows Zoom still only reading V4L2.
 
-## What we tried here
+## What was tested
 
-On this laptop (Debian 12, KDE Plasma on Wayland, PipeWire 0.3.65, WirePlumber 0.4.13, Firefox
-134 and 153 ESR, Chrome 156 from Flathub, Brave):
+On Debian 12 (KDE Plasma on Wayland, PipeWire 0.3.65, WirePlumber 0.4.13) with Firefox, Chrome
+(the Flathub build) and Brave:
 
-- `videotestsrc ! pipewiresink mode=provide stream-properties="props,media.class=Video/Source,
-  media.role=Camera,node.name=tawam-test-camera"` makes a node that `pw-cli` lists as a camera.
-- But nothing could read it: `pipewiresrc path=<node>` connects, gets no format ("no format given"
-  in PipeWire's log) and drops back to unconnected, for YUY2 and I420 alike. The `provide` mode of
-  Debian 12's old GStreamer plugin doesn't offer its format. Newer PipeWire (1.x) is what the
-  kernel-list thread used.
-- v4l2loopback works: `sudo apt install v4l2loopback-dkms` (0.12.7, built by DKMS; Secure Boot
-  is off here, so no signing), then `sudo modprobe v4l2loopback devices=1 video_nr=42
-  card_label="Tawam camera" exclusive_caps=1`. `/dev/video42` belongs to the `video` group, which
-  the desktop user is in, so tawamd can write to it without root.
-  `videotestsrc ! timeoverlay ! videoconvert ! video/x-raw,format=YUY2,width=1280,height=720,
-  framerate=30/1 ! v4l2sink device=/dev/video42` played into it. **Firefox and Chrome (the
-  Flathub build) both listed "Tawam camera" and showed the picture.**
-- The loopback device didn't appear as a PipeWire node; WirePlumber probably only scans for
-  cameras at start. Apps that read V4L2 don't care.
+- `pipewiresink mode=provide` with `media.class=Video/Source` and `media.role=Camera` makes a node
+  that `pw-cli` lists as a camera, but nothing can read it: `pipewiresrc` connects, gets no format
+  and drops back to unconnected. The `provide` mode of Debian 12's GStreamer plugin doesn't offer
+  its format; newer PipeWire (1.x) is what the kernel-list thread used.
+- v4l2loopback works: with the module loaded as below, `/dev/video42` belongs to the `video`
+  group, which the desktop user is in, so Tawam writes to it without root. **Firefox and Chrome
+  both list "Tawam camera" and show the picture.**
+- The loopback device doesn't appear as a PipeWire node (WirePlumber scans for cameras at start).
+  Apps that read V4L2 don't care.
 
 So on a stable distro from 2023, the no-setup route doesn't work at all, and on current ones it
 still misses Chrome by default and Zoom, while v4l2loopback worked in both browsers on the first
@@ -65,27 +58,23 @@ try.
 
 ## Decision
 
-**v4l2loopback first, a PipeWire node second.**
+**v4l2loopback on Linux.**
 
-1. **V4L2 through v4l2loopback** is the main route: it's the only one every app sees, including
-   Chrome (and so Meet), Zoom and Discord, on every distro we target. tawamd writes raw frames
-   (YUY2 or I420, at the phone's size) to the loopback device with `v4l2sink`, after the same
-   GStreamer decode as mirroring.
+1. **V4L2 through v4l2loopback** is the route: it's the only one every app sees, including
+   Chrome (and so Meet), Zoom and Discord, on every distro we target. The camera window writes raw
+   frames (1280×720 YUY2) to the loopback device with `v4l2sink`, after the same GStreamer decode
+   as mirroring ([below](#how-it-works)).
    - The device is made once, at a fixed number so other loopback users (OBS) aren't disturbed:
      `video_nr=42 card_label="Tawam camera" exclusive_caps=1`. `exclusive_caps=1` is needed for
      Chrome to list it.
    - Setup: Tawam's window checks for the device. Without it, **Install** does it all from the window
-     ([below](#setup-from-the-window)), through `pkexec`. (Until December 2026 it only showed the
-     commands.)
-   - Between sessions the device shows a still "Open Tawam on your phone" frame, so apps that
-     opened it don't lose it.
-2. **A PipeWire camera node** comes later, for users who can't or won't load a module (Flatpak-only
-   systems, Secure Boot without signing the module, immutable distros). It needs PipeWire 1.0 or
-   newer and we say which apps see it. Written with the PipeWire library directly rather than
+     ([below](#setup-from-the-window)), through `pkexec`.
+2. **A PipeWire camera node** isn't built. It would serve users who can't or won't load a module
+   (Flatpak-only systems, Secure Boot without signing the module, immutable distros), needs
+   PipeWire 1.0 or newer, and would be written with the PipeWire library directly rather than
    `pipewiresink`, so it doesn't depend on the plugin's version.
 
-The Flatpak build needs `--device=all` for the V4L2 route (Flathub accepts it for camera apps) and
-the `org.freedesktop.portal.Camera` route for the PipeWire one.
+A Flatpak build would need `--device=all` for the V4L2 route (Flathub accepts it for camera apps).
 
 ## What the user does
 
@@ -137,7 +126,7 @@ refused at once and the window says so. Screen mirroring can run at the same tim
   tawam_camera.dll` as an administrator). Apps that list DirectShow
   cameras find it: browsers, Zoom, OBS. Windows 11's own virtual cameras
   (`MFCreateVirtualCamera`, which Media Foundation-only apps such as Windows' Camera app list)
-  are a later step. Only while the window sends is there a picture: an app that opens it
+  aren't used. Only while the window sends is there a picture: an app that opens it
   otherwise finds it empty; when the window closes the app keeps the last picture, and the
   picture comes back when a window sends again (no reopening the camera). Tried in Chrome on
   Windows 10: 1280×720 at 30 a second, mirroring and switching cameras carried through.
@@ -188,31 +177,25 @@ sudo modprobe v4l2loopback
 
 With **Secure Boot** on, a DKMS module must be signed with a key enrolled in the firmware (Ubuntu
 and Fedora's akmods walk the user through enrolling one on the next boot); otherwise the module
-won't load. The docs say so, and point to the PipeWire route once it exists.
+won't load; the window says so when that stops **Install**.
 
 If the module is already set up for something else (OBS's virtual camera), two option files would
-fight; then setup adds our device to the loaded module with `v4l2loopback-ctl add` instead (see
-below). The setup check looks for our label, not just any loopback device. The package names above
-are from each distro's repositories as of this writing; check them when the setup screen is built.
+fight; then setup adds our device to the loaded module with `v4l2loopback-ctl add` instead
+(v4l2loopback 0.12.5+). The setup check looks for our label, not just any loopback device.
 
-## Not done yet
+## Known limits
 
-- Tried with a real phone: a video call app (Zoom, OBS); switching cameras; turning the phone;
-  delay.
-- Between sessions the device has no writer, so an app that had it open loses it; a still "Open
-  Tawam on your phone" picture would keep it.
-- The window must stay open; a way to run it from the tray without a window.
-- **Install** tried for real on each distro (the script is tested with stand-ins for the system's
-  programs, `app/test/camera_setup_test.dart`).
-- Resolution choice (1080p) and the phone's flash, zoom and focus.
-- A PipeWire camera node for systems without the module.
-- Android 11+ (the camera's foreground-service rules) on a real phone; tried so far on none.
+- On Linux the device has no writer between sessions, so an app that had it open loses it and
+  has to open it again. On Windows the app keeps the last picture until a window sends again.
+- The camera window stays open while the camera is in use.
+- 1280×720 at 30 frames a second; no choice of size, and no flash, zoom or focus.
+- On Linux it needs v4l2loopback, so root once, and a signed module with Secure Boot on. There's
+  no PipeWire camera node.
+- On Windows only apps that list DirectShow cameras see it (browsers, Zoom, OBS), not Media
+  Foundation-only ones such as Windows' Camera app.
 
-## Still to find out
+## Open questions
 
-- Load our device on top of an existing `v4l2loopback` setup (OBS's) without a reboot:
-  v4l2loopback 0.12.5+ has `v4l2loopback-ctl add` and the `/dev/v4l2loopback` control device, which
-  would let tawamd add its own device instead of using module options. Debian 12's 0.12.7 has it.
 - Whether Zoom and Electron apps take YUY2 from the device as Chrome and Firefox did (I420 is
   cheaper to make).
 - PipeWire node on PipeWire 1.x (Fedora, Arch): does Firefox list it with no setting changed?

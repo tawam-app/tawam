@@ -1,6 +1,6 @@
 # Tawam app
 
-Flutter app for Android and Linux. See the [root README](../README.md) for how to build.
+Flutter app for Android, Linux and Windows. See the [root README](../README.md) for how to build.
 
 - `lib/`: Dart UI
 - `lib/src/rust/`: generated bindings (don't edit; run `just gen`)

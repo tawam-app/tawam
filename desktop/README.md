@@ -1,8 +1,12 @@
-# linux
+# Desktop daemon (tawamd)
 
-Tawam on Linux. Today: **`tawamd`**, the desktop daemon: it keeps phones connected, syncs the
-clipboard, shows phones' notifications and sends and receives files. Later: video
-decode.
+**`tawamd`** is Tawam's desktop daemon, on Linux and Windows (a preview). It keeps phones
+connected, shows their notifications and sends replies, syncs the clipboard, sends and receives
+files and links, passes calls to the phone, relays screen mirroring and the phone's camera to the
+window that decodes them (and records the screen), controls media both ways, and lets phones lock
+or sleep the desktop when allowed. It also owns the tray icon and the file managers' "Send with
+Tawam". On Windows the same code builds as `tawamd.exe`, with `src/windows/` in place of the Linux
+modules ([docs/architecture.md](../docs/architecture.md#windows-the-same-split-without-a-bus-preview)).
 
 `tawamd` runs for the whole login session and owns the connection to your phones, so closing the
 Tawam window doesn't drop them. It serves `app.tawam.Desktop.Daemon` on the session bus; the Flutter
@@ -198,7 +202,7 @@ letterboxed. The window's pipeline is the mirror window's plus `videoflip` and `
 | `app.tawam.Desktop.desktop` | `share/applications/` | The window's launcher. Notifications name it (`desktop-entry`): without it installed, KDE Plasma drops them from its history once the popup times out. In development: `just dev-install-launcher` |
 
 The release archive's `install.sh` installs them for one user, with the paths fixed for `~/.local`.
-Flatpak will use the Background portal instead.
+A Flatpak build would use the Background portal instead.
 
 ## Network
 

@@ -1,7 +1,6 @@
 # Releasing and signing
 
-Status: **ready for a first release.** The workflow is in place; nothing is released yet. Every
-release follows this page.
+Status: **current.** Every release follows this page.
 
 Related: [security.md](security.md) for device keys (a different thing: those are generated per
 device at runtime and never leave it).
@@ -14,8 +13,8 @@ anyone can ship a "Tawam update". So these rules apply to every release, by hand
 
 ### Rules
 
-1. **Create it once, before the first signed APK leaves our hands** (the first alpha). Testers who
-   install that APK can only update to builds signed with the same key.
+1. **Create it once, before the first signed APK leaves our hands.** Anyone who
+   installs that APK can only update to builds signed with the same key.
 2. **Back it up offline** in at least two places (e.g. a password manager plus an encrypted USB
    drive). Back up the passwords with it.
 3. **Never commit it.** `.gitignore` (root and `app/android/`) blocks `*.jks`, `*.keystore` and
@@ -48,7 +47,8 @@ keyPassword=...
 
 `app/android/app/build.gradle.kts` reads this file for release builds. Without it they fall back
 to the debug key, so `flutter run --release` still works; never publish those. The release
-workflow checks the APK's certificate and stops if it is the debug key.
+workflow builds unsigned; `scripts/sign-release.sh` checks the signed APK's certificate and stops
+if it is the debug key.
 
 ### Signing a release
 
@@ -78,7 +78,7 @@ unsigned builds without GitHub.
 | Flathub | Flathub signs the repo; no key of ours |
 
 APKs signed by different channels can't update each other, so users switching between
-Play/GitHub and F-Droid have to reinstall. Say so on the download page.
+Play/GitHub and F-Droid have to reinstall; the download page says so.
 
 ## Cutting a release
 

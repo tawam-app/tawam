@@ -13,4 +13,5 @@ acknowledgement within 7 days.
 
 ## Supported versions
 
-Tawam is pre-alpha. Only the latest commit on `main` is supported until v1.0.
+Security fixes go into the latest release. Please check that the problem is still there in it
+(or on `main`) before reporting.

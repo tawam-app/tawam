@@ -1,7 +1,7 @@
 # Architecture
 
-Status: **draft.** This describes the target design for v1.0 (Android ↔ Linux).
-Code that doesn't match it yet is either not written or this doc is wrong — fix one of them.
+Status: **current as of 1.0.** This describes how Tawam links an Android phone with a Linux or
+Windows desktop (Windows is a preview). Where code and this doc disagree, one is wrong: fix it.
 
 Related: [protocol.md](protocol.md) (the wire format), [security.md](security.md) (threat model).
 
@@ -76,15 +76,15 @@ flowchart LR
 - `tawamd` (`desktop/`) is a headless binary that runs for the whole login session. It owns the
   connection, exactly like the Android service: it runs the desktop hub, announces itself over
   mDNS, and keeps state in `$XDG_DATA_HOME/tawam/`.
-  - Non-Flatpak: D-Bus activation (opening the window starts it), a systemd user unit and an XDG
-    autostart entry; see [desktop/README.md](../desktop/README.md).
-  - Flatpak: started at login via the Background portal (`RequestBackground` with `autostart`).
+  It starts by D-Bus activation (opening the window starts it), a systemd user unit and an XDG
+  autostart entry; see [desktop/README.md](../desktop/README.md). There's no Flatpak build; one
+  would start it at login through the Background portal.
 - It serves `app.tawam.Desktop.Daemon` on the session bus: `GetState` returns everything a client
   shows (this desktop, paired phones, the pairing window), `Changed` says to read it again, plus
   `StartPairing`, `CancelPairing`, `Confirm` and `Unpair`. The name sits under the app ID
   `app.tawam.Desktop`, which Flatpak lets the app own without extra permissions. This interface is
-  also what future integrations use: Nautilus/Dolphin "Send to phone", a GNOME Shell extension, a
-  KDE applet.
+  also what the file managers' "Send with Tawam" uses, and what other integrations (a GNOME Shell
+  extension, a KDE applet) could use.
 - The Flutter app is just a window. On Linux, `tawam_bridge` (`app/rust/src/api/desktop.rs`) is a
   `zbus` client of `tawamd`; it follows the daemon coming and going (`NameOwnerChanged`) and shows
   "not running" meanwhile. Only one copy of `tawamd` runs: a second exits at once.
@@ -94,7 +94,7 @@ flowchart LR
 
 ### Windows: the same split, without a bus (preview)
 
-Windows is past v1.0's scope; this port is a preview built from the same pieces.
+Windows ships as an installer and is a preview, built from the same pieces as Linux.
 
 - `tawamd.exe` is the same daemon (`desktop/` builds on Windows too; the platform modules swap in
   `desktop/src/windows/`): the desktop hub, mDNS, state in `%LOCALAPPDATA%\Tawam`, its log in
@@ -199,7 +199,7 @@ core, which forwards them unchanged. Decoding happens only on the desktop.
 
 - GNOME on Wayland clipboard access from a background daemon: no data-control there; options in
   [clipboard.md](clipboard.md#gnome).
-- ~~Virtual camera from Flatpak: v4l2loopback vs. PipeWire camera node.~~ v4l2loopback first, a
-  PipeWire node later ([webcam.md](webcam.md#decision)).
+- A PipeWire camera node beside v4l2loopback, for systems that can't load the module
+  ([webcam.md](webcam.md#decision)).
 - Whether `tawam_bridge` on Linux should talk D-Bus, or whether the UI should embed the core when
   no daemon is present (e.g. AppImage users who don't want autostart).

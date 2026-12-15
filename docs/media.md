@@ -1,6 +1,6 @@
 # Media control
 
-Status: **built (M1–M4); not yet tried on a real phone.**
+Status: **current as of 1.0.**
 
 Related: [protocol.md](protocol.md) ("Media control"), [architecture.md](architecture.md).
 
@@ -8,18 +8,18 @@ Related: [protocol.md](protocol.md) ("Media control"), [architecture.md](archite
 
 Three parts. Each is useful on its own.
 
-1. **Pause for calls (M1, M4).** When the phone rings, music and videos playing on the desktop pause
-   (or turn down once it is answered, M4). When the call ends (answered and hung up, declined, or missed), the players Tawam paused play
+1. **Pause for calls.** When the phone rings, music and videos playing on the desktop pause
+   (or turn down once it is answered). When the call ends (answered and hung up, declined, or missed), the players Tawam paused play
    again. Players the user played, stopped or closed during the call are left alone.
-2. **The phone's media on the desktop (M2).** What the phone is playing (Spotify, YouTube, a
+2. **The phone's media on the desktop.** What the phone is playing (Spotify, YouTube, a
    podcast app) shows on the desktop as a player of its own, "Spotify on Pixel". The desktop's
    media keys, KDE's media widget and GNOME's media controls pause it, skip it and seek in it.
-3. **The desktop's media on the phone (M3).** A media notification on the phone shows what the
+3. **The desktop's media on the phone.** A media notification on the phone shows what the
    desktop is playing, with play/pause, previous and next. It also shows on the lock screen and on
    watches.
 
-Calls on the desktop (answer, decline, call audio) are a separate, later
-feature. Part 1 only needs to know that a call is happening.
+Answering or declining a call on the desktop, and call audio there, aren't part of Tawam. Part 1
+only needs to know that a call is happening.
 
 ## Knowing a call is happening (phone)
 
@@ -40,8 +40,7 @@ conversations and alerting), so there the audio mode does most of the work; befo
 notifications do.
 
 `READ_PHONE_STATE` would be exact for ordinary phone calls, but it's a runtime permission that
-only covers the dialer, and a Play Store question. Look at it again only if a phone shows up
-where neither signal works.
+only covers the dialer, so Tawam doesn't ask for it.
 
 The phone sends the phase only when it changes, and once after each reconnect.
 
@@ -66,7 +65,7 @@ the session bus.
 Desktop settings, in **Music and calls**: *When your phone rings*, **Pause** (the default),
 **Turn down** or **Keep playing**; with Pause, *Play again after the call* (on).
 
-## Turning it down instead of pausing (M4)
+## Turning it down instead of pausing
 
 Some people would rather keep the music on, quietly, through a call. The setting becomes one
 choice with three answers:
@@ -77,8 +76,8 @@ by default, 5–90 %) · **Keep playing**.
 ### Which volume
 
 Not the player's own: MPRIS `Volume` is optional, and Firefox, Chromium and Spotify don't take it
-reliably. Not the speakers' either: that would also mute the desktop's notification sounds and,
-later, a call taken on the desktop. Instead, **each playing stream's volume in the sound server**,
+reliably. Not the speakers' either: that would also mute the desktop's notification sounds.
+Instead, **each playing stream's volume in the sound server**,
 the same slider the system's volume mixer shows per app.
 
 - **Linux**: PipeWire and PulseAudio both speak the PulseAudio protocol (`pipewire-pulse`). `tawamd`

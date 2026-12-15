@@ -1,7 +1,7 @@
 # Tawam protocol
 
-Status: **draft, protocol version 1.** Nothing here is frozen until v1.0 ships; after that, changes
-follow the [versioning rules](#versioning).
+Status: **protocol version 1**, as Tawam 1.0 ships it. Changes follow the
+[versioning rules](#versioning).
 
 Related: [architecture.md](architecture.md), [security.md](security.md).
 
@@ -50,8 +50,11 @@ port:      47120
 TXT:       v=1                  protocol version
            id=<device ID, short form>
            n=<display name>     cut to 200 bytes
-           t=linux              platform: android, linux, macos, windows, ios
+           t=linux              platform: android, linux or windows
 ```
+
+`Platform` in the proto also has `PLATFORM_MACOS` and `PLATFORM_IOS` (tags `macos`, `ios`):
+reserved, and no Tawam build sends them.
 
 The display name lives in TXT rather than the instance name, so names with spaces, apostrophes or
 Arabic never collide or need escaping.
@@ -281,8 +284,7 @@ Two kinds of message:
 
 ## Feature messages (v1)
 
-The source of truth is [`proto/tawam/v1/tawam.proto`](../proto/tawam/v1/tawam.proto); features not
-built yet are sketched here and get their messages when they're built.
+The source of truth is [`proto/tawam/v1/tawam.proto`](../proto/tawam/v1/tawam.proto).
 
 **Notifications** (implemented; Envelope fields 30–33)
 - `NotificationPosted { key, app_package, app_name, title, text, posted_at_ms, actions[{id, title}],
@@ -348,7 +350,7 @@ built yet are sketched here and get their messages when they're built.
   phone, "Send to desktop" with a single web link sends `OpenUrl`; other text goes to the
   clipboard. Rules: `core/src/links.rs`.
 
-**Files** (implemented: core engine, Linux and Android; design in [files.md](files.md))
+**Files** (implemented; design in [files.md](files.md))
 - `FileOffer { transfer_id, files[{name, size}] }` (Envelope field 60), sender → receiver: at most
   1,000 files and 512 KiB. Not outbox-backed: the sender offers an unfinished transfer again, same
   ID, on each new connection.
@@ -448,7 +450,7 @@ newer peers can send optional messages to older ones.
 
 - Adding a field or a message type: allowed any time; gate behaviour on a capability.
 - Removing or changing the meaning of a field: never; reserve the number and add a new field.
-- Breaking changes bump `protocol_version`. After v1.0, keep accepting the previous version for at
+- Breaking changes bump `protocol_version`, and builds keep accepting the previous version for at
   least 6 months (`min_protocol_version`).
 
 ## Testing requirements

@@ -1,7 +1,7 @@
 # Contributing to Tawam
 
-Thanks for your interest! Tawam is pre-alpha, so the best way to help right now is to try
-builds, report bugs, and pick up issues labelled `good first issue`.
+Thanks for your interest! The best ways to help are to try the latest release, report bugs, and
+pick up issues labelled `good first issue`.
 
 ## Principles
 
@@ -27,7 +27,7 @@ See the "Building" section of the [README](README.md). In short:
 - If you changed `Cargo.lock`, run `just licenses` and commit the regenerated
   `app/assets/licenses/rust.txt` (`just ci` fails otherwise)
 - No signing keys or passwords in the diff (`*.jks`, `*.keystore`, `key.properties`). They live
-  outside the repo and in CI secrets only; see [docs/releasing.md](docs/releasing.md)
+  outside the repo, on the maintainer's machine, and never on GitHub; see [docs/releasing.md](docs/releasing.md)
 
 ## Where things go
 

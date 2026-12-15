@@ -1,7 +1,7 @@
 # Screen mirroring
 
-Status: **built; tried on a real phone (Android 8) and KDE Plasma.** Control from the desktop
-(below) is built; it was out of scope for v1 and came in early.
+Status: **current as of 1.0.** Includes control from the desktop, sound, screenshots and
+recording.
 
 Related: [protocol.md](protocol.md#feature-messages-v1) (the messages), [architecture.md](architecture.md).
 
@@ -96,7 +96,7 @@ sequenceDiagram
   and D-Bus passes its file descriptor.
 - **A window of its own** (another process of the same app, like the reply window): Flutter on
   Linux has one window per process, and the main window stays usable.
-- **H.264 only**, for now: every Android encoder has it, and every desktop can decode it. H.265
+- **H.264 only**: every Android encoder has it, and every desktop can decode it. H.265
   would halve the bitrate where both sides have it.
 
 ## Keeping up with the network
@@ -208,22 +208,17 @@ journal are flushed about once a second; if `tawamd` dies, it rebuilds the index
 when it next starts, keeping the frames that reached the disk, and says so. The sound, when it's coming, goes in the same file as
 a second track; silencing it in the window doesn't silence the recording.
 
-## Not done yet
+## Known limits
 
-- Tried on a real phone and measured: delay (target under 100 ms on 5 GHz Wi-Fi), CPU on the desktop.
-- H.265. On a network too slow for the video, up to about 1 MB (a second) can wait
+- H.264 only, no H.265. On a network too slow for the video, up to about 1 MB (a second) can wait
   in QUIC's send buffer before the phone's queue notices and drops frames.
-- 120 frames a second and the bitrate following the network, measured on a real phone. Windows'
-  sound still queues up to 160 ms.
-- Apps that block capture (banking, DRM video) show black: say so in the window.
-- Sound: tried from an Android 16 emulator to the Linux window and a recording (in the background, turning, permission refused), and from that emulator to the Windows window and to GNOME 48 on Debian 13, each with a recording; not yet on a real phone. A still screen's keyframe can be up to about a second old, so a recording's sound may start that much after its picture.
-- Whether Android shows its microphone dot while capturing: check on a real phone, and say so in the switch if it does.
-- Echo: playing on both phone and desktop; Android can't silence the phone from here without shell rights.
-- The desktop asks; the phone can't start it from its side yet.
-- Control: tried on Android 8 (taps, drags, scrolling, buttons, typing); not on 14 or 15. Keyboard shortcuts and other raw keys; two-finger
-  gestures (pinch); a Shizuku route for real input events.
-- Play's accessibility declaration (form and video) for control; without it, control ships in the
-  F-Droid and GitHub builds only.
+- Apps that block capture (banking, DRM video) show black.
+- Sound plays on both phone and desktop; Android can't silence the phone from here without shell
+  rights. On Windows up to about 160 ms of sound can queue.
+- A still screen's keyframe can be up to about a second old, so a recording's sound may start that
+  much after its picture.
+- The desktop asks; the phone can't start it from its side.
+- Control has no raw key events (keyboard shortcuts, games) and no two-finger gestures (pinch).
 
 ## Testing without a phone
 
