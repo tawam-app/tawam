@@ -151,6 +151,21 @@ jobs:
           channel: stable
       # Builds tawamd.exe and tawam_camera.dll beside tawam.exe (app/windows/CMakeLists.txt).
       - run: cd app && flutter build windows --release
+      # Code signing checks that each file names the product and the version.
+      - name: Check our binaries' version info
+        shell: pwsh
+        run: |
+          $dir = "app\build\windows\x64\runner\Release"
+          $bad = 0
+          foreach ($f in "tawam.exe", "tawamd.exe", "tawam_bridge.dll", "tawam_camera.dll") {
+            $v = (Get-Item "$dir\$f").VersionInfo
+            "{0}: {1} {2} ({3})" -f $f, $v.ProductName, $v.ProductVersion, $v.FileVersionRaw
+            if ($v.ProductName -ne "Tawam" -or $v.ProductVersion -ne $env:VERSION) {
+              "::error::$f says '$($v.ProductName)' '$($v.ProductVersion)', not 'Tawam' '$env:VERSION'"
+              $bad = 1
+            }
+          }
+          exit $bad
 
       # Code signing through SignPath: off until the repository variable
       # SIGNPATH_ENABLED is "true". It needs the secret SIGNPATH_API_TOKEN and the
@@ -200,6 +215,15 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
           & $iscc "/DAppVersion=$env:VERSION" "/DBundle=$env:GITHUB_WORKSPACE\app\build\windows\x64\runner\Release" packaging\windows\tawam.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check the installer's version info
+        shell: pwsh
+        run: |
+          $v = (Get-Item "dist\tawam-$env:VERSION-windows-x64-setup.exe").VersionInfo
+          "setup: {0} {1} ({2})" -f $v.ProductName, $v.ProductVersion, $v.FileVersionRaw
+          if ($v.ProductName -ne "Tawam" -or $v.ProductVersion -ne $env:VERSION) {
+            "::error::The installer says '$($v.ProductName)' '$($v.ProductVersion)', not 'Tawam' '$env:VERSION'"
+            exit 1
+          }
 
       - name: Upload the installer to sign
         id: unsigned-installer
