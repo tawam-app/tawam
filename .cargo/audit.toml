@@ -1,0 +1,9 @@
+# cargo audit's settings (CI runs `cargo audit`; see docs/security.md).
+[advisories]
+ignore = [
+    # curve25519-dalek 4.1.3 (through spake2): the bug is in its AVX-512
+    # backend, which 4.1.x only uses when built with a nightly compiler.
+    # Tawam builds on stable (rust-toolchain.toml); only fuzz/ uses nightly,
+    # and it isn't shipped. Drop this once spake2 moves to curve25519-dalek 5.
+    "RUSTSEC-2026-0620",
+]

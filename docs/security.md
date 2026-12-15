@@ -1,6 +1,6 @@
 # Security design
 
-Status: **draft.** Review again before the first alpha and before v1.0.
+Status: **current as of 1.0.** Kept up to date as the code changes.
 
 Related: [protocol.md](protocol.md) for the exact pairing and transport details,
 [architecture.md](architecture.md) for where keys and data live.
@@ -179,7 +179,7 @@ directory as the trusted peers, deleted on unpair. It's never written to the con
 
 ## Engineering practices
 
-- **Dependencies:** `cargo-deny` (licenses, advisories, duplicate crates) and `cargo audit` in CI.
+- **Dependencies:** `cargo audit` checks for known advisories in CI.
   Prefer well-reviewed crates (`rustls`, `quinn`, `ring`/`aws-lc-rs`, `spake2`) over writing crypto.
 - **No custom cryptography.** We only compose standard primitives: TLS 1.3, HMAC-SHA256, SPAKE2,
   BLAKE3 for file integrity.
@@ -188,8 +188,9 @@ directory as the trusted peers, deleted on unpair. It's never written to the con
   certificates, typed input, and damaged files on disk. To add with their features: every message
   handler and the file name sanitizer.
 - **`unsafe` Rust** only in the JNI shim and FFI glue, each block with a `// SAFETY:` comment.
-- **Android:** `FLAG_SECURE` on screens that show the pairing QR or device keys.
-- **External review** before v1.0 if at all possible, focused on pairing and the trust store.
+- **External review:** none has been done yet. One is welcome, above all of pairing and the trust
+  store; report findings as [SECURITY.md](../SECURITY.md) says (GitHub private vulnerability
+  reporting).
 
 ## Open questions
 
