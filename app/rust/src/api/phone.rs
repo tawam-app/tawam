@@ -155,10 +155,10 @@ pub fn clipboard_settings() -> anyhow::Result<ClipboardSettings> {
 
 pub fn set_clipboard_settings(settings: ClipboardSettings) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.clipboard_send = settings.send;
-    s.clipboard_receive = settings.receive;
-    core.set_settings(s)
+    core.update_settings(|s| {
+        s.clipboard_send = settings.send;
+        s.clipboard_receive = settings.receive;
+    })
 }
 
 /// An app that has posted notifications on this phone.
@@ -180,9 +180,7 @@ pub fn notifications_enabled() -> anyhow::Result<bool> {
 
 pub fn set_notifications_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.notifications = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.notifications = enabled)
 }
 
 /// Apps that have posted notifications since Tawam could read them, by name.
@@ -204,9 +202,7 @@ pub fn notification_apps() -> anyhow::Result<Vec<NotificationApp>> {
 /// Turns one app's notifications on or off.
 pub fn set_notification_app_enabled(package: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.set_app_notifications(&package, enabled);
-    core.set_settings(s)
+    core.update_settings(|s| s.set_app_notifications(&package, enabled))
 }
 
 /// Whether notifications that look like one-time codes go with their
@@ -217,9 +213,7 @@ pub fn notification_hide_codes() -> anyhow::Result<bool> {
 
 pub fn set_notification_hide_codes(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.notification_hide_codes = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.notification_hide_codes = enabled)
 }
 
 /// Whether Do Not Disturb follows the desktop's, and the other way round.
@@ -229,9 +223,7 @@ pub fn dnd_mirror_enabled() -> anyhow::Result<bool> {
 
 pub fn set_dnd_mirror_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.dnd_mirror = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.dnd_mirror = enabled)
 }
 
 /// Whether what the phone plays shows on the desktop, to pause and skip
@@ -242,9 +234,7 @@ pub fn media_share_enabled() -> anyhow::Result<bool> {
 
 pub fn set_media_share_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.media_share = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.media_share = enabled)
 }
 
 /// Whether the desktop may ask to show this phone's screen (the user still
@@ -255,9 +245,7 @@ pub fn screen_mirror_enabled() -> anyhow::Result<bool> {
 
 pub fn set_screen_mirror_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.screen_mirror = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.screen_mirror = enabled)
 }
 
 /// Asks the connected desktop to lock its screen.
@@ -283,9 +271,7 @@ pub fn phone_controls_enabled() -> anyhow::Result<bool> {
 
 pub fn set_phone_controls_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.phone_controls = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.phone_controls = enabled)
 }
 
 /// Whether the desktop's mirror window may tap and type on this phone (Android's
@@ -297,9 +283,7 @@ pub fn screen_sound_enabled() -> anyhow::Result<bool> {
 
 pub fn set_screen_sound_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.screen_sound = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.screen_sound = enabled)
 }
 
 pub fn screen_control_enabled() -> anyhow::Result<bool> {
@@ -308,9 +292,7 @@ pub fn screen_control_enabled() -> anyhow::Result<bool> {
 
 pub fn set_screen_control_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.screen_control = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.screen_control = enabled)
 }
 
 /// Whether the desktop may ask to use this phone's camera as a webcam (the
@@ -321,9 +303,7 @@ pub fn camera_enabled() -> anyhow::Result<bool> {
 
 pub fn set_camera_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.camera = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.camera = enabled)
 }
 
 /// Whether files the desktop sends are taken (saved to Download/Tawam).
@@ -333,9 +313,7 @@ pub fn files_receive_enabled() -> anyhow::Result<bool> {
 
 pub fn set_files_receive_enabled(enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.files_receive = enabled;
-    core.set_settings(s)
+    core.update_settings(|s| s.files_receive = enabled)
 }
 
 /// Whether links the desktop sends show as notifications to tap.
@@ -346,13 +324,13 @@ pub fn links_enabled() -> anyhow::Result<bool> {
 pub fn set_links_enabled(enabled: bool) -> anyhow::Result<()> {
     use tawam_core::links::LinkPolicy;
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.links = if enabled {
-        LinkPolicy::Ask
-    } else {
-        LinkPolicy::Off
-    };
-    core.set_settings(s)
+    core.update_settings(|s| {
+        s.links = if enabled {
+            LinkPolicy::Ask
+        } else {
+            LinkPolicy::Off
+        };
+    })
 }
 
 /// Whether the first-run steps are done (or were skipped). True when the
@@ -364,9 +342,7 @@ pub fn onboarded() -> bool {
 
 pub fn finish_onboarding() -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    let mut s = core.settings();
-    s.onboarded = true;
-    core.set_settings(s)
+    core.update_settings(|s| s.onboarded = true)
 }
 
 /// The connection log (no message contents), oldest first, for a bug report.

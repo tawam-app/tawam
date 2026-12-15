@@ -16,10 +16,9 @@ impl PhoneCore {
     pub(super) fn power_info_received(&self, msg: &v1::DesktopPowerInfo) {
         self.desktop_power.store(msg.allowed, Ordering::Relaxed);
         let macs = power::clean_macs(msg.macs.iter().map(String::as_str));
-        let mut settings = self.settings();
-        if settings.wake_macs != macs {
-            settings.wake_macs = macs;
-            if let Err(e) = self.set_settings(settings) {
+        if self.settings().wake_macs != macs {
+            // Only the addresses: the rest is whatever the user has set now.
+            if let Err(e) = self.update_settings(|s| s.wake_macs = macs) {
                 self.log(format!("couldn't keep the desktop's addresses: {e}"));
             }
         }

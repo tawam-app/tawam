@@ -197,6 +197,9 @@ pub struct PhoneCore {
     last_connected_ms: Mutex<Option<i64>>,
     settings_file: SettingsFile,
     settings: Mutex<Settings>,
+    /// Held from reading the settings to keeping the changed ones, so two
+    /// changes at once (the user's, the desktop's) can't undo each other.
+    settings_write: Mutex<()>,
     clipboard: Mutex<ClipboardSync>,
     notifications: Mutex<Forwarder>,
     /// Apps that posted notifications, in `tawam/notification_apps.json`.
@@ -375,6 +378,7 @@ impl PhoneCore {
             last_connected_ms: Mutex::new(None),
             settings_file,
             settings: Mutex::new(settings),
+            settings_write: Mutex::new(()),
             clipboard: Mutex::new(ClipboardSync::default()),
             notifications: Mutex::new(Forwarder::default()),
             notification_apps: Mutex::new(notification_apps),
@@ -522,11 +526,21 @@ impl PhoneCore {
         self.settings.lock().expect("lock").clone()
     }
 
-    pub fn set_settings(&self, settings: Settings) -> anyhow::Result<()> {
-        self.settings_file
-            .save(&settings)
-            .context("saving settings")?;
-        *self.settings.lock().expect("lock") = settings;
+    /// Makes `change` to the latest settings, then saves and keeps them, one
+    /// change at a time: one the desktop sets off (its wake-up addresses)
+    /// can't put back a switch the user just turned off.
+    pub fn update_settings(&self, change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+        {
+            let _writing = self.settings_write.lock().expect("lock");
+            let mut settings = self.settings();
+            change(&mut settings);
+            self.settings_file
+                .save(&settings)
+                .context("saving settings")?;
+            *self.settings.lock().expect("lock") = settings;
+        }
+        // After letting go: these take the link lock, which unpairing holds
+        // while it waits for `settings_write`.
         self.mirror_send_control();
         self.media_settings_changed();
         self.controls_settings_changed();
@@ -1279,10 +1293,13 @@ impl PhoneCore {
             LinkStatus::Unpaired => {
                 self.log(format!("unpaired from {name}"));
                 self.desktop_power.store(false, Ordering::Relaxed);
+                // Not update_settings: its hooks take the link lock, held here.
+                let writing = self.settings_write.lock().expect("lock");
                 let mut settings = self.settings();
                 settings.wake_macs.clear();
                 let _ = self.settings_file.save(&settings);
                 *self.settings.lock().expect("lock") = settings;
+                drop(writing);
                 *self.notifications.lock().expect("lock") = Forwarder::default();
                 self.mirror_link_lost();
                 self.media_disconnected();
@@ -1597,11 +1614,11 @@ mod tests {
             text: "hi".into(),
             ..Default::default()
         };
-        let mut blocked = core.settings();
-        blocked
-            .notification_blocked_apps
-            .insert("com.example.game".into());
-        core.set_settings(blocked).unwrap();
+        core.update_settings(|s| {
+            s.notification_blocked_apps
+                .insert("com.example.game".into());
+        })
+        .unwrap();
         core.post_notification(note("0|com.example.game|1|null|1", "com.example.game"));
         core.post_notification(note(
             "0|com.x8bit.bitwarden|1|null|1",
@@ -1695,7 +1712,7 @@ mod tests {
             clipboard_send: false,
             ..core.settings()
         };
-        core.set_settings(off.clone()).unwrap();
+        core.update_settings(|s| *s = off.clone()).unwrap();
         assert_eq!(
             core.send_clipboard(Clip::Text("x".into()), true),
             ClipboardSend::Off
@@ -1741,11 +1758,7 @@ mod tests {
             )),
             "{started:?}"
         );
-        core.set_settings(Settings {
-            files_receive: false,
-            ..core.settings()
-        })
-        .unwrap();
+        core.update_settings(|s| s.files_receive = false).unwrap();
         hub.send(&phone_id, offer(2));
         match next_file_message(&mut events).await {
             Body::FileAnswer(answer) => {
