@@ -3,6 +3,10 @@
 #include <shobjidl.h>
 #include <windows.h>
 
+#include <cctype>
+#include <string>
+#include <vector>
+
 #include "flutter_window.h"
 #include "utils.h"
 
@@ -56,6 +60,52 @@ bool ShowRunningMain() {
   return true;
 }
 
+// The name a mirror or camera window goes by for its phone (`--mirror ID`,
+// `--camera ID`): one such window per phone, so a second click on "Show
+// screen" or "Use its camera" brings it up instead of opening another (and
+// starting the phone's session again). Empty for the other windows, or with
+// no usable ID.
+std::wstring MediaKey(const std::vector<std::string>& args) {
+  if (args.size() < 2) return L"";
+  const wchar_t* kind = args[0] == "--mirror"   ? L"Mirror"
+                        : args[0] == "--camera" ? L"Camera"
+                                                : nullptr;
+  if (kind == nullptr || args[1].empty() || args[1].size() > 128) return L"";
+  std::wstring key = L"app.tawam.Desktop.";
+#ifndef NDEBUG
+  // Debug builds (`flutter run`) apart from an installed Tawam's windows.
+  key += L"Debug.";
+#endif
+  key += kind;
+  key += L".";
+  for (const char c : args[1]) {
+    if (!isalnum(static_cast<unsigned char>(c))) return L"";
+    key += static_cast<wchar_t>(c);
+  }
+  return key;
+}
+
+// If the window named `key` (MediaKey) is open in another process, brings it
+// up and returns true.
+bool ShowRunningMedia(const std::wstring& key) {
+  struct Search {
+    const wchar_t* key;
+    HWND found;
+  } search{key.c_str(), nullptr};
+  ::EnumWindows(
+      [](HWND window, LPARAM param) -> BOOL {
+        auto* search = reinterpret_cast<Search*>(param);
+        if (::GetPropW(window, search->key) == nullptr) return TRUE;
+        search->found = window;
+        return FALSE;
+      },
+      reinterpret_cast<LPARAM>(&search));
+  if (search.found == nullptr) return false;
+  if (::IsIconic(search.found)) ::ShowWindow(search.found, SW_RESTORE);
+  ::SetForegroundWindow(search.found);
+  return true;
+}
+
 }  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -86,6 +136,22 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 #endif
 
+  // One mirror or camera window per phone: a second launch shows the first
+  // (once it has a window: it may still be starting) and exits. The mutex is
+  // held until this process ends.
+  const std::wstring media_key = MediaKey(command_line_arguments);
+  if (!media_key.empty()) {
+    const std::wstring mutex = L"Local\\" + media_key;
+    ::CreateMutexW(nullptr, TRUE, mutex.c_str());
+    if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+      for (int tries = 0; tries < 30 && !ShowRunningMedia(media_key);
+           tries++) {
+        ::Sleep(100);
+      }
+      return EXIT_SUCCESS;
+    }
+  }
+
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -101,6 +167,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
+  // Found by ShowRunningMedia. A property's name is a global atom, readable
+  // from other processes.
+  if (!media_key.empty()) {
+    ::SetPropW(window.GetHandle(), media_key.c_str(),
+               reinterpret_cast<HANDLE>(1));
+  }
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {

@@ -30,11 +30,14 @@ typedef enum {
  *
  * @kind: the window. Reply and mirror windows stand apart from the main
  * window rather than handing over to it.
+ * @device: the phone a mirror or camera window is for (its hex ID), or NULL.
+ * There's one such window per phone and kind: launching another brings the
+ * first up.
  *
  * Creates a new Flutter-based application.
  *
  * Returns: a new #MyApplication.
  */
-MyApplication* my_application_new(WindowKind kind);
+MyApplication* my_application_new(WindowKind kind, const char* device);
 
 #endif  // FLUTTER_MY_APPLICATION_H_

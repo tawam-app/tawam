@@ -95,7 +95,11 @@ sequenceDiagram
   free of GStreamer. A pipe is the simplest way to hand a byte stream from one process to another,
   and D-Bus passes its file descriptor.
 - **A window of its own** (another process of the same app, like the reply window): Flutter on
-  Linux has one window per process, and the main window stays usable.
+  Linux has one window per process, and the main window stays usable. One per phone: the mirror
+  and camera windows hold a name of their own for their phone (a session-bus name on Linux, a
+  named mutex on Windows; `app/linux/runner/my_application.cc`, `app/windows/runner/main.cpp`),
+  so clicking "Show screen" again brings the open window up instead of opening another and
+  restarting the phone's session.
 - **H.264 only**: every Android encoder has it, and every desktop can decode it. H.265
   would halve the bitrate where both sides have it.
 

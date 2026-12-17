@@ -46,6 +46,9 @@ int main(int argc, char** argv) {
                    g_strcmp0(argv[1], "--call-number") == 0)) {
     kind = WINDOW_CALL;
   }
-  g_autoptr(MyApplication) app = my_application_new(kind);
+  const char* device =
+      (kind == WINDOW_MIRROR || kind == WINDOW_CAMERA) && argc > 2 ? argv[2]
+                                                                    : nullptr;
+  g_autoptr(MyApplication) app = my_application_new(kind, device);
   return g_application_run(G_APPLICATION(app), argc, argv);
 }

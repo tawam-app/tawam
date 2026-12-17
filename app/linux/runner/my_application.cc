@@ -253,7 +253,29 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {}
 
-MyApplication* my_application_new(WindowKind kind) {
+// The bus name a mirror or camera window holds for phone `device`, so a
+// second click on "Show screen" or "Use its camera" brings that window up
+// instead of opening another (and starting the phone's session again). NULL
+// when there's no usable ID: the window then stands on its own.
+static gchar* media_application_id(WindowKind kind, const char* device) {
+  if (device == nullptr || *device == '\0') return nullptr;
+  for (const char* c = device; *c != '\0'; c++) {
+    if (!g_ascii_isalnum(*c)) return nullptr;
+  }
+  // Debug builds (`flutter run`) apart from an installed Tawam's windows.
+#ifdef NDEBUG
+  const char* build = "";
+#else
+  const char* build = ".Debug";
+#endif
+  g_autofree gchar* id = g_strdup_printf(
+      "%s%s.%s.d%s", APPLICATION_ID, build,
+      kind == WINDOW_MIRROR ? "Mirror" : "Camera", device);
+  if (!g_application_id_is_valid(id)) return nullptr;
+  return g_steal_pointer(&id);
+}
+
+MyApplication* my_application_new(WindowKind kind, const char* device) {
   // Set the program name to the application ID, which helps various systems
   // like GTK and desktop environments map this running application to its
   // corresponding .desktop file. This ensures better integration by allowing
@@ -261,12 +283,18 @@ MyApplication* my_application_new(WindowKind kind) {
   g_set_prgname(APPLICATION_ID);
 
   // Unique: a second launch hands over to the first (on the session bus, as
-  // APPLICATION_ID) and exits. The other windows stand on their own, and so
-  // do debug builds (tests, `flutter run`) beside an installed Tawam.
+  // APPLICATION_ID) and exits. Mirror and camera windows are unique per phone
+  // under a name of their own (media_application_id). The other windows
+  // stand on their own, and so does a debug build's main window (tests,
+  // `flutter run`) beside an installed Tawam.
+  g_autofree gchar* media_id =
+      kind == WINDOW_MIRROR || kind == WINDOW_CAMERA
+          ? media_application_id(kind, device)
+          : nullptr;
 #ifdef NDEBUG
-  const gboolean unique = kind == WINDOW_MAIN;
+  const gboolean unique = kind == WINDOW_MAIN || media_id != nullptr;
 #else
-  const gboolean unique = FALSE;
+  const gboolean unique = media_id != nullptr;
 #endif
   // G_APPLICATION_DEFAULT_FLAGS is GLib 2.74+; the release archive is built
   // against 2.72 (Ubuntu 22.04) so it runs on older distros too.
@@ -276,7 +304,8 @@ MyApplication* my_application_new(WindowKind kind) {
   const GApplicationFlags default_flags = G_APPLICATION_FLAGS_NONE;
 #endif
   MyApplication* app = MY_APPLICATION(g_object_new(
-      my_application_get_type(), "application-id", APPLICATION_ID, "flags",
+      my_application_get_type(), "application-id",
+      media_id != nullptr ? media_id : APPLICATION_ID, "flags",
       unique ? default_flags : G_APPLICATION_NON_UNIQUE,
       nullptr));
   app->kind = kind;
