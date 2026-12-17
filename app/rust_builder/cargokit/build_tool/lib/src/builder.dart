@@ -147,7 +147,13 @@ class RustBuilder {
   CargoBuildOptions? get _buildOptions =>
       environment.crateOptions.cargo[environment.configuration];
 
-  String get _toolchain => _buildOptions?.toolchain.name ?? 'stable';
+  // Tawam patch: without a toolchain in cargokit.yaml, use the channel pinned in
+  // rust-toolchain.toml (searched upwards from the crate) rather than whatever
+  // "stable" is on the day, so local, CI and F-Droid builds use the same rustc.
+  String get _toolchain =>
+      _buildOptions?.toolchain.name ??
+      pinnedToolchain(environment.manifestDir) ??
+      'stable';
   String get _effectiveToolchain => _resolvedToolchain ?? _toolchain;
 
   /// Returns the path of directory containing build artifacts.
@@ -266,5 +272,28 @@ class RustBuilder {
       'CC_${target.rust}': clangPath,
       'AR_${target.rust}': path.join(sdkPath, 'llvm', 'bin', 'llvm-ar$exe'),
     };
+  }
+}
+
+/// Tawam patch: the `channel` of the nearest rust-toolchain.toml (or the
+/// legacy one-line rust-toolchain file) at or above [dir], or null.
+String? pinnedToolchain(String dir) {
+  var current = path.absolute(dir);
+  while (true) {
+    final toml = File(path.join(current, 'rust-toolchain.toml'));
+    if (toml.existsSync()) {
+      final match = RegExp(r'''^\s*channel\s*=\s*["']([^"']+)["']''',
+              multiLine: true)
+          .firstMatch(toml.readAsStringSync());
+      return match?.group(1);
+    }
+    final legacy = File(path.join(current, 'rust-toolchain'));
+    if (legacy.existsSync()) {
+      final name = legacy.readAsStringSync().trim();
+      return name.isEmpty || name.startsWith('[') ? null : name;
+    }
+    final parent = path.dirname(current);
+    if (parent == current) return null;
+    current = parent;
   }
 }

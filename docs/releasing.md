@@ -140,11 +140,41 @@ also fails it: check the license is GPL-3.0-compatible before adding it there.
 
 ## F-Droid
 
-`packaging/fdroid/app.tawam.mobile.yml` is the draft for a merge request to
-[fdroiddata](https://gitlab.com/fdroid/fdroiddata). Before submitting, run it with
-`fdroid build -v -l app.tawam.mobile` in an fdroiddata checkout. F-Droid builds from the tag,
-unsigned (`TAWAM_UNSIGNED=1`), and signs with its own key. The listing's texts and icon come
-from `fastlane/metadata/android/`. Review takes weeks: submit soon after the first release.
+`packaging/fdroid/app.tawam.mobile.yml` is the draft of `metadata/app.tawam.mobile.yml` for a
+merge request to [fdroiddata](https://gitlab.com/fdroid/fdroiddata). F-Droid builds the app from
+source on its own servers and signs it with its own key:
+
+- **One build, no flavors.** The app has no Google Play services, Firebase or other closed SDKs,
+  so F-Droid builds the same release as GitHub. Its Gradle repositories are Google, Maven Central
+  and the Gradle Plugin Portal.
+- **Rust from source.** Cargokit only downloads precompiled Rust libraries when a crate has a
+  `cargokit.yaml` with `precompiled_binaries`; `app/rust` has none, so every build compiles the
+  crate. Our Cargokit copy uses the toolchain pinned in `rust-toolchain.toml` (not "stable"), so
+  F-Droid, CI and local builds use the same rustc.
+- **Unsigned.** The recipe sets `TAWAM_UNSIGNED=1`. Flutter, Rust and the NDK are pinned in the
+  recipe to the versions in `.github/workflows/*.yml` (`FLUTTER_VERSION`), `rust-toolchain.toml`
+  and `app/android/app/build.gradle.kts` (`ndkVersion`): when one changes, the recipe's
+  `srclibs`/`ndk` change with it.
+- **Updates.** `AutoUpdateMode: Version` and `UpdateCheckMode: Tags`: F-Droid picks up every
+  `vX.Y.Z` tag on its own, reading the version from `app/pubspec.yaml`, and shows
+  `fastlane/metadata/android/en-US/changelogs/<version code>.txt`.
+- **Listing.** Title, descriptions, changelogs, icon and screenshots come from
+  `fastlane/metadata/android/en-US/`; fdroiddata doesn't take them in the merge request.
+- **Anti-features: none.** The app talks only to the user's own paired desktops on the local
+  network, has no tracking or update check, and its accessibility service (control from the
+  desktop) is optional and explained when asked for.
+- **Reproducible builds: not yet.** With them, F-Droid would ship our signature and users could
+  move between GitHub and F-Droid without reinstalling. fdroiddata can only turn this on for the
+  first submission: without it, F-Droid signs with its key for good. Getting there needs the
+  GitHub APK and F-Droid's build to match byte for byte (same Flutter, rustc and NDK, and build
+  paths remapped out of the Rust library), then `Binaries:` and `AllowedAPKSigningKeys:` in the
+  recipe.
+
+Before submitting, run `fdroid lint app.tawam.mobile`, `fdroid rewritemeta app.tawam.mobile` and
+`fdroid build -v -l app.tawam.mobile` in an fdroiddata checkout, with the recipe's `commit` set to
+the full hash of the release tag. fdroiddata's merge-request template asks for six months of
+public development before inclusion, unless an exception applies (the repository went public on
+2026-12-15). Review takes weeks.
 
 ## Windows
 
