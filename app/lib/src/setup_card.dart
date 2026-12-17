@@ -65,6 +65,15 @@ class _DesktopSetupCardState extends State<DesktopSetupCard> {
     setState(() => _autostart = on);
     try {
       await _setup.setAutostart(on);
+    } on AutostartRefused {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Not allowed. Let Tawam run in the background in your system '
+            'settings, then try again',
+          ),
+        ),
+      );
     } catch (_) {
       messenger.showSnackBar(
         const SnackBar(content: Text('Couldn’t change the login items')),
@@ -145,6 +154,16 @@ class _DesktopSetupCardState extends State<DesktopSetupCard> {
               ),
               value: telIsTawam,
               onChanged: _setTel,
+            )
+          else if (_setup.flatpak)
+            const ListTile(
+              key: Key('setup-tel-tip'),
+              leading: Icon(Icons.call_rounded),
+              title: Text('Call numbers you click'),
+              subtitle: Text(
+                'Choose Tawam for phone numbers in your system’s default '
+                'apps settings',
+              ),
             ),
           if (_fileManagers.isNotEmpty && _fileMenus != null)
             SwitchListTile(

@@ -5,12 +5,15 @@
 //! ```text
 //! tawamd [--state DIR] [--port N] [--name NAME] [--app COMMAND] [--no-tray]
 //! tawamd send [--to ID] FILE...
+//! tawamd autostart [on|off]
 //! ```
 //!
 //! `--app` is the command the tray's "Open Tawam" runs (default `tawam`; on
 //! Windows, the `tawam.exe` next to `tawamd.exe`).
 //! `send` asks the running `tawamd` to send files and folders to a phone (the
 //! only one paired, without `--to`); file managers' "Send to" entries run it.
+//! `autostart`, in Flatpak only, says whether `tawamd` starts at login, or
+//! asks the Background portal to start it or stop (`tawam_desktop::background`).
 
 // No console window on Windows: tawamd runs in the background, and Explorer's
 // Send to runs `tawamd send`.
@@ -110,12 +113,13 @@ fn parse_args() -> Result<Args, String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let result = if std::env::args().nth(1).as_deref() == Some("send") {
-        send(std::env::args().skip(2).collect())
+    let result = match std::env::args().nth(1).as_deref() {
+        Some("send") => send(std::env::args().skip(2).collect())
             .await
-            .map_err(Exit::from)
-    } else {
-        run().await
+            .map_err(Exit::from),
+        #[cfg(not(windows))]
+        Some("autostart") => autostart(std::env::args().nth(2)).await,
+        _ => run().await,
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -170,6 +174,73 @@ async fn send(args: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// Exit status of `tawamd autostart on` when the user or the desktop said no.
+#[cfg(not(windows))]
+const EXIT_REFUSED: u8 = 3;
+
+/// `tawamd autostart`: prints `on` or `off`. `tawamd autostart on|off`: asks
+/// the Background portal to start `tawamd` at login, or not to, and remembers
+/// the choice. Only inside Flatpak; elsewhere the window writes the autostart
+/// entry itself.
+#[cfg(not(windows))]
+async fn autostart(choice: Option<String>) -> Result<(), Exit> {
+    use tawam_desktop::background;
+    if !background::sandboxed() {
+        return Err("autostart: only inside Flatpak; use the autostart entry".into());
+    }
+    let state = tawam_desktop::default_state_dir().ok_or("no state directory")?;
+    let on = match choice.as_deref() {
+        None => {
+            println!(
+                "{}",
+                if background::wanted(&state) {
+                    "on"
+                } else {
+                    "off"
+                }
+            );
+            return Ok(());
+        }
+        Some("on") => true,
+        Some("off") => false,
+        Some(_) => return Err("usage: tawamd autostart [on|off]".into()),
+    };
+    let bus = Connection::session()
+        .await
+        .map_err(|e| format!("no session bus: {e}"))?;
+    let answer = background::request(&bus, on).await?;
+    if on && !answer.autostart {
+        background::set_wanted(&state, false).map_err(|e| format!("autostart: {e}"))?;
+        return Err(Exit {
+            message: "autostart: not allowed (the desktop's background apps settings)".into(),
+            status: EXIT_REFUSED,
+        });
+    }
+    background::set_wanted(&state, on).map_err(|e| format!("autostart: {e}"))?;
+    Ok(())
+}
+
+/// In Flatpak, asks the Background portal to let `tawamd` run with no window
+/// (desktops may otherwise stop it) and keeps autostart as the user chose.
+#[cfg(not(windows))]
+fn ask_to_run_in_background(daemon: &Arc<Daemon>, bus: &Connection, state: &std::path::Path) {
+    use tawam_desktop::background;
+    if !background::sandboxed() {
+        return;
+    }
+    let (daemon, bus, wanted) = (daemon.clone(), bus.clone(), background::wanted(state));
+    tokio::spawn(async move {
+        match background::request(&bus, wanted).await {
+            Ok(answer) if !answer.background => daemon.log(
+                "not allowed to run in the background: the desktop may stop tawamd \
+                 when the window closes",
+            ),
+            Ok(_) => {}
+            Err(e) => daemon.log(e),
+        }
+    });
+}
+
 async fn run() -> Result<(), Exit> {
     let args = parse_args()?;
     let state = args
@@ -218,6 +289,8 @@ async fn run() -> Result<(), Exit> {
         daemon.sync_file_menus(menus);
     }
     instance.serve(&daemon, &state).await?;
+    #[cfg(not(windows))]
+    ask_to_run_in_background(&daemon, &instance.bus, &state);
 
     let _advertiser = Advertiser::start(&Advertisement {
         id,

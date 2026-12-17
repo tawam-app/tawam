@@ -77,8 +77,9 @@ flowchart LR
   connection, exactly like the Android service: it runs the desktop hub, announces itself over
   mDNS, and keeps state in `$XDG_DATA_HOME/tawam/`.
   It starts by D-Bus activation (opening the window starts it), a systemd user unit and an XDG
-  autostart entry; see [desktop/README.md](../desktop/README.md). There's no Flatpak build; one
-  would start it at login through the Background portal.
+  autostart entry; see [desktop/README.md](../desktop/README.md). There's no Flatpak build yet;
+  inside one, `tawamd` starts at login through the Background portal instead
+  ([desktop/README.md](../desktop/README.md#inside-flatpak)).
 - It serves `app.tawam.Desktop.Daemon` on the session bus: `GetState` returns everything a client
   shows (this desktop, paired phones, the pairing window), `Changed` says to read it again, plus
   `StartPairing`, `CancelPairing`, `Confirm` and `Unpair`. The name sits under the app ID
