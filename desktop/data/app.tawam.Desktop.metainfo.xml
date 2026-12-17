@@ -67,6 +67,11 @@
   <content_rating type="oars-1.1"/>
   <releases>
     <!-- Newest first. Add each release here before tagging it. -->
+    <release version="1.1.0" date="2026-12-17" type="stable">
+      <description>
+        <p>Turning clipboard sync off now only stops copies going by themselves: Send clipboard still works both ways, and the switches follow each other on the phone and the desktop. The screen and webcam windows open once per phone. Settings are a short list of groups, like Android's.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-15" type="stable">
       <description>
         <p>The first release: notifications, clipboard, files, links and handoff, screen mirroring with sound, screenshots and recording, the webcam, media control, calls, battery and phone controls, desktop power and Do Not Disturb.</p>

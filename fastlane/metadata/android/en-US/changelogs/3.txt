@@ -1,0 +1,3 @@
+- Clipboard: with automatic sync off, Send clipboard still works both ways, and the switches follow each other on the phone and the desktop.
+- The screen and webcam windows open once per phone.
+- Settings are now a short list of groups, like Android's own.
