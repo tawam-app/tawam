@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/rust/api/phone.dart' show ClipboardSettings;
 import 'package:tawam/src/ui.dart';
 
-/// Clipboard sync switches, one per direction. Used on both devices: [load]
-/// and [save] reach this device's settings, [here] and [there] name the
-/// devices ("phone", "desktop").
+/// Clipboard sync switches, one per direction, for copies going by
+/// themselves; "Send clipboard" works either way. Used on both devices:
+/// [load] and [save] reach this device's settings, [changes] says when to
+/// load them again (the other device changed them: they follow each other),
+/// [here] and [there] name the devices ("phone", "desktop").
 class ClipboardCard extends StatefulWidget {
   const ClipboardCard({
     super.key,
@@ -13,6 +17,7 @@ class ClipboardCard extends StatefulWidget {
     required this.save,
     required this.here,
     required this.there,
+    this.changes,
     this.hint,
   });
 
@@ -20,6 +25,7 @@ class ClipboardCard extends StatefulWidget {
   final Future<void> Function(ClipboardSettings) save;
   final String here;
   final String there;
+  final Stream<Object?>? changes;
 
   /// Shown under the switches, e.g. how to send while the app is closed.
   final String? hint;
@@ -31,10 +37,22 @@ class ClipboardCard extends StatefulWidget {
 class _ClipboardCardState extends State<ClipboardCard> {
   ClipboardSettings? _settings;
   String? _error;
+  StreamSubscription<Object?>? _changes;
 
   @override
   void initState() {
     super.initState();
+    _load();
+    _changes = widget.changes?.listen((_) => _load());
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    super.dispose();
+  }
+
+  void _load() {
     widget.load().then(
       (s) => mounted ? setState(() => _settings = s) : null,
       onError: (Object e) => mounted ? setState(() => _error = '$e') : null,
@@ -83,9 +101,9 @@ class _ClipboardCardState extends State<ClipboardCard> {
             else ...[
               SwitchListTile(
                 key: const Key('clipboard-send'),
-                title: Text('Send this ${widget.here}’s copies'),
+                title: const Text('Send copies automatically'),
                 subtitle: Text(
-                  'What you copy here goes to your ${widget.there}',
+                  'What you copy here goes to your ${widget.there} by itself',
                 ),
                 value: s.send,
                 onChanged: (v) => _change(
@@ -98,9 +116,9 @@ class _ClipboardCardState extends State<ClipboardCard> {
               ),
               SwitchListTile(
                 key: const Key('clipboard-receive'),
-                title: Text('Receive your ${widget.there}’s copies'),
+                title: const Text('Receive copies automatically'),
                 subtitle: Text(
-                  'What you copy there lands on this ${widget.here}',
+                  'What you copy on your ${widget.there} lands here by itself',
                 ),
                 value: s.receive,
                 onChanged: (v) => _change(
@@ -111,11 +129,11 @@ class _ClipboardCardState extends State<ClipboardCard> {
                   ),
                 ),
               ),
-              if (widget.hint != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                  child: Text(widget.hint!, style: textTheme.bodySmall),
-                ),
+              CardHint(
+                'With these off, “Send clipboard” still sends a copy either '
+                'way. Your ${widget.there} follows these switches.',
+              ),
+              if (widget.hint != null) CardHint(widget.hint!),
             ],
           ],
         ),

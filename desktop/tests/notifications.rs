@@ -106,8 +106,8 @@ async fn next_from_desktop(link: &mut PhoneLink) -> Body {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             match link.recv().await.and_then(|e| e.body) {
-                // Comes by itself after connecting, whenever the cards are read.
-                Some(Body::DesktopPowerInfo(_)) | None => {}
+                // Come by themselves after connecting.
+                Some(Body::DesktopPowerInfo(_) | Body::ClipboardSettings(_)) | None => {}
                 Some(body) => return body,
             }
         }

@@ -15,6 +15,7 @@ use quinn::{RecvStream, SendStream};
 
 use crate::files::{self, BulkError};
 use crate::protocol::{Body, v1};
+use crate::settings::Settings;
 use crate::transfer::HEADER_TIMEOUT;
 
 /// Longer texts aren't synced.
@@ -92,8 +93,9 @@ impl Clip {
 pub struct ClipboardSync {
     /// Hash of the last clip copied here or received, to drop repeats and echoes.
     last: Option<u64>,
-    /// A copy that couldn't be sent yet, and when it was made.
-    unsent: Option<(Clip, Instant)>,
+    /// A copy that couldn't be sent yet, when it was made, and whether the
+    /// user sent it on purpose.
+    unsent: Option<(Clip, Instant, bool)>,
 }
 
 impl ClipboardSync {
@@ -113,20 +115,21 @@ impl ClipboardSync {
             self.unsent = None;
             Some(clip)
         } else {
-            self.unsent = Some((clip, Instant::now()));
+            self.unsent = Some((clip, Instant::now(), explicit));
             None
         }
     }
 
     /// The other device sent its clipboard. Returns what to put on this
-    /// device's clipboard: `None` if malformed or the same as the last one.
-    pub fn received(&mut self, clip: Clip) -> Option<Clip> {
+    /// device's clipboard: `None` if malformed or the same as the last one,
+    /// unless `manual` (its user sent it on purpose).
+    pub fn received(&mut self, clip: Clip, manual: bool) -> Option<Clip> {
         if !clip.is_valid() {
             return None;
         }
         // Newer than anything we were holding back.
         self.unsent = None;
-        self.note(&clip).then_some(clip)
+        (self.note(&clip) || manual).then_some(clip)
     }
 
     /// Whether a copy is waiting for [`Self::on_connect`].
@@ -134,10 +137,11 @@ impl ClipboardSync {
         self.unsent.is_some()
     }
 
-    /// Just connected: the copy made while away, if still fresh.
-    pub fn on_connect(&mut self) -> Option<Clip> {
-        let (clip, at) = self.unsent.take()?;
-        (at.elapsed() < RESEND_WITHIN).then_some(clip)
+    /// Just connected: the copy made while away, if still fresh, and whether
+    /// the user sent it on purpose.
+    pub fn on_connect(&mut self) -> Option<(Clip, bool)> {
+        let (clip, at, explicit) = self.unsent.take()?;
+        (at.elapsed() < RESEND_WITHIN).then_some((clip, explicit))
     }
 
     /// Remembers `clip`; true if it differs from the last one.
@@ -147,23 +151,53 @@ impl ClipboardSync {
     }
 }
 
-/// The message that carries a text clip.
-pub fn text_body(text: String) -> Body {
-    Body::ClipboardSet(v1::ClipboardSet { text })
+/// The message that carries a text clip; `manual` if the user sent it on
+/// purpose.
+pub fn text_body(text: String, manual: bool) -> Body {
+    Body::ClipboardSet(v1::ClipboardSet { text, manual })
 }
 
-/// What a received `ClipboardSet` holds.
-pub fn from_set(set: v1::ClipboardSet) -> Clip {
-    Clip::Text(set.text)
+/// What a received `ClipboardSet` holds, and whether its user sent it on
+/// purpose.
+pub fn from_set(set: v1::ClipboardSet) -> (Clip, bool) {
+    (Clip::Text(set.text), set.manual)
 }
 
-/// Sends `image` on a bulk stream just opened to the peer, and finishes it.
-pub async fn send_image(mut stream: SendStream, image: &Image) -> Result<(), BulkError> {
+/// The message that tells the other device this one's clipboard switches.
+pub fn settings_body(settings: &Settings) -> Body {
+    Body::ClipboardSettings(v1::ClipboardSettings {
+        send: settings.clipboard_send,
+        receive: settings.clipboard_receive,
+        changed_at_ms: settings.clipboard_changed_ms,
+    })
+}
+
+/// The other device's clipboard switches came: takes them, mirrored (what it
+/// sends, this one receives), if they changed after this device's own.
+/// Returns whether anything changed.
+pub fn apply_settings(settings: &mut Settings, theirs: &v1::ClipboardSettings) -> bool {
+    if theirs.changed_at_ms <= settings.clipboard_changed_ms {
+        return false;
+    }
+    settings.clipboard_send = theirs.receive;
+    settings.clipboard_receive = theirs.send;
+    settings.clipboard_changed_ms = theirs.changed_at_ms;
+    true
+}
+
+/// Sends `image` on a bulk stream just opened to the peer, and finishes it;
+/// `manual` if the user sent it on purpose.
+pub async fn send_image(
+    mut stream: SendStream,
+    image: &Image,
+    manual: bool,
+) -> Result<(), BulkError> {
     let size = image.bytes.len() as u64;
     let header = v1::BulkHeader {
         clipboard_image: Some(v1::ClipboardImage {
             mime: image.mime.clone(),
             size,
+            manual,
         }),
         ..Default::default()
     };
@@ -178,8 +212,9 @@ pub enum Bulk {
     /// A file's stream, for the transfer engine
     /// ([`Transfers::header`](crate::transfer::Transfers::header)).
     File(v1::BulkHeader, RecvStream),
-    /// A copied image, all in and checked.
-    Image(Image),
+    /// A copied image, all in and checked, and whether its user sent it on
+    /// purpose.
+    Image(Image, bool),
     /// A media stream (screen mirroring), its packets still to read
     /// ([`media::receive`](crate::media::receive)).
     Media(v1::MediaHeader, RecvStream),
@@ -205,10 +240,13 @@ pub async fn read_bulk(mut stream: RecvStream) -> Option<Bulk> {
     }
     let mut bytes = Cursor::new(Vec::with_capacity(info.size as usize));
     match files::receive_file(&mut stream, &mut bytes, 0, info.size, |_| {}).await {
-        Ok(()) => Some(Bulk::Image(Image {
-            mime: info.mime,
-            bytes: bytes.into_inner().into(),
-        })),
+        Ok(()) => Some(Bulk::Image(
+            Image {
+                mime: info.mime,
+                bytes: bytes.into_inner().into(),
+            },
+            info.manual,
+        )),
         Err(_) => refuse(stream),
     }
 }
@@ -260,7 +298,7 @@ mod tests {
         let png = image("image/png", b"PNG...");
         assert_eq!(sync.copied(png.clone(), true, false), Some(png.clone()));
         assert_eq!(sync.copied(png.clone(), true, false), None, "repeat");
-        assert_eq!(sync.received(png.clone()), None, "echo");
+        assert_eq!(sync.received(png.clone(), false), None, "echo");
         assert_eq!(sync.copied(image("image/png", b""), true, true), None);
         assert_eq!(sync.copied(image("image/tiff", b"II*"), true, true), None);
         let huge = image("image/png", &vec![0; MAX_IMAGE + 1]);
@@ -273,10 +311,15 @@ mod tests {
     fn received_text_is_not_sent_back() {
         let mut sync = ClipboardSync::default();
         assert_eq!(
-            text(sync.received(t("from phone"))),
+            text(sync.received(t("from phone"), false)),
             Some("from phone".into())
         );
-        assert_eq!(sync.received(t("from phone")), None);
+        assert_eq!(sync.received(t("from phone"), false), None);
+        // Sent again on purpose: it goes on the clipboard again.
+        assert_eq!(
+            text(sync.received(t("from phone"), true)),
+            Some("from phone".into())
+        );
         // Our clipboard watcher then sees the text we just set.
         assert_eq!(sync.copied(t("from phone"), true, false), None);
     }
@@ -287,14 +330,17 @@ mod tests {
         assert_eq!(sync.copied(t("one"), false, false), None);
         assert_eq!(sync.copied(t("two"), false, false), None);
         assert_eq!(
-            text(sync.on_connect()),
-            Some("two".into()),
+            sync.on_connect(),
+            Some((t("two"), false)),
             "only the latest"
         );
         assert_eq!(sync.on_connect(), None);
 
+        sync.copied(t("sent on purpose"), false, true);
+        assert_eq!(sync.on_connect(), Some((t("sent on purpose"), true)));
+
         sync.copied(t("three"), false, false);
-        sync.received(t("newer from the other side"));
+        sync.received(t("newer from the other side"), false);
         assert_eq!(sync.on_connect(), None, "superseded");
     }
 
@@ -302,8 +348,38 @@ mod tests {
     fn stale_copies_are_not_resent() {
         let mut sync = ClipboardSync::default();
         sync.copied(t("old"), false, false);
-        let (_, at) = sync.unsent.as_mut().unwrap();
+        let (_, at, _) = sync.unsent.as_mut().unwrap();
         *at = Instant::now().checked_sub(RESEND_WITHIN).unwrap();
         assert_eq!(sync.on_connect(), None);
+    }
+
+    #[test]
+    fn settings_follow_the_later_change_mirrored() {
+        let mut phone = Settings::default();
+        let mut desktop = Settings {
+            clipboard_send: false,
+            clipboard_receive: true,
+            clipboard_changed_ms: 2_000,
+            ..Settings::default()
+        };
+        let Body::ClipboardSettings(from_desktop) = settings_body(&desktop) else {
+            unreachable!()
+        };
+        assert!(apply_settings(&mut phone, &from_desktop));
+        assert!(phone.clipboard_send, "the desktop receives");
+        assert!(!phone.clipboard_receive, "the desktop doesn't send");
+        assert_eq!(phone.clipboard_changed_ms, 2_000);
+        // The same again, or an older change, changes nothing.
+        assert!(!apply_settings(&mut phone, &from_desktop));
+        let Body::ClipboardSettings(mut older) = settings_body(&phone) else {
+            unreachable!()
+        };
+        older.changed_at_ms = 1_000;
+        assert!(!apply_settings(&mut desktop, &older));
+        // Never changed anywhere: nothing to take.
+        let mut fresh = Settings::default();
+        let never = v1::ClipboardSettings::default();
+        assert!(!apply_settings(&mut fresh, &never));
+        assert_eq!(fresh, Settings::default());
     }
 }

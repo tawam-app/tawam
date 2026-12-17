@@ -80,7 +80,8 @@ async fn images_go_both_ways_and_files_are_told_apart() {
     let sent = image(MAX_FRAME * 3);
     let stream = link.open_bulk().await.unwrap();
     let image_to_send = sent.clone();
-    let sending = tokio::spawn(async move { clipboard::send_image(stream, &image_to_send).await });
+    let sending =
+        tokio::spawn(async move { clipboard::send_image(stream, &image_to_send, false).await });
     let stream = in_time(async {
         loop {
             if let Some(DesktopEvent::Bulk { stream, .. }) = events.recv().await {
@@ -90,7 +91,7 @@ async fn images_go_both_ways_and_files_are_told_apart() {
     })
     .await;
     match in_time(clipboard::read_bulk(stream)).await {
-        Some(Bulk::Image(got)) => assert_eq!(got, sent),
+        Some(Bulk::Image(got, manual)) => assert_eq!((got, manual), (sent, false)),
         _ => panic!("expected the image"),
     }
     sending.await.unwrap().unwrap();
@@ -98,10 +99,12 @@ async fn images_go_both_ways_and_files_are_told_apart() {
     // Desktop → phone.
     let sent = image(1000);
     let stream = hub.open_bulk(&phone.id()).await.unwrap();
-    clipboard::send_image(stream, &sent).await.unwrap();
+    clipboard::send_image(stream, &sent, true).await.unwrap();
     let stream = in_time(phone_bulk.recv()).await.unwrap();
     match in_time(clipboard::read_bulk(stream)).await {
-        Some(Bulk::Image(got)) => assert_eq!(got, sent),
+        Some(Bulk::Image(got, manual)) => {
+            assert_eq!((got, manual), (sent, true), "sent on purpose")
+        }
         _ => panic!("expected the image"),
     }
 
@@ -125,7 +128,7 @@ async fn images_go_both_ways_and_files_are_told_apart() {
         mime: "image/tiff".into(),
         bytes: vec![1, 2, 3].into(),
     };
-    clipboard::send_image(hub.open_bulk(&phone.id()).await.unwrap(), &odd)
+    clipboard::send_image(hub.open_bulk(&phone.id()).await.unwrap(), &odd, false)
         .await
         .unwrap();
     let stream = in_time(phone_bulk.recv()).await.unwrap();

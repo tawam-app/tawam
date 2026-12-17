@@ -212,7 +212,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
         while let Some(stream) = bulk.recv().await {
             match clipboard::read_bulk(stream).await {
                 Some(clipboard::Bulk::Media(..)) => {}
-                Some(clipboard::Bulk::Image(image)) => println!(
+                Some(clipboard::Bulk::Image(image, _)) => println!(
                     "{} desktop sent a {} image, {} bytes",
                     stamp(),
                     image.mime,
@@ -350,7 +350,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                     Some(rest) => format!("{text}:{rest}"),
                     None => text.into(),
                 };
-                clipboard::text_body(text)
+                clipboard::text_body(text, true)
             }
             (Some("link"), Some(scheme), Some(rest)) => Body::OpenUrl(v1::OpenUrl {
                 url: format!("{scheme}:{rest}"),
@@ -363,7 +363,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                 };
                 println!("{} sending {step} ({} bytes)", stamp(), image.bytes.len());
                 let stream = link.open_bulk().await.expect("bulk stream");
-                clipboard::send_image(stream, &image)
+                clipboard::send_image(stream, &image, true)
                     .await
                     .expect("send image");
                 println!("{} image sent", stamp());

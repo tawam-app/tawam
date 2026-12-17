@@ -58,8 +58,20 @@ class SectionHeader extends StatelessWidget {
   }
 }
 
+/// Marks a settings page of one feature's switches: the page's bar names
+/// the feature, so the card's own [CardTitle] stays out of the way.
+class InSettingsPage extends InheritedWidget {
+  const InSettingsPage({super.key, required super.child});
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<InSettingsPage>() != null;
+
+  @override
+  bool updateShouldNotify(InSettingsPage oldWidget) => false;
+}
+
 /// The title row inside a settings card: an icon in a tinted square, then
-/// the feature's name.
+/// the feature's name. Left out on the feature's own settings page.
 class CardTitle extends StatelessWidget {
   const CardTitle(this.icon, this.text, {super.key});
 
@@ -68,6 +80,7 @@ class CardTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (InSettingsPage.of(context)) return const SizedBox(height: Space.xs);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Padding(

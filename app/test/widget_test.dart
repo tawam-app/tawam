@@ -31,10 +31,21 @@ import 'package:tawam/src/time_ago.dart';
 
 import 'fakes.dart';
 
-Future<void> openSettings(WidgetTester tester) async {
+/// On the settings list: opens the page of one group in it.
+Future<void> openSettingsPage(WidgetTester tester, String page) async {
+  final entry = find.byKey(Key('settings-$page'));
+  await tester.scrollUntilVisible(entry, 100);
+  await tester.tap(entry);
+  await tester.pumpAndSettle();
+}
+
+/// Opens settings, then the page of one group in it ([page], as in its
+/// `settings-…` key), if given.
+Future<void> openSettings(WidgetTester tester, [String? page]) async {
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('open-settings')));
   await tester.pumpAndSettle();
+  if (page != null) await openSettingsPage(tester, page);
 }
 
 void main() {
@@ -215,8 +226,7 @@ void main() {
     expect(find.text('Together with Workstation'), findsOneWidget);
     expect(find.text('4 ms · 192.168.1.20:47120'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('open-settings')));
-    await tester.pumpAndSettle();
+    await openSettings(tester, 'desktop');
     expect(find.text('ABCD-EFGH-IJKL-MNOP'), findsOneWidget);
     await tester.tap(find.byKey(const Key('unpair')));
     await tester.pumpAndSettle();
@@ -610,7 +620,7 @@ void main() {
     testWidgets('clipboard switches save each direction', (tester) async {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester);
+      await openSettings(tester, 'clipboard');
       await tester.ensureVisible(find.byKey(const Key('clipboard-send')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('clipboard-send')));
@@ -629,7 +639,7 @@ void main() {
     testWidgets('notifications switch, and where replies work', (tester) async {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester);
+      await openSettings(tester, 'notifications');
       await tester.scrollUntilVisible(
         find.byKey(const Key('desktop-notifications-show')),
         100,
@@ -643,7 +653,7 @@ void main() {
     testWidgets('music and calls switches', (tester) async {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester);
+      await openSettings(tester, 'media');
       await tester.scrollUntilVisible(
         find.byKey(const Key('desktop-media-share')),
         100,
@@ -692,7 +702,7 @@ void main() {
       );
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester);
+      await openSettings(tester, 'media');
       await tester.scrollUntilVisible(
         find.byKey(const Key('desktop-media-volume-note')),
         100,
@@ -808,7 +818,7 @@ void main() {
       );
       expect(find.text('video.mp4 and 2 more'), findsOneWidget);
 
-      await openSettings(tester);
+      await openSettings(tester, 'files');
       await tester.scrollUntilVisible(
         find.byKey(const Key('files-receive')),
         100,
@@ -842,7 +852,7 @@ void main() {
       );
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester);
+      await openSettings(tester, 'clipboard');
       expect(find.textContaining('in the background'), findsOneWidget);
       expect(find.byKey(const Key('clipboard-send')), findsNothing);
       api.clipboard = const ClipboardSettings(
@@ -855,9 +865,10 @@ void main() {
     testWidgets('links: ask first by default, or open, or off', (tester) async {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester);
+      await openSettings(tester, 'links');
       await tester.scrollUntilVisible(find.byKey(const Key('links-off')), 100);
-      expect(find.text('Links from your phone'), findsOneWidget);
+      // The page's bar names it; the card's own title stays out.
+      expect(find.text('Links from your phone'), findsNothing);
       await tester.ensureVisible(find.byKey(const Key('links-open')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('links-open')));
@@ -1713,7 +1724,7 @@ void main() {
     testWidgets('settings: about, log and licenses', (tester) async {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester);
+      await openSettings(tester, 'about');
       await tester.scrollUntilVisible(find.byKey(const Key('licenses')), 100);
       expect(find.text('Workstation · DESK-TOPI-DABC-DEFG'), findsOneWidget);
       expect(find.byKey(const Key('copy-log')), findsOneWidget);
@@ -1903,13 +1914,28 @@ void main() {
     expect(find.byKey(const Key('clipboard-card')), findsNothing);
     await openSettings(tester);
     expect(find.byKey(const Key('settings-desktop')), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('phone-files-receive')),
-      100,
-    );
+    // Each group opens a page of its own.
+    for (final page in [
+      'notifications',
+      'clipboard',
+      'files',
+      'links',
+      'media',
+      'mirror',
+      'controls',
+    ]) {
+      expect(find.byKey(Key('settings-$page')), findsOneWidget);
+    }
+    await openSettingsPage(tester, 'clipboard');
     expect(find.byKey(const Key('clipboard-card')), findsOneWidget);
-    await tester.scrollUntilVisible(find.byKey(const Key('share-log')), 100);
+    expect(find.text('Send copies automatically'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await openSettingsPage(tester, 'background');
     expect(find.textContaining('may pause Tawam'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await openSettingsPage(tester, 'about');
     await tester.tap(find.byKey(const Key('share-log')));
     await tester.pumpAndSettle();
     expect(system.last, startsWith('shareText'));
@@ -2469,7 +2495,7 @@ void main() {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
       // Connected: no reason to ask on the home screen.
       expect(find.byKey(const Key('open-diagnostics')), findsNothing);
-      await openSettings(tester);
+      await openSettings(tester, 'desktop');
       await tester.tap(find.byKey(const Key('settings-diagnostics')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('cause-connected')), findsOneWidget);

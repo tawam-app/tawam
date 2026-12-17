@@ -332,9 +332,17 @@ The source of truth is [`proto/tawam/v1/tawam.proto`](../proto/tawam/v1/tawam.pr
   can't turn off DND the user turned on there; GNOME through `show-banners`.
 
 **Clipboard** (implemented: text and images)
-- `ClipboardSet { text }` (Envelope field 40), either way, state-like (see Delivery): text up to
-  256 KiB. Each side drops a copy equal to the last one it sent or received, so nothing echoes
-  back; the rules are in `core/src/clipboard.rs`.
+- `ClipboardSet { text, manual }` (Envelope field 40), either way, state-like (see Delivery):
+  text up to 256 KiB. Each side drops a copy equal to the last one it sent or received, so nothing
+  echoes back; the rules are in `core/src/clipboard.rs`. `manual` marks a copy the user sent on
+  purpose ("Send clipboard", the share sheet, the tile): it is sent with automatic sending off, and
+  taken with automatic receiving off, even if it repeats the last one. `ClipboardImage` carries the
+  same flag.
+- `ClipboardSettings { send, receive, changed_at_ms }` (Envelope field 41), either way,
+  state-like: the sender's two switches, on each connection and when its user changes them. The
+  receiver takes them mirrored (the sender's `send` is its `receive`) when `changed_at_ms` is
+  later than its own last change, so both devices show the same switches. A desktop passes a
+  phone's change on to its other phones. Older builds ignore it.
 - Images go on a bulk stream of their own, as they can be bigger than a control frame: a
   `BulkHeader` with only `clipboard_image { mime, size }` set (PNG, JPEG, WebP or GIF, up to
   32 MiB), then the bytes, then their BLAKE3 hash. Same rules as text (echo, the latest copy made

@@ -44,8 +44,13 @@ void nudge() => RustLib.instance.api.crateApiPhoneNudge();
 Future<ClipboardSettings> clipboardSettings() =>
     RustLib.instance.api.crateApiPhoneClipboardSettings();
 
+/// Saves the switches, and tells the desktop so its own match.
 Future<void> setClipboardSettings({required ClipboardSettings settings}) =>
     RustLib.instance.api.crateApiPhoneSetClipboardSettings(settings: settings);
+
+/// The switches now, then each time the desktop changes them.
+Stream<ClipboardSettings> watchClipboardSettings() =>
+    RustLib.instance.api.crateApiPhoneWatchClipboardSettings();
 
 /// Whether notifications go to the desktop at all (Android must also allow
 /// Tawam to read them).

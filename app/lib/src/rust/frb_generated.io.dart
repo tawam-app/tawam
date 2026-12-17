@@ -28,6 +28,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<ClipboardSettings>
+  dco_decode_StreamSink_clipboard_settings_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<DesktopState> dco_decode_StreamSink_desktop_state_Sse(
     dynamic raw,
   );
@@ -228,6 +232,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<ClipboardSettings>
+  sse_decode_StreamSink_clipboard_settings_Sse(SseDeserializer deserializer);
 
   @protected
   RustStreamSink<DesktopState> sse_decode_StreamSink_desktop_state_Sse(
@@ -457,6 +465,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_AnyhowException(
     AnyhowException self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_StreamSink_clipboard_settings_Sse(
+    RustStreamSink<ClipboardSettings> self,
     SseSerializer serializer,
   );
 

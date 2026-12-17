@@ -192,6 +192,14 @@ void main() {
     await tester.tap(find.byKey(const Key('open-settings')));
   }
 
+  /// Settings, then the page of one group in it.
+  Future<void> Function(WidgetTester) openSettingsPage(String page) =>
+      (tester) async {
+        await tester.tap(find.byKey(const Key('open-settings')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('settings-$page')));
+      };
+
   testWidgets('phone', (tester) async {
     api.onboarded = true;
     api.current = phone(LinkState.idle, paired: false);
@@ -209,9 +217,16 @@ void main() {
     await shoot(
       tester,
       'phone-settings',
-      const Size(393, 3000),
+      const Size(393, 1100),
       phoneApp,
       act: openSettings,
+    );
+    await shoot(
+      tester,
+      'phone-settings-clipboard',
+      phoneSize,
+      phoneApp,
+      act: openSettingsPage('clipboard'),
     );
     api.current = phone(LinkState.idle, paired: false);
     await shoot(
@@ -333,12 +348,23 @@ void main() {
     await shoot(
       tester,
       'desktop-settings',
-      const Size(960, 2200),
+      const Size(960, 900),
       desktopApp,
       act: (tester) async {
         api.desktopStates.add(desktopState(phones: [pixel]));
         await tester.pump(const Duration(milliseconds: 200));
         await openSettings(tester);
+      },
+    );
+    await shoot(
+      tester,
+      'desktop-settings-clipboard',
+      const Size(960, 720),
+      desktopApp,
+      act: (tester) async {
+        api.desktopStates.add(desktopState(phones: [pixel]));
+        await tester.pump(const Duration(milliseconds: 200));
+        await openSettingsPage('clipboard')(tester);
       },
     );
     await shoot(

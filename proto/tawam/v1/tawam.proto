@@ -41,6 +41,7 @@ message Envelope {
     DoNotDisturb do_not_disturb = 34;
 
     ClipboardSet clipboard_set = 40;
+    ClipboardSettings clipboard_settings = 41;
 
     OpenUrl open_url = 50;
 
@@ -226,6 +227,10 @@ message DoNotDisturb {
 message ClipboardSet {
   // Plain text, at most 256 KiB of UTF-8.
   string text = 1;
+  // The user sent it on purpose ("Send clipboard", the share sheet): the
+  // receiver takes it even with taking copies by themselves turned off, and
+  // even if it's the same as the last one.
+  bool manual = 2;
 }
 
 // A copied image (same rules as ClipboardSet). Its bulk stream carries exactly
@@ -235,6 +240,22 @@ message ClipboardImage {
   string mime = 1;
   // At most 32 MiB.
   uint64 size = 2;
+  // As in ClipboardSet.
+  bool manual = 3;
+}
+
+// Either way, state-like: the sender's clipboard switches, when its user
+// changes them and on each connection. The receiver takes them, mirrored
+// (the sender's send is its receive), if changed_at_ms is later than its own
+// last change, so both devices show the same thing. A desktop passes a
+// phone's change on to its other phones.
+message ClipboardSettings {
+  // Sends copies by itself.
+  bool send = 1;
+  // Takes the other device's copies by itself.
+  bool receive = 2;
+  // Unix time (ms) the user last changed them, by the sender's clock; 0 never.
+  int64 changed_at_ms = 3;
 }
 
 // Either way, outbox-backed: open this link (http, https or mailto, at most

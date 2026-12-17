@@ -153,12 +153,25 @@ pub fn clipboard_settings() -> anyhow::Result<ClipboardSettings> {
     })
 }
 
+/// Saves the switches, and tells the desktop so its own match.
 pub fn set_clipboard_settings(settings: ClipboardSettings) -> anyhow::Result<()> {
-    let core = phone_core::get()?;
-    core.update_settings(|s| {
-        s.clipboard_send = settings.send;
-        s.clipboard_receive = settings.receive;
-    })
+    phone_core::get()?.set_clipboard_switches(settings.send, settings.receive)
+}
+
+/// The switches now, then each time the desktop changes them.
+pub async fn watch_clipboard_settings(sink: StreamSink<ClipboardSettings>) {
+    let mut changes = phone_core::subscribe_clipboard_settings();
+    loop {
+        changes.borrow_and_update();
+        if let Ok(settings) = clipboard_settings() {
+            if sink.add(settings).is_err() {
+                return;
+            }
+        }
+        if changes.changed().await.is_err() {
+            return;
+        }
+    }
 }
 
 /// An app that has posted notifications on this phone.

@@ -287,6 +287,11 @@ impl DaemonInterface {
     /// Saves the switches; `Changed` follows.
     async fn set_settings(&self, settings: Settings) -> fdo::Result<()> {
         let mut s = self.daemon.settings();
+        let clipboard_changed = s.clipboard_send != settings.clipboard_send
+            || s.clipboard_receive != settings.clipboard_receive;
+        if clipboard_changed {
+            s.clipboard_changed_ms = crate::daemon::unix_ms();
+        }
         s.clipboard_send = settings.clipboard_send;
         s.clipboard_receive = settings.clipboard_receive;
         s.notifications = settings.notifications;
@@ -307,6 +312,9 @@ impl DaemonInterface {
             .ok_or_else(|| fdo::Error::InvalidArgs("links is ask, open or off".into()))?;
         self.daemon.set_settings(s).map_err(to_fdo)?;
         self.daemon.send_power_info(None);
+        if clipboard_changed {
+            self.daemon.send_clipboard_settings(None);
+        }
         Ok(())
     }
 

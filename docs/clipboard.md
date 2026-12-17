@@ -54,8 +54,11 @@ Design in the module:
 The desktop also keeps what's on the clipboard now (including what was there when `tawamd`
 started, which isn't sent by itself), so **Send clipboard** on a phone's card or in the tray
 (`SendClipboard`) sends it to that phone at once, even with sending copies turned off. A secret,
-or a copy we can't read (files), clears it: the button never sends an older copy instead. The
-phone still drops it if its "Receive your desktop's copies" switch is off.
+or a copy we can't read (files), clears it: the button never sends an older copy instead. It goes
+marked `manual`, so the phone takes it even with "Receive copies automatically" off; the phone's
+own "Send clipboard" (tile, share sheet, notification button, the app's button) works the same way
+the other way. The two switches only stop copies going by themselves, and they follow each other
+on both devices (`ClipboardSettings`, docs/protocol.md).
 
 ## Tested on KDE Plasma 5.27 (Wayland, Debian 12)
 

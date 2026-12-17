@@ -815,13 +815,14 @@ impl Daemon {
                 .copied(clip, !phones.is_empty(), false);
         if let Some(clip) = clip {
             for phone in phones {
-                self.send_clip(phone, clip.clone());
+                self.send_clip(phone, clip.clone(), false);
             }
         }
     }
 
     /// Sends what's on this desktop's clipboard to phone `id` now (its card's
-    /// "Send clipboard"), even with sending copies turned off.
+    /// "Send clipboard"), even with sending copies turned off; the phone takes
+    /// it even with taking copies turned off.
     pub fn send_clipboard(self: &Arc<Self>, id: &str) -> Result<(), DaemonError> {
         let peer = parse_id(id)?;
         if !self.hub.desktop().is_confirmed(&peer) {
@@ -841,7 +842,7 @@ impl Daemon {
             .lock()
             .expect("lock")
             .copied(clip.clone(), true, true);
-        self.send_clip(peer, clip);
+        self.send_clip(peer, clip, true);
         Ok(())
     }
 
@@ -870,11 +871,12 @@ impl Daemon {
     }
 
     /// Sends a copy to `peer`: text as a message, an image on a bulk stream.
-    fn send_clip(self: &Arc<Self>, peer: DeviceId, clip: Clip) {
+    /// `manual` if the user sent it on purpose.
+    fn send_clip(self: &Arc<Self>, peer: DeviceId, clip: Clip, manual: bool) {
         let what = format!("clipboard {} ({} bytes)", clip.kind(), clip.len());
         match clip {
             Clip::Text(text) => {
-                if self.hub.send(&peer, clipboard::text_body(text)) {
+                if self.hub.send(&peer, clipboard::text_body(text, manual)) {
                     self.log(format!("{what} sent to {}", peer.short()));
                 }
             }
@@ -882,7 +884,7 @@ impl Daemon {
                 let daemon = self.clone();
                 tokio::spawn(async move {
                     let sent = match daemon.hub.open_bulk(&peer).await {
-                        Ok(stream) => clipboard::send_image(stream, &image)
+                        Ok(stream) => clipboard::send_image(stream, &image, manual)
                             .await
                             .map_err(|e| e.to_string()),
                         Err(e) => Err(e.to_string()),
@@ -896,15 +898,22 @@ impl Daemon {
         }
     }
 
-    /// A phone sent its clipboard.
-    fn clipboard_from(&self, peer: DeviceId, clip: Clip) {
-        if !self.settings().clipboard_receive || !self.hub.desktop().is_confirmed(&peer) {
+    /// A phone sent its clipboard; `manual` if its user sent it on purpose,
+    /// which is taken even with taking copies turned off.
+    fn clipboard_from(&self, peer: DeviceId, clip: Clip, manual: bool) {
+        if !(self.settings().clipboard_receive || manual) || !self.hub.desktop().is_confirmed(&peer)
+        {
             return;
         }
         let Some(clipboard) = self.clipboard.get() else {
             return;
         };
-        if let Some(clip) = self.clipboard_sync.lock().expect("lock").received(clip) {
+        if let Some(clip) = self
+            .clipboard_sync
+            .lock()
+            .expect("lock")
+            .received(clip, manual)
+        {
             self.log(format!(
                 "clipboard {} from {} ({} bytes)",
                 clip.kind(),
@@ -912,6 +921,45 @@ impl Daemon {
                 clip.len()
             ));
             clipboard.set(clip);
+        }
+    }
+
+    /// A phone's clipboard switches changed (or it just connected): take
+    /// them if they're newer than this desktop's, and pass them on to the
+    /// other phones.
+    fn clipboard_settings_from(&self, peer: DeviceId, theirs: &v1::ClipboardSettings) {
+        if !self.hub.desktop().is_confirmed(&peer) {
+            return;
+        }
+        let mut settings = self.settings();
+        if !clipboard::apply_settings(&mut settings, theirs) {
+            return;
+        }
+        match self.set_settings(settings) {
+            Ok(()) => {
+                self.log(format!("clipboard switches changed on {}", peer.short()));
+                self.send_clipboard_settings(Some(peer));
+                self.changed();
+            }
+            Err(e) => self.log(format!("clipboard switches not taken: {e}")),
+        }
+    }
+
+    /// Tells every connected phone (but `except`) this desktop's clipboard
+    /// switches, after they changed.
+    pub fn send_clipboard_settings(&self, except: Option<DeviceId>) {
+        let body = clipboard::settings_body(&self.settings());
+        let desktop = self.hub.desktop();
+        let phones: Vec<DeviceId> = self
+            .connected
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|id| Some(**id) != except && desktop.is_confirmed(id))
+            .copied()
+            .collect();
+        for phone in phones {
+            self.hub.send(&phone, body.clone());
         }
     }
 
@@ -1785,10 +1833,15 @@ impl Daemon {
                         )),
                         (false, None) => self.log(format!("{} connected", peer.short())),
                     }
-                    if self.settings().clipboard_send
-                        && let Some(clip) = self.clipboard_sync.lock().expect("lock").on_connect()
+                    let unsent = self.clipboard_sync.lock().expect("lock").on_connect();
+                    if let Some((clip, manual)) = unsent
+                        && (manual || self.settings().clipboard_send)
                     {
-                        self.send_clip(peer, clip);
+                        self.send_clip(peer, clip, manual);
+                    }
+                    if self.hub.desktop().is_confirmed(&peer) {
+                        let body = clipboard::settings_body(&self.settings());
+                        self.hub.send(&peer, body);
                     }
                     if self.hub.desktop().is_confirmed(&peer)
                         && let Some(engine) = self.engine(peer)
@@ -1858,7 +1911,11 @@ impl Daemon {
                 DesktopEvent::Message { peer, envelope } => {
                     match envelope.body {
                         Some(Body::ClipboardSet(set)) => {
-                            self.clipboard_from(peer, clipboard::from_set(set));
+                            let (clip, manual) = clipboard::from_set(set);
+                            self.clipboard_from(peer, clip, manual);
+                        }
+                        Some(Body::ClipboardSettings(msg)) => {
+                            self.clipboard_settings_from(peer, &msg);
                         }
                         Some(Body::OpenUrl(open)) => self.link_from(peer, &open),
                         Some(Body::DoNotDisturb(msg)) => self.dnd_from(peer, &msg),
@@ -1897,8 +1954,8 @@ impl Daemon {
                     let daemon = self.clone();
                     tokio::spawn(async move {
                         match clipboard::read_bulk(stream).await {
-                            Some(Bulk::Image(image)) => {
-                                daemon.clipboard_from(peer, Clip::Image(image));
+                            Some(Bulk::Image(image, manual)) => {
+                                daemon.clipboard_from(peer, Clip::Image(image), manual);
                             }
                             Some(Bulk::File(header, stream)) => {
                                 if let Some(engine) = daemon.engine(peer) {
@@ -2009,7 +2066,7 @@ fn parse_id(id: &str) -> Result<DeviceId, DaemonError> {
     DeviceId::from_hex(id).map_err(|_| DaemonError::BadDeviceId)
 }
 
-fn unix_ms() -> i64 {
+pub fn unix_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)

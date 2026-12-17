@@ -107,6 +107,7 @@ async fn desktop_and_phone_share_the_clipboard() {
     let from_phone = format!("copied on the phone {} مرحبا", std::process::id());
     link.send(Body::ClipboardSet(v1::ClipboardSet {
         text: from_phone.clone(),
+        manual: false,
     }));
     let mut pasted = String::new();
     for _ in 0..50 {

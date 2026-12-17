@@ -149,6 +149,7 @@ mod tests {
             id: 4,
             body: Some(Body::ClipboardSet(v1::ClipboardSet {
                 text: "مرحبا 👋\nline two".into(),
+                manual: true,
             })),
             ..Default::default()
         };

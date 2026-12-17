@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/clipboard_card.dart';
 import 'package:tawam/src/controls_card.dart';
@@ -21,14 +22,16 @@ import 'package:tawam/src/ui.dart';
 /// Share at most this much of the log: Android caps what a share intent can carry.
 const _maxSharedLogChars = 100000;
 
-/// The phone's settings: the paired desktop, each feature's switches, running
-/// in the background, and about.
+/// The phone's settings, laid out like Android's own: a short list of
+/// groups, each opening a page with its switches. Features show once a
+/// desktop is paired.
 class PhoneSettingsPage extends StatelessWidget {
   const PhoneSettingsPage({super.key});
 
   @override
   Widget build(BuildContext context) {
     return _SettingsScaffold(
+      title: 'Settings',
       child: StreamBuilder<PhoneState>(
         stream: watchPhoneState(),
         initialData: phoneState(),
@@ -38,80 +41,135 @@ class PhoneSettingsPage extends StatelessWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SectionHeader('Paired desktop'),
-              Card(
-                child: desktop == null
-                    ? const ListTile(
-                        leading: Icon(Icons.computer_rounded),
-                        title: Text('Not paired yet'),
-                        subtitle: Text('Pair from the main screen'),
-                      )
-                    : Column(
-                        children: [
-                          ListTile(
-                            key: const Key('settings-desktop'),
-                            leading: const Icon(Icons.computer_rounded),
-                            title: Text(desktop.name),
-                            subtitle: Text(desktop.shortId),
-                            trailing: TextButton(
-                              key: const Key('unpair'),
-                              onPressed: () => _confirmUnpair(context, desktop),
-                              child: const Text('Unpair'),
-                            ),
-                          ),
-                          ListTile(
-                            key: const Key('settings-diagnostics'),
-                            leading: const Icon(Icons.network_check_rounded),
-                            title: const Text('Connection check'),
-                            subtitle: const Text(
-                              'Why isn’t it connecting? Find out what’s wrong',
-                            ),
-                            onTap: () => openDiagnostics(context, desktop.name),
-                          ),
-                        ],
-                      ),
+              const SizedBox(height: Space.s),
+              SettingsGroup(
+                children: [
+                  if (desktop == null)
+                    const SettingsEntry(
+                      key: Key('settings-desktop'),
+                      icon: Icons.computer_rounded,
+                      title: 'Not paired yet',
+                      summary: 'Pair from the main screen',
+                    )
+                  else
+                    SettingsEntry(
+                      key: const Key('settings-desktop'),
+                      icon: Icons.computer_rounded,
+                      title: desktop.name,
+                      summary: 'Paired desktop · check, unpair',
+                      page: () => _PairedDesktopPage(desktop: desktop),
+                    ),
+                ],
               ),
               if (desktop != null) ...[
                 const SectionHeader('Features'),
-                const PhoneNotificationsCard(),
-                ClipboardCard(
-                  load: clipboardSettings,
-                  save: (s) => setClipboardSettings(settings: s),
-                  here: 'phone',
-                  there: 'desktop',
-                  hint:
-                      'Android lets Tawam read the clipboard only while it’s '
-                      'open. To send a copy anytime, share it to “Send to '
-                      'desktop”, or use the “Send clipboard” quick-settings '
-                      'tile or notification button.',
-                ),
-                const PhoneFilesCard(),
-                const PhoneLinksCard(),
-                const PhoneMediaCard(),
-                const PhoneMirrorCard(),
-                const PhoneControlsCard(),
-                const SectionHeader('Background'),
-                const _BatteryTile(),
-              ],
-              const SectionHeader('About'),
-              Card(
-                child: Column(
+                SettingsGroup(
                   children: [
-                    ListTile(
-                      title: const Text('This phone'),
-                      subtitle: Text(state.deviceId),
+                    SettingsEntry(
+                      key: const Key('settings-notifications'),
+                      icon: Icons.notifications_rounded,
+                      title: 'Notifications',
+                      summary: 'Which apps, Do Not Disturb',
+                      page: () => const PhoneNotificationsCard(),
                     ),
-                    ListTile(
-                      key: const Key('share-log'),
-                      title: const Text('Share connection log'),
-                      subtitle: const Text(
-                        'For a bug report. It has no message contents.',
+                    SettingsEntry(
+                      key: const Key('settings-clipboard'),
+                      icon: Icons.content_paste_rounded,
+                      title: 'Clipboard',
+                      summary: 'Copy here, paste on your desktop',
+                      page: () => ClipboardCard(
+                        load: clipboardSettings,
+                        save: (s) => setClipboardSettings(settings: s),
+                        changes: watchClipboardSettings(),
+                        here: 'phone',
+                        there: 'desktop',
+                        hint:
+                            'Android lets Tawam read the clipboard only '
+                            'while it’s open. To send a copy anytime, share '
+                            'it to “Send to desktop”, or use the “Send '
+                            'clipboard” quick-settings tile or notification '
+                            'button.',
                       ),
-                      onTap: shareConnectionLog,
                     ),
-                    const _AboutTiles(),
+                    SettingsEntry(
+                      key: const Key('settings-files'),
+                      icon: Icons.folder_rounded,
+                      title: 'Files',
+                      summary: 'Taking files your desktop sends',
+                      page: () => const PhoneFilesCard(),
+                    ),
+                    SettingsEntry(
+                      key: const Key('settings-links'),
+                      icon: Icons.link_rounded,
+                      title: 'Links',
+                      summary: 'Links your desktop sends',
+                      page: () => const PhoneLinksCard(),
+                    ),
+                    SettingsEntry(
+                      key: const Key('settings-media'),
+                      icon: Icons.music_note_rounded,
+                      title: 'Music and calls',
+                      summary: 'What’s playing, shown on your desktop',
+                      page: () => const PhoneMediaCard(),
+                    ),
+                    SettingsEntry(
+                      key: const Key('settings-mirror'),
+                      icon: Icons.screen_share_rounded,
+                      title: 'Screen and camera',
+                      summary: 'Mirroring, the camera as a webcam',
+                      page: () => const PhoneMirrorCard(),
+                    ),
+                    SettingsEntry(
+                      key: const Key('settings-controls'),
+                      icon: Icons.tune_rounded,
+                      title: 'Phone controls',
+                      summary: 'Ring, volume, flashlight',
+                      page: () => const PhoneControlsCard(),
+                    ),
                   ],
                 ),
+                const SectionHeader('System'),
+                SettingsGroup(
+                  children: [
+                    SettingsEntry(
+                      key: const Key('settings-background'),
+                      icon: Icons.battery_saver_rounded,
+                      title: 'Battery',
+                      summary: 'Running in the background',
+                      page: () => const _BatteryTile(),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(height: Space.l),
+              SettingsGroup(
+                children: [
+                  SettingsEntry(
+                    key: const Key('settings-about'),
+                    icon: Icons.info_outline_rounded,
+                    title: 'About',
+                    summary: 'Version, licenses, connection log',
+                    page: () => Card(
+                      child: Column(
+                        children: [
+                          ListTile(
+                            title: const Text('This phone'),
+                            subtitle: Text(state.deviceId),
+                          ),
+                          const ListTile(
+                            key: Key('share-log'),
+                            title: Text('Share connection log'),
+                            subtitle: Text(
+                              'For a bug report. It has no message contents.',
+                            ),
+                            onTap: shareConnectionLog,
+                          ),
+                          const _AboutTiles(),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           );
@@ -119,14 +177,60 @@ class PhoneSettingsPage extends StatelessWidget {
       ),
     );
   }
+}
 
-  Future<void> _confirmUnpair(BuildContext context, DesktopInfo desktop) async {
-    if (await confirmUnpair(context, desktop.name)) await unpair();
+/// The paired desktop's page: the connection check, and unpairing.
+class _PairedDesktopPage extends StatelessWidget {
+  const _PairedDesktopPage({required this.desktop});
+
+  final DesktopInfo desktop;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Column(
+        children: [
+          ListTile(
+            leading: const Icon(Icons.computer_rounded),
+            title: Text(desktop.name),
+            subtitle: Text(desktop.shortId),
+          ),
+          ListTile(
+            key: const Key('settings-diagnostics'),
+            leading: const Icon(Icons.network_check_rounded),
+            title: const Text('Connection check'),
+            subtitle: const Text(
+              'Why isn’t it connecting? Find out what’s wrong',
+            ),
+            onTap: () => openDiagnostics(context, desktop.name),
+          ),
+          ListTile(
+            key: const Key('unpair'),
+            leading: Icon(
+              Icons.link_off_rounded,
+              color: Theme.of(context).colorScheme.error,
+            ),
+            title: const Text('Unpair'),
+            subtitle: const Text('Both devices forget each other'),
+            onTap: () => _confirmUnpair(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmUnpair(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    if (!await confirmUnpair(context, desktop.name)) return;
+    await unpair();
+    // Nothing left on this page.
+    navigator.pop();
   }
 }
 
-/// The desktop's settings: each feature's switches, and about. Phones are
-/// paired and unpaired from the main window.
+/// The desktop's settings, laid out like the phone's: a short list of
+/// groups, each opening a page with its switches. Phones are paired and
+/// unpaired from the main window.
 class DesktopSettingsPage extends StatelessWidget {
   const DesktopSettingsPage({super.key, required this.state});
 
@@ -135,42 +239,106 @@ class DesktopSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _SettingsScaffold(
+      title: 'Settings',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SectionHeader('Features'),
-          const DesktopNotificationsCard(),
-          ClipboardCard(
-            load: desktopClipboardSettings,
-            save: (s) => setDesktopClipboardSettings(settings: s),
-            here: 'desktop',
-            there: 'phone',
+          SettingsGroup(
+            children: [
+              SettingsEntry(
+                key: const Key('settings-notifications'),
+                icon: Icons.notifications_rounded,
+                title: 'Notifications',
+                summary: 'Your phone’s notifications, Do Not Disturb, battery',
+                page: () => const DesktopNotificationsCard(),
+              ),
+              SettingsEntry(
+                key: const Key('settings-clipboard'),
+                icon: Icons.content_paste_rounded,
+                title: 'Clipboard',
+                summary: 'Copy here, paste on your phone',
+                page: () => ClipboardCard(
+                  load: desktopClipboardSettings,
+                  save: (s) => setDesktopClipboardSettings(settings: s),
+                  changes: watchDesktopState(),
+                  here: 'desktop',
+                  there: 'phone',
+                ),
+              ),
+              SettingsEntry(
+                key: const Key('settings-files'),
+                icon: Icons.folder_rounded,
+                title: 'Files',
+                summary: 'Receiving files, and where they go',
+                page: () => const DesktopFilesCard(),
+              ),
+              SettingsEntry(
+                key: const Key('settings-links'),
+                icon: Icons.link_rounded,
+                title: 'Links',
+                summary: 'Links your phone sends',
+                page: () => const DesktopLinksCard(),
+              ),
+              SettingsEntry(
+                key: const Key('settings-media'),
+                icon: Icons.music_note_rounded,
+                title: 'Music and calls',
+                summary: 'What’s playing, pausing for calls',
+                page: () => const DesktopMediaCard(),
+              ),
+              SettingsEntry(
+                key: const Key('settings-power'),
+                icon: Icons.power_settings_new_rounded,
+                title: 'Power',
+                summary: 'Locking and waking this desktop from a phone',
+                page: () => const DesktopPowerCard(),
+              ),
+            ],
           ),
-          const DesktopFilesCard(),
-          const DesktopLinksCard(),
-          const DesktopMediaCard(),
-          const DesktopPowerCard(),
-          const SectionHeader('This desktop'),
-          const DesktopSetupCard(),
-          const SectionHeader('About'),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  title: const Text('This desktop'),
-                  subtitle: Text('${state.name} · ${state.shortId}'),
-                ),
-                ListTile(
-                  key: const Key('copy-log'),
-                  title: const Text('Copy connection log'),
-                  subtitle: const Text(
-                    'For a bug report. It has no message contents.',
+          const SectionHeader('System'),
+          SettingsGroup(
+            children: [
+              SettingsEntry(
+                key: const Key('settings-setup'),
+                icon: Icons.checklist_rounded,
+                title: 'Make Tawam work everywhere',
+                summary: 'Start at login, clicked numbers, file manager',
+                page: () => const DesktopSetupCard(),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.l),
+          SettingsGroup(
+            children: [
+              SettingsEntry(
+                key: const Key('settings-about'),
+                icon: Icons.info_outline_rounded,
+                title: 'About',
+                summary: 'Version, licenses, connection log',
+                page: () => Card(
+                  child: Column(
+                    children: [
+                      ListTile(
+                        title: const Text('This desktop'),
+                        subtitle: Text('${state.name} · ${state.shortId}'),
+                      ),
+                      Builder(
+                        builder: (context) => ListTile(
+                          key: const Key('copy-log'),
+                          title: const Text('Copy connection log'),
+                          subtitle: const Text(
+                            'For a bug report. It has no message contents.',
+                          ),
+                          onTap: () => _copyLog(context),
+                        ),
+                      ),
+                      const _AboutTiles(),
+                    ],
                   ),
-                  onTap: () => _copyLog(context),
                 ),
-                const _AboutTiles(),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),
@@ -188,6 +356,78 @@ class DesktopSettingsPage extends StatelessWidget {
     } on AnyhowException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
     }
+  }
+}
+
+/// Rows of a settings list, in one rounded block, as Android groups them.
+class SettingsGroup extends StatelessWidget {
+  const SettingsGroup({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Space.xs),
+        child: Column(children: children),
+      ),
+    );
+  }
+}
+
+/// One row of a settings list: an icon in a tinted circle, a title and a
+/// line saying what's inside. Opens [page] (one feature's switches) as a
+/// page of its own, under [title].
+class SettingsEntry extends StatelessWidget {
+  const SettingsEntry({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.summary,
+    this.page,
+  });
+
+  final IconData icon;
+  final String title;
+  final String summary;
+  final Widget Function()? page;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final page = this.page;
+    return ListTile(
+      minVerticalPadding: Space.m,
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: scheme.primaryContainer,
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: 22, color: scheme.onPrimaryContainer),
+      ),
+      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
+      onTap: page == null
+          ? null
+          : () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => _SettingsScaffold(
+                  title: title,
+                  child: InSettingsPage(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: Space.s),
+                      child: page(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
   }
 }
 
@@ -225,14 +465,15 @@ Future<bool> confirmUnpair(BuildContext context, String name) async {
 }
 
 class _SettingsScaffold extends StatelessWidget {
-  const _SettingsScaffold({required this.child});
+  const _SettingsScaffold({required this.title, required this.child});
 
+  final String title;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: Text(title)),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         child: Center(

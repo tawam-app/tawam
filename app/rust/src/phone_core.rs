@@ -83,6 +83,9 @@ static STATE: LazyLock<watch::Sender<PhoneState>> =
 /// number tells two copies of the same thing apart.
 static CLIPBOARD_IN: LazyLock<watch::Sender<(u64, Option<Clip>)>> =
     LazyLock::new(|| watch::channel((0, None)).0);
+/// Bumped when the clipboard switches change from the desktop's side, for
+/// the settings screen to show.
+static CLIPBOARD_SETTINGS: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 /// What the desktop asked done to the phone's notifications, oldest first;
 /// [`NOTIFICATION_WAKE`] is bumped for each.
 static NOTIFICATION_COMMANDS: Mutex<VecDeque<NotificationCommand>> = Mutex::new(VecDeque::new());
@@ -341,6 +344,11 @@ pub fn subscribe_clipboard() -> watch::Receiver<(u64, Option<Clip>)> {
     CLIPBOARD_IN.subscribe()
 }
 
+/// Bumped when the desktop changed the clipboard switches.
+pub fn subscribe_clipboard_settings() -> watch::Receiver<u64> {
+    CLIPBOARD_SETTINGS.subscribe()
+}
+
 impl PhoneCore {
     fn open(dir: &Path, device_name: &str, sealer: impl KeySealer) -> anyhow::Result<Self> {
         std::fs::create_dir_all(dir).context("creating the data directory")?;
@@ -555,9 +563,11 @@ impl PhoneCore {
     }
 
     /// The phone's clipboard holds `clip`: send it to the desktop. `explicit`
-    /// when the user asked (share sheet, tile), which sends even a repeat.
+    /// when the user asked (share sheet, tile), which sends even a repeat,
+    /// and even with sending copies by themselves turned off; the desktop
+    /// takes it even with taking copies turned off.
     pub fn send_clipboard(&self, clip: Clip, explicit: bool) -> ClipboardSend {
-        if !self.settings().clipboard_send {
+        if !explicit && !self.settings().clipboard_send {
             return ClipboardSend::Off;
         }
         let link = self.lock_link();
@@ -567,7 +577,7 @@ impl PhoneCore {
         let mut sync = self.clipboard.lock().expect("lock");
         match sync.copied(clip, current.connected, explicit) {
             Some(clip) => {
-                self.send_clip(current, clip);
+                self.send_clip(current, clip, explicit);
                 ClipboardSend::Sent
             }
             None if !current.connected && sync.has_unsent() => ClipboardSend::Queued,
@@ -628,18 +638,18 @@ impl PhoneCore {
 
     /// Sends a copy to the desktop: text as a message, an image on a bulk
     /// stream.
-    fn send_clip(&self, current: &CurrentLink, clip: Clip) {
+    fn send_clip(&self, current: &CurrentLink, clip: Clip, manual: bool) {
         let what = format!("clipboard {} ({} bytes)", clip.kind(), clip.len());
         match clip {
             Clip::Text(text) => {
-                current.link.send(clipboard::text_body(text));
+                current.link.send(clipboard::text_body(text, manual));
                 self.log(format!("{what} sent"));
             }
             Clip::Image(image) => {
                 let wire = current.link.wire();
                 self.runtime.spawn(async move {
                     let sent = match wire.open_bulk().await {
-                        Ok(stream) => clipboard::send_image(stream, &image)
+                        Ok(stream) => clipboard::send_image(stream, &image, manual)
                             .await
                             .map_err(|e| e.to_string()),
                         Err(e) => Err(e.to_string()),
@@ -655,11 +665,13 @@ impl PhoneCore {
         }
     }
 
-    fn clipboard_received(&self, clip: Clip) {
-        if !self.settings().clipboard_receive {
+    /// The desktop sent its clipboard; `manual` if its user sent it on
+    /// purpose, which is taken even with taking copies turned off.
+    fn clipboard_received(&self, clip: Clip, manual: bool) {
+        if !self.settings().clipboard_receive && !manual {
             return;
         }
-        if let Some(clip) = self.clipboard.lock().expect("lock").received(clip) {
+        if let Some(clip) = self.clipboard.lock().expect("lock").received(clip, manual) {
             self.log(format!(
                 "clipboard {} from the desktop ({} bytes)",
                 clip.kind(),
@@ -669,6 +681,42 @@ impl PhoneCore {
                 *n += 1;
                 *latest = Some(clip);
             });
+        }
+    }
+
+    /// The user changed the clipboard switches: keep them, and tell the
+    /// desktop so its own match.
+    pub fn set_clipboard_switches(&self, send: bool, receive: bool) -> anyhow::Result<()> {
+        let mut changed = false;
+        self.update_settings(|s| {
+            changed = s.clipboard_send != send || s.clipboard_receive != receive;
+            if changed {
+                s.clipboard_send = send;
+                s.clipboard_receive = receive;
+                s.clipboard_changed_ms = unix_ms();
+            }
+        })?;
+        if changed {
+            let body = clipboard::settings_body(&self.settings());
+            if let Some(current) = self.lock_link().as_ref() {
+                current.link.send(body);
+            }
+        }
+        Ok(())
+    }
+
+    /// The desktop's clipboard switches came: take them, mirrored, if they
+    /// changed after this phone's.
+    fn clipboard_settings_received(&self, theirs: &v1::ClipboardSettings) {
+        let mut changed = false;
+        let saved = self.update_settings(|s| changed = clipboard::apply_settings(s, theirs));
+        match saved {
+            Ok(()) if changed => {
+                self.log("clipboard switches changed on the desktop");
+                CLIPBOARD_SETTINGS.send_modify(|n| *n += 1);
+            }
+            Ok(()) => {}
+            Err(e) => self.log(format!("clipboard switches not taken: {e}")),
         }
     }
 
@@ -1165,7 +1213,11 @@ impl PhoneCore {
                 while let Some(envelope) = incoming.recv().await {
                     match envelope.body {
                         Some(Body::ClipboardSet(set)) => {
-                            self.clipboard_received(clipboard::from_set(set));
+                            let (clip, manual) = clipboard::from_set(set);
+                            self.clipboard_received(clip, manual);
+                        }
+                        Some(Body::ClipboardSettings(msg)) => {
+                            self.clipboard_settings_received(&msg);
                         }
                         Some(Body::OpenUrl(open)) => self.link_received(&open),
                         Some(Body::DoNotDisturb(msg)) => self.dnd_received(&msg),
@@ -1195,8 +1247,8 @@ impl PhoneCore {
                     let files = files.clone();
                     tokio::spawn(async move {
                         match clipboard::read_bulk(stream).await {
-                            Some(Bulk::Image(image)) => {
-                                self.clipboard_received(Clip::Image(image));
+                            Some(Bulk::Image(image, manual)) => {
+                                self.clipboard_received(Clip::Image(image), manual);
                             }
                             Some(Bulk::File(header, stream)) => files.header(header, stream),
                             // The desktop doesn't send media.
@@ -1339,12 +1391,15 @@ impl PhoneCore {
     /// What the desktop hears on each new connection: what's unsent, and the
     /// state it's told only on changes.
     fn send_on_connecting(&self, current: &CurrentLink) {
-        if self.settings().clipboard_send {
-            let unsent = self.clipboard.lock().expect("lock").on_connect();
-            if let Some(clip) = unsent {
-                self.send_clip(current, clip);
+        let unsent = self.clipboard.lock().expect("lock").on_connect();
+        if let Some((clip, manual)) = unsent {
+            if manual || self.settings().clipboard_send {
+                self.send_clip(current, clip, manual);
             }
         }
+        current
+            .link
+            .send(clipboard::settings_body(&self.settings()));
         for body in self.notifications.lock().expect("lock").on_connect() {
             current.link.send(body);
         }
@@ -1580,6 +1635,7 @@ mod tests {
         let mut clipboard = subscribe_clipboard();
         let from_desktop = Body::ClipboardSet(v1::ClipboardSet {
             text: "from desktop".into(),
+            manual: false,
         });
         assert!(hub.send(&phone_id, from_desktop));
         tokio::time::timeout(Duration::from_secs(10), clipboard.changed())
@@ -1613,6 +1669,53 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(text, "from phone");
+
+        // The desktop's user turns its sending off: the phone's switches
+        // follow, mirrored. A copy sent by itself is then dropped; one sent
+        // on purpose still lands.
+        let mut switches = subscribe_clipboard_settings();
+        assert!(hub.send(
+            &phone_id,
+            Body::ClipboardSettings(v1::ClipboardSettings {
+                send: false,
+                receive: true,
+                changed_at_ms: 5_000,
+            })
+        ));
+        tokio::time::timeout(Duration::from_secs(10), switches.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        let s = core.settings();
+        assert!(s.clipboard_send && !s.clipboard_receive);
+        assert_eq!(s.clipboard_changed_ms, 5_000);
+        for (text, manual) in [("by itself", false), ("on purpose", true)] {
+            assert!(hub.send(&phone_id, clipboard::text_body(text.into(), manual)));
+        }
+        tokio::time::timeout(Duration::from_secs(10), clipboard.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(clipboard.borrow().1, Some(Clip::Text("on purpose".into())));
+
+        // The phone's user turns receiving back on: the desktop hears it.
+        core.set_clipboard_switches(true, true).unwrap();
+        let theirs = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(tawam_core::link::desktop::DesktopEvent::Message { envelope, .. }) =
+                    events.recv().await
+                {
+                    if let Some(Body::ClipboardSettings(msg)) = envelope.body {
+                        if msg.changed_at_ms > 5_000 {
+                            return msg;
+                        }
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert!(theirs.send && theirs.receive);
 
         // Notifications: forwarded, unless the app is turned off; the
         // desktop's reply comes back as a command for Android.
@@ -1718,14 +1821,17 @@ mod tests {
                 text: "on my way".into(),
             }]
         );
-        let off = Settings {
-            clipboard_send: false,
-            ..core.settings()
-        };
-        core.update_settings(|s| *s = off.clone()).unwrap();
+        core.set_clipboard_switches(false, true).unwrap();
+        let off = core.settings();
+        assert!(!off.clipboard_send && off.clipboard_changed_ms > 0);
         assert_eq!(
-            core.send_clipboard(Clip::Text("x".into()), true),
+            core.send_clipboard(Clip::Text("x".into()), false),
             ClipboardSend::Off
+        );
+        assert_ne!(
+            core.send_clipboard(Clip::Text("x".into()), true),
+            ClipboardSend::Off,
+            "sent on purpose"
         );
         assert!(!core.clipboard_wanted());
         assert_eq!(

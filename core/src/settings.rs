@@ -18,6 +18,9 @@ pub struct Settings {
     pub clipboard_send: bool,
     /// Put what's copied on the other device on this one's clipboard.
     pub clipboard_receive: bool,
+    /// Unix time (ms) the clipboard switches last changed, here or on the
+    /// other device (`ClipboardSettings`); 0 never. The later change wins.
+    pub clipboard_changed_ms: i64,
     /// Phone: send notifications to the desktop. Desktop: show the phone's.
     pub notifications: bool,
     /// Phone: apps whose notifications stay on the phone (package names).
@@ -85,6 +88,7 @@ impl Default for Settings {
         Self {
             clipboard_send: true,
             clipboard_receive: true,
+            clipboard_changed_ms: 0,
             notifications: true,
             notification_blocked_apps: BTreeSet::new(),
             notification_allowed_apps: BTreeSet::new(),

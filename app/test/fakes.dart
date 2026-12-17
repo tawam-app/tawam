@@ -329,6 +329,10 @@ class FakeRustLibApi implements RustLibApi {
   Future<ClipboardSettings> crateApiPhoneClipboardSettings() async => clipboard;
 
   @override
+  Stream<ClipboardSettings> crateApiPhoneWatchClipboardSettings() =>
+      Stream.value(clipboard);
+
+  @override
   Future<void> crateApiPhoneSetClipboardSettings({
     required ClipboardSettings settings,
   }) async {
