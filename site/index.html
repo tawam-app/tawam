@@ -319,33 +319,55 @@
         <h2 id="download-title">Get Tawam on both.</h2>
         <p>Install it on your phone and your desktop, open both, and pair them with the code your desktop shows.</p>
       </div>
-      <!-- Store links: fill in when each listing goes live. -->
-      <ul class="platforms">
-        <li class="card later" id="get-play">
-          <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
-          <span><strong>Google Play</strong>Coming soon</span>
-        </li>
-        <li class="card later" id="get-fdroid">
-          <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
-          <span><strong>F-Droid</strong>Coming soon</span>
-        </li>
-        <li class="card" id="get-apk">
-          <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
-          <span><strong><a href="https://github.com/tawam-app/tawam/releases">GitHub Releases</a></strong>The signed APK. F-Droid signs its build with its own key, so moving between the two means reinstalling</span>
-        </li>
-        <li class="card later" id="get-flathub">
-          <span class="chip"><span class="icon" data-i="computer" aria-hidden="true"></span></span>
-          <span><strong>Flathub</strong>Coming soon</span>
-        </li>
-        <li class="card" id="get-windows">
-          <span class="chip"><span class="icon" data-i="computer" aria-hidden="true"></span></span>
-          <span><strong><a href="https://github.com/tawam-app/tawam/releases">Windows installer</a></strong>A preview. No administrator needed, except to use the webcam. Not code-signed yet, so Windows asks first. We're applying for signing by SignPath Foundation: see the <a href="https://github.com/tawam-app/tawam/blob/main/docs/code-signing.md">code signing policy</a></span>
-        </li>
-        <li class="card" id="get-linux">
-          <span class="chip"><span class="icon" data-i="computer" aria-hidden="true"></span></span>
-          <span><strong><a href="https://github.com/tawam-app/tawam/releases">Linux archive</a></strong>Unpack it and run <code>./install.sh</code>. No root needed, except to set up the webcam</span>
-        </li>
-      </ul>
+      <!-- Store links: when a listing goes live, move it from .soon into a .get-row. -->
+      <div class="get">
+        <article class="card get-side" aria-labelledby="get-phone">
+          <header class="get-head">
+            <span class="chip"><span class="icon" data-i="smartphone" aria-hidden="true"></span></span>
+            <div>
+              <h3 id="get-phone">On your phone</h3>
+              <p>Android 8 and newer</p>
+            </div>
+          </header>
+          <a class="get-row" id="get-apk" href="https://github.com/tawam-app/tawam/releases">
+            <span><strong>Android APK</strong>Signed, from GitHub Releases</span>
+            <svg class="get-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#dl"/></svg>
+          </a>
+          <p class="get-note">F-Droid will sign its build with its own key, so moving between the two later means reinstalling.</p>
+          <div class="soon">
+            <p>Coming soon</p>
+            <ul>
+              <li id="get-play">Google Play</li>
+              <li id="get-fdroid">F-Droid</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="card get-side" aria-labelledby="get-desktop">
+          <header class="get-head">
+            <span class="chip"><span class="icon" data-i="computer" aria-hidden="true"></span></span>
+            <div>
+              <h3 id="get-desktop">On your desktop</h3>
+              <p>Linux or Windows</p>
+            </div>
+          </header>
+          <a class="get-row" id="get-linux" href="https://github.com/tawam-app/tawam/releases">
+            <span><strong>Linux archive</strong>Unpack it and run <code>./install.sh</code></span>
+            <svg class="get-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#dl"/></svg>
+          </a>
+          <a class="get-row" id="get-windows" href="https://github.com/tawam-app/tawam/releases">
+            <span><strong>Windows installer <em class="tag">Preview</em></strong>Not code-signed yet, so Windows asks first</span>
+            <svg class="get-arrow" viewBox="0 0 24 24" aria-hidden="true"><use href="#dl"/></svg>
+          </a>
+          <p class="get-note">Neither needs root or an administrator, except to set up the webcam. We're applying for Windows signing by SignPath Foundation: see the <a href="https://github.com/tawam-app/tawam/blob/main/docs/code-signing.md">code signing policy</a>.</p>
+          <div class="soon">
+            <p>Coming soon</p>
+            <ul>
+              <li id="get-flathub">Flathub</li>
+            </ul>
+          </div>
+        </article>
+      </div>
     </section>
 
     <section class="section name" aria-labelledby="name-title">
@@ -394,6 +416,7 @@
 </footer>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="dl" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="gh" viewBox="0 0 16 16"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></symbol>
 </svg>
 </body>

@@ -141,12 +141,12 @@ button { font: inherit; letter-spacing: inherit; color: inherit; }
 
 /* Continuous (squircle) corners where the browser can draw them. A squircle
    reads smaller than a circular arc of the same radius, so it gets more. */
-.tile, .card, .chip, .menu, .window, .band.closing, .facts li {
+.tile, .card, .chip, .get-row, .menu, .window, .band.closing, .facts li {
   corner-shape: squircle;
 }
 @supports (corner-shape: squircle) {
   .tile, .card, .facts li { border-radius: calc(var(--r-card) * 1.6) !important; }
-  .chip, .menu { border-radius: calc(var(--r-small) * 1.6) !important; }
+  .chip, .get-row, .menu { border-radius: calc(var(--r-small) * 1.6) !important; }
   .band.closing { border-radius: calc(var(--r-sheet) * 1.6) !important; }
 }
 
@@ -575,8 +575,59 @@ button { font: inherit; letter-spacing: inherit; color: inherit; }
 .platforms .chip { flex-shrink: 0; }
 .platforms strong { display: block; font-weight: 600; font-size: 18px; letter-spacing: -0.3px; }
 .platforms li > span:last-child { color: var(--muted); font-size: 16px; }
-.platforms .later { background: transparent; box-shadow: inset 0 0 0 1.5px var(--edge); }
-.platforms .later .chip { background: var(--card-high); color: var(--muted); }
+
+/* ---- Download: one panel per device. What you can install now is a row
+   you press; what's not out yet waits quietly at the bottom. */
+
+.get { display: grid; gap: 16px; }
+@media (min-width: 820px) { .get { grid-template-columns: 1fr 1fr; gap: 20px; } }
+
+.get-side { display: flex; flex-direction: column; padding: 24px; }
+@media (min-width: 820px) { .get-side { padding: 28px; } }
+
+.get-head { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.get-head h3 { font-size: 24px; line-height: 1.15; letter-spacing: -0.5px; }
+.get-head p { color: var(--muted); font-size: 16px; }
+
+.get-row {
+  display: flex; align-items: center; gap: 16px;
+  padding: 16px 16px 16px 20px;
+  border-radius: var(--r-small);
+  background: var(--card-high);
+  color: var(--text);
+  transition: background-color 0.15s, transform 0.15s var(--ease);
+}
+.get-row + .get-row { margin-top: 8px; }
+.get-row:hover { text-decoration: none; background: color-mix(in srgb, var(--chip) 70%, var(--card-high)); }
+.get-row:active { transform: scale(0.98); }
+.get-row > span { flex: 1; color: var(--muted); font-size: 15px; line-height: 1.4; }
+.get-row strong { display: block; color: var(--text); font-size: 18px; font-weight: 600; letter-spacing: -0.3px; }
+.get-row code { font-size: 14px; color: var(--text); }
+.get-arrow {
+  flex-shrink: 0; width: 40px; height: 40px; padding: 9px;
+  border-radius: 999px;
+  background: var(--primary); color: light-dark(#FFFFFF, var(--ink));
+}
+.tag {
+  font-style: normal; font-size: 13px; font-weight: 500; letter-spacing: 0;
+  display: inline-block; vertical-align: 2px; white-space: nowrap;
+  padding: 2px 9px; border-radius: 999px;
+  background: var(--chip); color: var(--on-chip);
+}
+
+.get-note { margin-top: 14px; padding-inline: 4px; color: var(--muted); font-size: 15px; line-height: 1.45; }
+
+.soon {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin-top: auto; padding-top: 24px;
+}
+.soon p { color: var(--muted); font-size: 15px; }
+.soon ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.soon li {
+  padding: 5px 14px; border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--edge);
+  color: var(--muted); font-size: 15px; font-weight: 500;
+}
 
 /* Why Tawam? */
 .name {
