@@ -87,6 +87,8 @@ Play/GitHub and F-Droid have to reinstall; the download page says so.
 2. Add the release to `desktop/data/app.tawam.Desktop.metainfo.xml` (`<release version="1.2.0"
    date="…">`, newest first) and write `fastlane/metadata/android/en-US/changelogs/7.txt` (the
    version code; F-Droid shows it, at most 500 characters).
+   For a new major or minor version, update the closing line of `site/index.html` too ("Tawam
+   1.1 is out.").
 3. Commit, then tag with the release notes as the tag's message, and push the tag:
 
    ```bash
