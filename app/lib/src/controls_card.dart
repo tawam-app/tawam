@@ -133,107 +133,416 @@ class _DesktopPhoneControlsState extends State<DesktopPhoneControls> {
   @override
   Widget build(BuildContext context) {
     final c = widget.controls;
+    final scheme = Theme.of(context).colorScheme;
     final brightness = c.brightness;
-    return Card(
+    final find = _ControlTile(
+      key: Key('find-${widget.id}'),
+      icon: c.ringing
+          ? Icons.notifications_active_rounded
+          : Icons.ring_volume_rounded,
+      title: c.ringing ? 'Ringing…' : 'Find my phone',
+      detail: c.ringing
+          ? 'Stops by itself after a minute'
+          : 'Rings loudly, even on silent, for a minute',
+      detailLines: 2,
+      active: c.ringing,
+      trailing: FilledButton(
+        key: Key('ring-${widget.id}'),
+        style: c.ringing
+            ? FilledButton.styleFrom(
+                backgroundColor: scheme.onSecondaryContainer,
+                foregroundColor: scheme.secondaryContainer,
+              )
+            : null,
+        onPressed: () => _send('ring', c.ringing ? 0 : 1),
+        child: Text(c.ringing ? 'Stop' : 'Ring'),
+      ),
+    );
+    final torch = !c.torchAvailable
+        ? null
+        : _ControlTile(
+            key: Key('torch-${widget.id}'),
+            icon: c.torch
+                ? Icons.flashlight_on_rounded
+                : Icons.flashlight_off_rounded,
+            title: 'Flashlight',
+            detail: c.torch ? 'On' : 'Off',
+            active: c.torch,
+            toggle: true,
+            onTap: () => _send('torch', c.torch ? 0 : 1),
+          );
+    final volume = _Level(
+      sliderKey: Key('media-volume-${widget.id}'),
+      icon: Icons.music_note_rounded,
+      label: 'Media volume',
+      value: _volume ?? c.mediaVolume.toDouble(),
+      onChanged: (v) => setState(() => _volume = v),
+      onChangeEnd: (v) {
+        setState(() => _volume = null);
+        _send('media-volume', v.round());
+      },
+    );
+    final light = brightness == null
+        ? null
+        : _Level(
+            sliderKey: Key('brightness-${widget.id}'),
+            icon: Icons.brightness_6_rounded,
+            label: 'Brightness',
+            value: _brightness ?? brightness.toDouble(),
+            onChanged: (v) => setState(() => _brightness = v),
+            onChangeEnd: (v) {
+              setState(() => _brightness = null);
+              _send('brightness', v.round());
+            },
+          );
+    return LayoutBuilder(
       key: Key('controls-${widget.id}'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 560;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const CardTitle(Icons.tune_rounded, 'Phone controls'),
-            ListTile(
-              leading: Icon(
-                c.ringing
-                    ? Icons.notifications_active_rounded
-                    : Icons.travel_explore_rounded,
-              ),
-              title: Text(c.ringing ? 'Ringing…' : 'Find my phone'),
-              subtitle: const Text(
-                'Rings loudly, even on silent, for a minute',
-              ),
-              trailing: FilledButton.tonal(
-                key: Key('ring-${widget.id}'),
-                onPressed: () => _send('ring', c.ringing ? 0 : 1),
-                child: Text(c.ringing ? 'Stop' : 'Ring'),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: SegmentedButton<String>(
-                key: Key('ringer-${widget.id}'),
-                segments: const [
-                  ButtonSegment(
-                    value: 'normal',
-                    icon: Icon(Icons.volume_up_rounded),
-                    label: Text('Sound'),
-                  ),
-                  ButtonSegment(
-                    value: 'vibrate',
-                    icon: Icon(Icons.vibration_rounded),
-                    label: Text('Vibrate'),
-                  ),
-                  ButtonSegment(
-                    value: 'silent',
-                    icon: Icon(Icons.volume_off_rounded),
-                    label: Text('Silent'),
-                  ),
-                ],
-                selected: {c.ringer},
-                emptySelectionAllowed: true,
-                onSelectionChanged: (picked) {
-                  if (picked.isEmpty) return;
-                  _send(
-                    'ringer',
-                    const {
-                      'normal': 1,
-                      'vibrate': 2,
-                      'silent': 3,
-                    }[picked.first]!,
-                  );
-                },
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.music_note_rounded),
-              title: Slider(
-                key: Key('media-volume-${widget.id}'),
-                label: 'Media volume',
-                max: 100,
-                value: _volume ?? c.mediaVolume.toDouble(),
-                onChanged: (v) => setState(() => _volume = v),
-                onChangeEnd: (v) {
-                  setState(() => _volume = null);
-                  _send('media-volume', v.round());
-                },
-              ),
-            ),
-            if (brightness != null)
-              ListTile(
-                leading: const Icon(Icons.brightness_6_rounded),
-                title: Slider(
-                  key: Key('brightness-${widget.id}'),
-                  label: 'Brightness',
-                  max: 100,
-                  value: _brightness ?? brightness.toDouble(),
-                  onChanged: (v) => setState(() => _brightness = v),
-                  onChangeEnd: (v) {
-                    setState(() => _brightness = null);
-                    _send('brightness', v.round());
-                  },
+            const SectionHeader('Phone controls'),
+            // Two and one of the action tiles' three columns.
+            _pair(wide, find, torch, gap: Space.m, flex: 2),
+            const SizedBox(height: Space.m),
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                // Less at the bottom: the sliders bring their own.
+                padding: const EdgeInsets.fromLTRB(
+                  Space.l,
+                  Space.l,
+                  Space.l,
+                  Space.xs,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _RingerPicker(
+                      key: Key('ringer-${widget.id}'),
+                      ringer: c.ringer,
+                      onPick: (mode) => _send('ringer', mode),
+                    ),
+                    const SizedBox(height: Space.l),
+                    _pair(wide, volume, light, gap: wide ? Space.xxl : Space.s),
+                  ],
                 ),
               ),
-            if (c.torchAvailable)
-              SwitchListTile(
-                key: Key('torch-${widget.id}'),
-                secondary: const Icon(Icons.flashlight_on_rounded),
-                title: const Text('Flashlight'),
-                value: c.torch,
-                onChanged: (on) => _send('torch', on ? 1 : 0),
-              ),
+            ),
+            const SizedBox(height: Space.s),
           ],
+        );
+      },
+    );
+  }
+
+  /// [first] and [second] side by side when there's room, else one over the
+  /// other; [first] alone when there's no second.
+  static Widget _pair(
+    bool wide,
+    Widget first,
+    Widget? second, {
+    required double gap,
+    int flex = 1,
+  }) {
+    if (second == null) return first;
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          first,
+          SizedBox(height: gap),
+          second,
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final column = (constraints.maxWidth - gap * flex) / (flex + 1);
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: first),
+              SizedBox(width: gap),
+              SizedBox(width: column, child: second),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A flat tile: an icon in a tinted square, a name and a line beside it, and
+/// maybe a button at its end. Mint while [active], like the action tiles.
+class _ControlTile extends StatelessWidget {
+  const _ControlTile({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.detail,
+    this.detailLines = 1,
+    this.active = false,
+    this.toggle = false,
+    this.trailing,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String detail;
+  final int detailLines;
+  final bool active;
+
+  /// Pressing it turns something on or off, [active] being on.
+  final bool toggle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final content = Padding(
+      padding: const EdgeInsets.all(Space.l),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: ShapeDecoration(
+              color: active ? scheme.secondary : scheme.primaryContainer,
+              shape: RoundedSuperellipseBorder(
+                borderRadius: BorderRadius.circular(Corners.small),
+              ),
+            ),
+            child: Icon(
+              icon,
+              color: active ? scheme.onSecondary : scheme.onPrimaryContainer,
+            ),
+          ),
+          const SizedBox(width: Space.m),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  maxLines: detailLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: active
+                        ? scheme.onSecondaryContainer
+                        : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (trailing case final trailing?) ...[
+            const SizedBox(width: Space.m),
+            trailing,
+          ],
+        ],
+      ),
+    );
+    final card = Card(
+      margin: EdgeInsets.zero,
+      color: active ? scheme.secondaryContainer : null,
+      child: onTap == null ? content : InkWell(onTap: onTap, child: content),
+    );
+    if (onTap == null) return card;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        toggled: toggle ? active : null,
+        child: Pressable(child: card),
+      ),
+    );
+  }
+}
+
+/// Sound, vibrate or silent: a track with the phone's mode lifted out of it.
+class _RingerPicker extends StatelessWidget {
+  const _RingerPicker({super.key, required this.ringer, required this.onPick});
+
+  /// The phone's mode; none is marked for one this doesn't know.
+  final String ringer;
+
+  /// Given the mode as `set_phone_control` takes it.
+  final ValueChanged<int> onPick;
+
+  static const _modes = [
+    ('normal', 1, Icons.volume_up_rounded, 'Sound'),
+    ('vibrate', 2, Icons.vibration_rounded, 'Vibrate'),
+    ('silent', 3, Icons.volume_off_rounded, 'Silent'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.all(Space.xs),
+      decoration: ShapeDecoration(
+        color: dark ? scheme.surface : scheme.surfaceContainer,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(Corners.small + Space.xs),
         ),
       ),
+      child: Row(
+        children: [
+          for (final (mode, value, icon, label) in _modes)
+            Expanded(
+              child: _segment(
+                theme,
+                dark: dark,
+                icon: icon,
+                label: label,
+                chosen: mode == ringer,
+                onTap: () => onPick(value),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _segment(
+    ThemeData theme, {
+    required bool dark,
+    required IconData icon,
+    required String label,
+    required bool chosen,
+    required VoidCallback onTap,
+  }) {
+    final scheme = theme.colorScheme;
+    final color = chosen ? scheme.onSurface : scheme.onSurfaceVariant;
+    return Semantics(
+      button: true,
+      selected: chosen,
+      inMutuallyExclusiveGroup: true,
+      child: Material(
+        color: !chosen
+            ? Colors.transparent
+            : dark
+            ? scheme.surfaceContainerHighest
+            : scheme.surfaceContainerLowest,
+        elevation: chosen && !dark ? 2 : 0,
+        shadowColor: theme.cardTheme.shadowColor,
+        shape: RoundedSuperellipseBorder(
+          borderRadius: BorderRadius.circular(Corners.small),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.s,
+              vertical: Space.m,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 20, color: chosen ? scheme.primary : color),
+                const SizedBox(width: Space.s),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(color: color),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A percentage to drag: its name and figure over a slider as wide as them.
+class _Level extends StatelessWidget {
+  const _Level({
+    required this.sliderKey,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final Key sliderKey;
+  final IconData icon;
+  final String label;
+  final double value;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The slider says both to a screen reader.
+        ExcludeSemantics(
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+              const SizedBox(width: Space.s),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              Text(
+                '${value.round()} %',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+        SliderTheme(
+          data: SliderThemeData(
+            trackHeight: 8,
+            inactiveTrackColor: scheme.surfaceContainerHighest,
+            overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
+          ),
+          child: Semantics(
+            label: label,
+            child: Slider(
+              key: sliderKey,
+              padding: const EdgeInsets.symmetric(vertical: Space.m),
+              max: 100,
+              value: value,
+              semanticFormatterCallback: (v) => '${v.round()} percent',
+              onChanged: onChanged,
+              onChangeEnd: onChangeEnd,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -299,14 +608,18 @@ class _DesktopPowerCardState extends State<DesktopPowerCard> {
   }
 }
 
-/// On the phone's home screen: lock, sleep and wake the desktop.
+/// On the phone's home screen, under the send tiles: lock, sleep and wake the
+/// desktop.
 class DesktopPowerActions extends StatelessWidget {
   const DesktopPowerActions({
     super.key,
+    required this.desktop,
     required this.canControl,
     required this.canWake,
   });
 
+  /// The desktop's name.
+  final String desktop;
   final bool canControl;
   final bool canWake;
 
@@ -326,30 +639,37 @@ class DesktopPowerActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: Space.s,
+    if (!canControl) {
+      if (!canWake) return const SizedBox.shrink();
+      return _ControlTile(
+        key: const Key('wake-desktop'),
+        icon: Icons.power_settings_new_rounded,
+        title: 'Wake $desktop',
+        detail: 'If it’s asleep on this network',
+        onTap: () => _run(context, 'Sent a wake-up', wakeDesktop),
+      );
+    }
+    return Row(
       children: [
-        if (canControl) ...[
-          ActionChip(
+        Expanded(
+          child: _ControlTile(
             key: const Key('lock-desktop'),
-            avatar: const Icon(Icons.lock_rounded, size: 18),
-            label: const Text('Lock desktop'),
-            onPressed: () => _run(context, 'Asked it to lock', lockDesktop),
+            icon: Icons.lock_rounded,
+            title: 'Lock',
+            detail: desktop,
+            onTap: () => _run(context, 'Asked it to lock', lockDesktop),
           ),
-          ActionChip(
+        ),
+        const SizedBox(width: Space.m),
+        Expanded(
+          child: _ControlTile(
             key: const Key('sleep-desktop'),
-            avatar: const Icon(Icons.bedtime_rounded, size: 18),
-            label: const Text('Sleep'),
-            onPressed: () => _run(context, 'Asked it to sleep', sleepDesktop),
+            icon: Icons.bedtime_rounded,
+            title: 'Sleep',
+            detail: desktop,
+            onTap: () => _run(context, 'Asked it to sleep', sleepDesktop),
           ),
-        ],
-        if (canWake && !canControl)
-          ActionChip(
-            key: const Key('wake-desktop'),
-            avatar: const Icon(Icons.power_settings_new_rounded, size: 18),
-            label: const Text('Wake desktop'),
-            onPressed: () => _run(context, 'Sent a wake-up', wakeDesktop),
-          ),
+        ),
       ],
     );
   }

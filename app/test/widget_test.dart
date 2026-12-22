@@ -2588,10 +2588,64 @@ void main() {
       expect(find.byKey(const Key('media-volume-aa')), findsOneWidget);
     });
 
+    testWidgets('the ringer and flashlight say how they are', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pump(
+        tester,
+        const DesktopPhoneControls(id: 'aa', controls: controls),
+      );
+      expect(
+        tester.getSemantics(find.text('Vibrate')),
+        isSemantics(isSelected: true, isButton: true),
+      );
+      expect(
+        tester.getSemantics(find.text('Silent')),
+        isSemantics(isSelected: false, isButton: true),
+      );
+      expect(
+        tester.getSemantics(find.text('Flashlight')),
+        isSemantics(isToggled: false, isButton: true, hasTapAction: true),
+      );
+      semantics.dispose();
+    });
+
+    // An overflow fails the test by itself.
+    testWidgets('fits a small screen with large text', (tester) async {
+      tester.view.physicalSize = const Size(360, 1600);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(
+        tester,
+        const Column(
+          children: [
+            DesktopPhoneControls(id: 'aa', controls: controls),
+            DesktopPowerActions(
+              desktop: 'A desktop with a long name',
+              canControl: true,
+              canWake: false,
+            ),
+            DesktopPowerActions(
+              desktop: 'A desktop with a long name',
+              canControl: false,
+              canWake: true,
+            ),
+          ],
+        ),
+      );
+      expect(find.byKey(const Key('ring-aa')), findsOneWidget);
+      expect(find.byKey(const Key('wake-desktop')), findsOneWidget);
+    });
+
     testWidgets('the phone locks and sleeps the desktop', (tester) async {
       await pump(
         tester,
-        const DesktopPowerActions(canControl: true, canWake: false),
+        const DesktopPowerActions(
+          desktop: 'Workstation',
+          canControl: true,
+          canWake: false,
+        ),
       );
       expect(find.byKey(const Key('wake-desktop')), findsNothing);
       await tester.tap(find.byKey(const Key('lock-desktop')));
@@ -2604,7 +2658,11 @@ void main() {
     testWidgets('the phone wakes a desktop that is away', (tester) async {
       await pump(
         tester,
-        const DesktopPowerActions(canControl: false, canWake: true),
+        const DesktopPowerActions(
+          desktop: 'Workstation',
+          canControl: false,
+          canWake: true,
+        ),
       );
       expect(find.byKey(const Key('lock-desktop')), findsNothing);
       await tester.tap(find.byKey(const Key('wake-desktop')));

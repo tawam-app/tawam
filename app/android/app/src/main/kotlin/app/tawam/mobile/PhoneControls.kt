@@ -15,7 +15,6 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.media.RingtoneManager
-import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -241,16 +240,16 @@ object PhoneControls {
     }
 
     /**
-     * Rings at full alarm volume, which silent mode and most Do Not Disturb
-     * settings let through, until stopped or [RING_FOR_MS] is up.
+     * Rings with the phone's ringtone at full alarm volume, which silent mode
+     * and most Do Not Disturb settings let through, until stopped or
+     * [RING_FOR_MS] is up.
      */
     private fun startRing(context: Context) {
         if (player != null) return
         val app = context.applicationContext
         val audio = app.getSystemService(AudioManager::class.java)
-        val tone: Uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: return
+        // Before the volume goes up: with nothing to play, it stays as it is.
+        val ringing = ringPlayer(app) ?: return
         try {
             val before = audio.getStreamVolume(AudioManager.STREAM_ALARM)
             // On disk before it's raised: if the app dies now, the next
@@ -266,27 +265,51 @@ object PhoneControls {
         } catch (e: SecurityException) {
             Log.w(TAG, "can't raise the alarm volume", e)
         }
-        player = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build(),
-            )
-            setDataSource(app, tone)
-            isLooping = true
-            setOnErrorListener { _, _, _ ->
-                stopRing(app)
-                true
-            }
-            prepare()
-            start()
-        }
+        player = ringing
+        ringing.start()
         app.getSystemService(Vibrator::class.java)?.vibrate(
             VibrationEffect.createWaveform(longArrayOf(0, 800, 800), 0),
         )
         showNotification(app)
         main.postDelayed(stopRinging, RING_FOR_MS)
+    }
+
+    /**
+     * Ready to loop the ringtone the user chose for calls, or if that can't
+     * be played (it's set to "None", say) the alarm sound, then the
+     * notification one: finding the phone needs something to hear.
+     */
+    private fun ringPlayer(app: Context): MediaPlayer? {
+        val types = intArrayOf(
+            RingtoneManager.TYPE_RINGTONE,
+            RingtoneManager.TYPE_ALARM,
+            RingtoneManager.TYPE_NOTIFICATION,
+        )
+        for (type in types) {
+            val tone = RingtoneManager.getDefaultUri(type) ?: continue
+            val ready = MediaPlayer()
+            try {
+                ready.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        // Not USAGE_NOTIFICATION_RINGTONE: silent mode mutes that.
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                ready.setDataSource(app, tone)
+                ready.isLooping = true
+                ready.setOnErrorListener { _, _, _ ->
+                    stopRing(app)
+                    true
+                }
+                ready.prepare()
+                return ready
+            } catch (e: Exception) {
+                Log.w(TAG, "can't play the default sound of type $type", e)
+                ready.release()
+            }
+        }
+        return null
     }
 
     private fun stopRing(context: Context) {

@@ -118,19 +118,21 @@ class ConnectionPanel extends StatelessWidget {
                         ],
                       ),
                     ),
-                    const NotificationsOffCard(),
-                    const BatteryCard(),
                     if (state.desktopPower ||
                         (state.canWakeDesktop &&
                             state.link != LinkState.connected)) ...[
                       const SizedBox(height: Space.m),
                       DesktopPowerActions(
+                        desktop: desktop.name,
                         canControl: state.desktopPower,
                         canWake:
                             state.canWakeDesktop &&
                             state.link != LinkState.connected,
                       ),
                     ],
+                    const SizedBox(height: Space.xs),
+                    const NotificationsOffCard(),
+                    const BatteryCard(),
                     const SizedBox(height: Space.m),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,

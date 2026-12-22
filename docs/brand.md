@@ -72,6 +72,10 @@ The UI is calm and tonal, and the pair is the one bold thing on screen.
   `#D5DDE9`. Dark: ink, with lighter inks above it (`#0C2241`, `#10284A`, `#152F55`); never a
   neutral gray. Both schemes are written out role by role in `tawamTheme()`, not seeded. On the
   phone the send tiles sit across the band's lower edge.
+- **Controls.** What can be done is a tile: an icon in a tinted square, a name and a line under or
+  beside it. A tile turns mint while its thing is on (the webcam, the flashlight, the phone ringing
+  to be found). Modes are a track with the chosen one lifted out of it; sliders carry their name and
+  figure above them.
 - **Status elsewhere.** A dot (mint connected, blue looking, gray away, amber when the user must
   act: `TawamStatusColors`).
 - **The big mark** appears only on first run and empty screens (`MarkHero`); elsewhere it sits small

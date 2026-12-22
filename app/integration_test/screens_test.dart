@@ -92,21 +92,45 @@ DesktopState desktopState({
   camera: camera,
 );
 
-PhoneState phone(LinkState link, {int attempt = 0, bool paired = true}) =>
-    PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
-      started: true,
-      deviceId: 'PHON-EIDA-BCDE-FGHI',
-      desktop: paired ? desktop : null,
-      link: link,
-      attempt: attempt,
-      address: link == LinkState.connected ? '192.168.1.20' : null,
-      rttMs: link == LinkState.connected ? 4 : null,
-      lastConnectedMs: DateTime.now()
-          .subtract(const Duration(minutes: 7))
-          .millisecondsSinceEpoch,
-    );
+/// [pixel], with its controls: ringing to be found, or not.
+PairedPhone pixelWithControls({bool ringing = false}) => PairedPhone(
+  charging: false,
+  id: 'aa',
+  shortId: 'PHON-EIDA-BCDE-FGHI',
+  name: 'Pixel 8',
+  platform: 'android',
+  confirmed: true,
+  connected: true,
+  controls: PhoneControlsState(
+    ringer: 'vibrate',
+    mediaVolume: 40,
+    torchAvailable: true,
+    torch: ringing,
+    brightness: 70,
+    ringing: ringing,
+  ),
+);
+
+PhoneState phone(
+  LinkState link, {
+  int attempt = 0,
+  bool paired = true,
+  bool power = false,
+  bool wake = false,
+}) => PhoneState(
+  desktopPower: power,
+  canWakeDesktop: wake,
+  started: true,
+  deviceId: 'PHON-EIDA-BCDE-FGHI',
+  desktop: paired ? desktop : null,
+  link: link,
+  attempt: attempt,
+  address: link == LinkState.connected ? '192.168.1.20' : null,
+  rttMs: link == LinkState.connected ? 4 : null,
+  lastConnectedMs: DateTime.now()
+      .subtract(const Duration(minutes: 7))
+      .millisecondsSinceEpoch,
+);
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -209,6 +233,10 @@ void main() {
     batteryUnrestricted = true;
     await shoot(tester, 'phone-connected-battery-ok', phoneSize, phoneApp);
     batteryUnrestricted = false;
+    api.current = phone(LinkState.connected, power: true);
+    await shoot(tester, 'phone-desktop-power', phoneSize, phoneApp);
+    api.current = phone(LinkState.searching, attempt: 5, wake: true);
+    await shoot(tester, 'phone-wake-desktop', phoneSize, phoneApp);
     api.current = phone(LinkState.searching, attempt: 1);
     await shoot(tester, 'phone-searching', phoneSize, phoneApp);
     api.current = phone(LinkState.searching, attempt: 5);
@@ -311,6 +339,24 @@ void main() {
           ),
         ]);
       },
+    );
+    for (final ringing in [false, true]) {
+      await shoot(
+        tester,
+        ringing ? 'desktop-controls-ringing' : 'desktop-controls',
+        const Size(960, 900),
+        desktopApp,
+        act: desktopShows(
+          desktopState(phones: [pixelWithControls(ringing: ringing)]),
+        ),
+      );
+    }
+    await shoot(
+      tester,
+      'desktop-controls-narrow',
+      const Size(420, 1000),
+      desktopApp,
+      act: desktopShows(desktopState(phones: [pixelWithControls()])),
     );
     await shoot(
       tester,
