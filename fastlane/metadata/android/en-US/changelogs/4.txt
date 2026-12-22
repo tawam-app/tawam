@@ -1,0 +1,3 @@
+- Find my phone rings with your own ringtone instead of the alarm sound, still loud on silent.
+- New buttons to lock, sleep and wake your desktop, right under the send buttons.
+- On the desktop, the phone controls are easier to read and use.
