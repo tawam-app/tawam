@@ -5,7 +5,8 @@
 //!   DND is on (the user's or an app's), and `Inhibit` turns it on until we
 //!   `UnInhibit` (or quit). Tawam can't turn off DND the user turned on.
 //! - GNOME: the `show-banners` setting of `org.gnome.desktop.notifications`
-//!   (off is DND), through `gsettings`.
+//!   (off is DND), through `gsettings`. Not inside Flatpak: there
+//!   `gsettings` reads and writes the sandbox's own copy of the setting.
 
 use std::collections::HashMap;
 use std::process::Stdio;
@@ -37,6 +38,19 @@ trait Inhibit {
 
 /// What `Daemon::mirror_dnd` says when there's none.
 pub const MISSING: &str = "not on KDE Plasma or GNOME";
+
+/// What `Daemon::mirror_dnd` says when there's none, inside Flatpak.
+pub const MISSING_SANDBOXED: &str =
+    "not on KDE Plasma (GNOME's setting can't be reached from Flatpak)";
+
+/// Why there's no DND here.
+pub fn missing() -> &'static str {
+    if crate::background::sandboxed() {
+        MISSING_SANDBOXED
+    } else {
+        MISSING
+    }
+}
 
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const GNOME_SCHEMA: &str = "org.gnome.desktop.notifications";
@@ -70,7 +84,7 @@ impl DesktopDnd {
                 },
             });
         }
-        if gnome_dnd().await.is_some() {
+        if !crate::background::sandboxed() && gnome_dnd().await.is_some() {
             return Some(Self {
                 backend: Backend::Gnome,
             });

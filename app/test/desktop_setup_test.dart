@@ -35,8 +35,49 @@ void main() {
     expect(await setup.autostart(), isTrue);
   });
 
-  test('autostart is left to the Background portal in Flatpak', () async {
-    final flatpak = DesktopSetup(env: {'HOME': fake.home.path}, flatpak: true);
+  test('Flatpak: autostart through tawamd and the Background portal', () async {
+    final runs = <List<String>>[];
+    var on = false;
+    var refuse = false;
+    final flatpak = DesktopSetup(
+      env: {'HOME': fake.home.path, 'PATH': ''},
+      flatpak: true,
+      run: (exe, args) async {
+        runs.add([exe, ...args]);
+        if (args.length == 1) {
+          return ProcessResult(0, 0, on ? 'on\n' : 'off\n', '');
+        }
+        if (refuse) return ProcessResult(0, 3, '', 'not allowed');
+        on = args[1] == 'on';
+        return ProcessResult(0, 0, '', '');
+      },
+    );
+    expect(await flatpak.autostart(), isFalse);
+    expect(runs.last, ['tawamd', 'autostart']);
+    await flatpak.setAutostart(true);
+    expect(runs.last, ['tawamd', 'autostart', 'on']);
+    expect(await flatpak.autostart(), isTrue);
+    await flatpak.setAutostart(false);
+    expect(await flatpak.autostart(), isFalse);
+
+    refuse = true;
+    await expectLater(
+      flatpak.setAutostart(true),
+      throwsA(isA<AutostartRefused>()),
+    );
+    expect(await flatpak.autostart(), isFalse);
+
+    // The tel: handler is the desktop's to choose; xdg-mime isn't run.
+    expect(await flatpak.telHandler(), isNull);
+    expect(runs.where((r) => r.first == 'xdg-mime'), isEmpty);
+  });
+
+  test('Flatpak: autostart unknown when tawamd can\'t say', () async {
+    final flatpak = DesktopSetup(
+      env: {'HOME': fake.home.path, 'PATH': ''},
+      flatpak: true,
+      run: (exe, args) async => throw const ProcessException('tawamd', []),
+    );
     expect(await flatpak.autostart(), isNull);
   });
 

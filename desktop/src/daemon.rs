@@ -532,7 +532,11 @@ impl Daemon {
         self: &Arc<Self>,
         bus: Option<&zbus::Connection>,
     ) -> Result<(), String> {
-        let desktop_dnd = DesktopDnd::detect(bus).await.ok_or(crate::dnd::MISSING)?;
+        #[cfg(not(windows))]
+        let missing = crate::dnd::missing();
+        #[cfg(windows)]
+        let missing = crate::dnd::MISSING;
+        let desktop_dnd = DesktopDnd::detect(bus).await.ok_or(missing)?;
         if let Some(on) = desktop_dnd.get().await {
             self.dnd_mirror
                 .lock()

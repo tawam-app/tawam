@@ -19,7 +19,7 @@ window and any other tool are clients of that interface. See
 just dev-daemon        # state in target/dev-daemon, real session bus
 ```
 
-`tawamd --help` lists the flags. `--app COMMAND` is what the tray's "Open Tawam" runs (default
+`tawamd --help` lists the flags; `tawamd send` and `tawamd autostart` are below. `--app COMMAND` is what the tray's "Open Tawam" runs (default
 `tawam`; in development e.g. `--app app/build/linux/x64/debug/bundle/tawam`), `--no-tray` hides
 the icon. Its state (device key, paired phones) lives in
 `$XDG_DATA_HOME/tawam/` unless `--state DIR` says otherwise.
@@ -198,6 +198,31 @@ letterboxed. The window's pipeline is the mirror window's plus `videoflip` and `
 | `app.tawam.Desktop.Daemon.service` | `share/dbus-1/services/` | D-Bus activation: opening the window starts the daemon |
 | `tawamd.service` | `lib/systemd/user/` | Start with the graphical session, restart on crash |
 | `app.tawam.Desktop.Daemon.desktop` | `/etc/xdg/autostart/` | Same, for sessions without systemd user units |
+
+### Inside Flatpak
+
+A sandboxed app can't write an autostart entry or enable a systemd unit, so inside Flatpak
+(`/.flatpak-info` exists) `tawamd` goes through the Background portal
+(`src/background.rs`). The window's "Start Tawam when you log in" runs `tawamd autostart on` or
+`off`, which asks the portal to start `tawamd` at login (or not to) and remembers the choice in
+`autostart` in the state folder, since the portal can't be asked what it is; `tawamd autostart`
+prints `on` or `off`, and exits 3 when the desktop says no. Each time it starts, `tawamd` asks
+the portal again to run with no window, keeping autostart as chosen, so the desktop (GNOME's
+background apps) doesn't stop it once the window closes.
+
+Also different in the sandbox:
+
+- **Phone numbers**: the launcher says it opens `tel:` links; choosing Tawam for them is the
+  desktop's default apps settings, as `xdg-mime` would only change the sandbox's own list. The
+  setup card says so in place of its switch.
+- **Do Not Disturb**: KDE Plasma's works (the notification server); GNOME's setting isn't
+  reachable through `gsettings` from the sandbox, so it isn't mirrored there.
+- **Sleep** goes through logind on the system bus (`org.freedesktop.login1`), as it does outside;
+  `systemctl suspend` is only the fallback.
+- **The file managers' menus** need Dolphin or Nautilus on `PATH`, which the sandbox doesn't
+  have, so none are written; dropping files on the window still works.
+- **The Tawam camera**: the kernel module can't be loaded from the sandbox; the camera window says
+  to install it on the system ([docs/webcam.md](../docs/webcam.md)).
 | `app.tawam.Desktop.metainfo.xml` | `share/metainfo/` | AppStream metadata, for software centres |
 | `app.tawam.Desktop.desktop` | `share/applications/` | The window's launcher. Notifications name it (`desktop-entry`): without it installed, KDE Plasma drops them from its history once the popup times out. In development: `just dev-install-launcher` |
 
