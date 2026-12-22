@@ -1,7 +1,8 @@
 # Draft of metadata/app.tawam.mobile.yml for the merge request to
-# https://gitlab.com/fdroid/fdroiddata. Not tested with fdroidserver yet: run
+# https://gitlab.com/fdroid/fdroiddata (how to submit: docs/releasing.md, "F-Droid").
+# Not run with fdroidserver yet: run `fdroid lint`, `fdroid rewritemeta` and
 # `fdroid build -v -l app.tawam.mobile` in an fdroiddata checkout first.
-# Descriptions and the icon come from fastlane/metadata/android/ in this repo.
+# Descriptions, changelogs, icon and screenshots come from fastlane/metadata/android/ in this repo.
 Categories:
   - Connectivity
   - System
@@ -20,22 +21,30 @@ Repo: https://github.com/tawam-app/tawam.git
 Builds:
   - versionName: 1.0.0
     versionCode: 2
-    commit: v1.0.0
+    # fdroiddata wants the full hash, not the tag: v1.0.0.
+    commit: a209efe310548b95db44211b8782a20ee38b1d71
     subdir: app
     output: build/app/outputs/flutter-apk/app-release.apk
     srclibs:
       - flutter@3.47.7
       - rustup@1.28.2
-    build:
-      # F-Droid signs the APK itself: build it unsigned (android/app/build.gradle.kts).
-      - export TAWAM_UNSIGNED=1
+    prebuild:
+      # Dart packages go inside the source tree so F-Droid's scanner checks them.
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get --enforce-lockfile
+      # rust-toolchain.toml (repo root) pins the Rust version and the Android targets.
       - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain none
       - source $HOME/.cargo/env
-      # rust-toolchain.toml pins the version and the Android targets.
-      - rustup show active-toolchain || rustup toolchain install
-      - export PATH="$$flutter$$/bin:$PATH"
-      - flutter config --no-analytics
-      - flutter build apk --release
+      - rustup toolchain install
+    scandelete:
+      - app/.pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - source $HOME/.cargo/env
+      # F-Droid signs the APK itself: build it unsigned (android/app/build.gradle.kts).
+      - export TAWAM_UNSIGNED=1
+      - $$flutter$$/bin/flutter build apk --release
     ndk: 28.2.13676358
 
 AutoUpdateMode: Version
