@@ -95,8 +95,10 @@ The UI is calm and tonal, and the pair is the one bold thing on screen.
   Tracking is tight, never Material's wide default: about −0.5 on headlines, −0.2 on titles and
   body.
 
-The website (`site/`) is the same look in CSS: the band with the twin dots (meeting once the page
-loads), tiles across its lower edge, Rubik, squircle corners and the same appearance menu.
+The website (`site/`) uses the same colors and type. It opens on the band with the twin dots, meeting
+once the page loads, and below it each feature plays between a round phone on the left and a wide
+desktop on the right. Away from the band the two sides are pale tints (`#DCE7FC` and `#D3F5E8`),
+never large areas of full mint.
 
 `just screens` renders every main screen, light and dark, to `app/build/screens/` for checking a
 change by eye.

@@ -175,19 +175,12 @@ function search() {
 search();
 heroButton.addEventListener('click', search);
 
-const twins = [
-  hero,
-  ...[...document.querySelectorAll('.dots.small canvas')].map((c) => new Twins(c, 'connected')),
-];
-prefersDark.addEventListener('change', () => twins.forEach((t) => t.paint(performance.now())));
+prefersDark.addEventListener('change', () => hero.paint(performance.now()));
 
 // ---- The bar takes the band's color once the page scrolls under it ---------
 
 const bar = document.getElementById('bar');
-const heroBand = document.querySelector('.hero');
-function underBar() {
-  bar.classList.toggle('under', heroBand.getBoundingClientRect().bottom < bar.offsetHeight);
-}
+const underBar = () => bar.classList.toggle('under', scrollY > 4);
 addEventListener('scroll', underBar, { passive: true });
 underBar();
 
@@ -215,7 +208,7 @@ function pick(m) {
     else localStorage.setItem('tawam-appearance', m);
   } catch {}
   showMode();
-  for (const t of twins) t.paint(performance.now());
+  hero.paint(performance.now());
 }
 
 function openMenu(open) {
@@ -303,5 +296,5 @@ demo('demo-reply', [
       await wait(70 + Math.random() * 60);
     }
   }, 500],
-  ['2', 2600],
-], '2');
+  ['2', 700], ['3', 2600],
+], '3');
