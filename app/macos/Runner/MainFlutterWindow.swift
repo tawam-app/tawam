@@ -2,20 +2,40 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  /// The mirror and camera windows' decoder.
+  private var mirror: MirrorChannel?
+
   override func awakeFromNib() {
     // The nib loads before applicationWillFinishLaunching, so set the
     // environment here too: Rust may read it as soon as Dart starts.
     LaunchConfig.apply()
+    let dart = LaunchConfig.dartArguments
+    if !MediaWindowLock.claim(dart) {
+      exit(0)
+    }
     let project = FlutterDartProject()
-    project.dartEntrypointArguments = LaunchConfig.dartArguments
+    project.dartEntrypointArguments = dart
     let flutterViewController = FlutterViewController(project: project)
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
     self.title = "Tawam"
     self.minSize = NSSize(width: 720, height: 480)
+    let media = dart.count == 2 ? dart[0] : ""
+    if media == "--mirror" || media == "--camera" {
+      self.title = media == "--mirror" ? "Phone screen" : "Phone camera"
+      // A phone held upright, or a 16:9 preview with the bar under it; the
+      // window follows the picture's shape once it comes.
+      self.minSize = NSSize(width: 200, height: 200)
+      self.setContentSize(media == "--mirror" ? NSSize(width: 400, height: 820) : NSSize(width: 640, height: 440))
+      self.center()
+    }
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+
+    if media == "--mirror" || media == "--camera" {
+      mirror = MirrorChannel(registrar: flutterViewController.registrar(forPlugin: "TawamMirror"))
+    }
 
     let drop = DropView(frame: flutterViewController.view.bounds)
     drop.autoresizingMask = [.width, .height]

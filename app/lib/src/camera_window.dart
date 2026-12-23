@@ -46,7 +46,9 @@ Future<String?> findTawamCamera() async {
 /// camera (it asks its user), shows it, and hands it to the Tawam camera
 /// device, where browsers and video call apps find it. tawamd hands over the
 /// video as a pipe; the runner decodes it (linux/runner/mirror.cc,
-/// windows/runner/mirror.cpp), turns it upright and writes it to the device.
+/// windows/runner/mirror.cpp, macos/Runner/MirrorChannel.swift), turns it
+/// upright and writes it to the device. A Mac has no such device yet (it
+/// needs a signed system extension): there the picture only shows here.
 /// Closing the window ends it.
 class CameraWindow extends StatefulWidget {
   const CameraWindow({
@@ -61,6 +63,7 @@ class CameraWindow extends StatefulWidget {
     this.install = installCamera,
     this.channel = const MethodChannel('tawam/mirror'),
     this.windows,
+    this.macos,
   });
 
   /// The phone's device ID.
@@ -85,6 +88,9 @@ class CameraWindow extends StatefulWidget {
 
   /// Whether this is Windows (else Linux); tests set it.
   final bool? windows;
+
+  /// Whether this is a Mac, which has no Tawam camera device; tests set it.
+  final bool? macos;
 
   static Future<int> _start(String id) => startCamera(id: id, facing: '');
   static Future<void> _stop() => stopCamera();
@@ -123,6 +129,8 @@ class _CameraWindowState extends State<CameraWindow> {
   var _starting = false;
 
   bool get _windows => widget.windows ?? Platform.isWindows;
+
+  bool get _macos => widget.macos ?? Platform.isMacOS;
 
   /// Flip the picture left to right, for apps and the preview alike.
   var _mirrored = false;
@@ -208,25 +216,28 @@ class _CameraWindowState extends State<CameraWindow> {
       _direction = null;
     });
     try {
-      final device = await widget.findDevice();
-      if (device == null) {
-        final osRelease = _windows ? '' : await widget.osRelease();
-        if (mounted) {
-          setState(() {
-            _device = '';
-            _osRelease = osRelease;
-          });
+      // A Mac has no device to write to: the window shows the picture only.
+      final output = <String, Object>{};
+      if (!_macos) {
+        final device = await widget.findDevice();
+        if (device == null) {
+          final osRelease = _windows ? '' : await widget.osRelease();
+          if (mounted) {
+            setState(() {
+              _device = '';
+              _osRelease = osRelease;
+            });
+          }
+          return;
         }
-        return;
+        _device = device;
+        final (width, height) = cameraDeviceSize;
+        output.addAll({'device': device, 'width': width, 'height': height});
       }
-      _device = device;
       final fd = await widget.start(widget.id);
-      final (width, height) = cameraDeviceSize;
       final texture = await widget.channel.invokeMethod<int>('start', {
         'fd': fd,
-        'device': device,
-        'width': width,
-        'height': height,
+        ...output,
       });
       if (mounted) setState(() => _texture = texture);
       _turn();
@@ -301,6 +312,11 @@ class _CameraWindowState extends State<CameraWindow> {
     return Scaffold(body: Center(child: _message(context, state)));
   }
 
+  String get _hint => _macos
+      ? 'Only this window shows it: other apps on a Mac can’t use it as a '
+            'camera yet'
+      : 'Pick “$tawamCameraLabel” in your video app';
+
   Widget _bar(BuildContext context) {
     final camera = _camera;
     final scheme = Theme.of(context).colorScheme;
@@ -316,11 +332,15 @@ class _CameraWindowState extends State<CameraWindow> {
               Icon(Icons.videocam_rounded, color: scheme.primary),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  'Pick “$tawamCameraLabel” in your video app',
-                  key: const Key('camera-hint'),
-                  style: Theme.of(context).textTheme.bodySmall,
-                  overflow: TextOverflow.ellipsis,
+                child: Tooltip(
+                  message: _hint,
+                  child: Text(
+                    _hint,
+                    key: const Key('camera-hint'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
               IconButton(

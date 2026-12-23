@@ -18,7 +18,10 @@
 //! `sound:AAC_FILE` (ADTS), which goes along with `screen:`, and
 //! `screen:H264_FILE`, which answers the desktop's screen mirroring requests
 //! by sending the file (H.264, Annex B) at 30 frames a second, over and over;
-//! `size:WIDTHxHEIGHT` says the picture's size, which recording needs.
+//! `size:WIDTHxHEIGHT` says the picture's size, which recording needs;
+//! `control:ready` says the screen takes taps and typing (printed as they
+//! come), else it says control isn't turned on; `camera:H264_FILE` answers
+//! camera requests the same way, held at `rotation:DEGREES` (clockwise).
 //! ADDRESS is `IP` or `IP:port`; without one, `ping` uses the last address that
 //! worked and mDNS.
 
@@ -237,6 +240,19 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
         .find_map(|s| s.strip_prefix("size:")?.split_once('x'))
         .map(|(w, h)| (w.parse().expect("width"), h.parse().expect("height")))
         .unwrap_or((0, 0));
+    let camera = steps
+        .iter()
+        .find_map(|s| s.strip_prefix("camera:"))
+        .map(PathBuf::from);
+    let rotation: u32 = steps
+        .iter()
+        .find_map(|s| s.strip_prefix("rotation:"))
+        .map_or(0, |r| r.parse().expect("degrees"));
+    let control = if steps.iter().any(|s| s == "control:ready") {
+        v1::InputControl::Ready
+    } else {
+        v1::InputControl::NotEnabled
+    };
     let wire = link.wire();
     let mut sending: Option<tokio::task::JoinHandle<()>> = None;
     let mut sending_sound: Option<tokio::task::JoinHandle<()>> = None;
@@ -252,7 +268,31 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                     if let Some(old) = sending_sound.take() {
                         old.abort();
                     }
-                    match &screen {
+                    let kind = start.kind();
+                    let file = if kind == v1::MediaKind::Camera {
+                        &camera
+                    } else {
+                        &screen
+                    };
+                    match file {
+                        Some(path) if kind == v1::MediaKind::Camera => {
+                            let mut info = v1::MediaInfo {
+                                session_id: start.session_id.clone(),
+                                can_switch: true,
+                                rotation,
+                                ..Default::default()
+                            };
+                            info.set_facing(v1::CameraFacing::Back);
+                            tawam_core::transfer::Wire::send(&wire, Body::MediaInfo(info));
+                            let video = std::fs::read(path).expect("H.264 file");
+                            sending = Some(tokio::spawn(send_screen(
+                                wire.clone(),
+                                start.session_id,
+                                video,
+                                size,
+                                kind,
+                            )));
+                        }
                         Some(path) => {
                             if let Some(path) = &sound {
                                 let adts = std::fs::read(path).expect("AAC file");
@@ -260,6 +300,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                                     wire.clone(),
                                     start.session_id.clone(),
                                     adts,
+                                    control,
                                 )));
                             }
                             let video = std::fs::read(path).expect("H.264 file");
@@ -268,6 +309,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                                 start.session_id,
                                 video,
                                 size,
+                                kind,
                             )));
                         }
                         None => {
@@ -379,7 +421,13 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                 Body::DesktopPower(power)
             }
             // Set up before the steps run.
-            (Some("screen" | "sound" | "size"), Some(_), None) => continue,
+            (
+                Some("screen" | "sound" | "size" | "control" | "camera" | "rotation"),
+                Some(_),
+                None,
+            ) => {
+                continue;
+            }
             (Some("file"), Some(path), None) => {
                 let name = std::path::Path::new(path)
                     .file_name()
@@ -401,13 +449,14 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
     link.shutdown().await;
 }
 
-/// Sends `video` (H.264, Annex B) as a screen at 30 frames a second, from
-/// the start again at its end, until aborted.
+/// Sends `video` (H.264, Annex B) as a screen or camera at 30 frames a
+/// second, from the start again at its end, until aborted.
 async fn send_screen(
     wire: tawam_core::link::phone::PhoneWire,
     session_id: Vec<u8>,
     video: Vec<u8>,
     (width, height): (u32, u32),
+    kind: tawam_core::protocol::v1::MediaKind,
 ) {
     use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT};
     use tawam_core::protocol::v1;
@@ -420,7 +469,7 @@ async fn send_screen(
         session_id,
         ..Default::default()
     };
-    header.set_kind(v1::MediaKind::Screen);
+    header.set_kind(kind);
     header.set_codec(v1::MediaCodec::H264);
     let queue = Arc::new(FrameQueue::new(QUEUE_LIMIT));
     let sender = {
@@ -480,7 +529,12 @@ async fn send_screen(
 
 /// Sends `adts` (AAC-LC with ADTS headers, 48 kHz stereo) as a screen's sound in
 /// real time, from the start again at its end, until aborted.
-async fn send_sound(wire: tawam_core::link::phone::PhoneWire, session_id: Vec<u8>, adts: Vec<u8>) {
+async fn send_sound(
+    wire: tawam_core::link::phone::PhoneWire,
+    session_id: Vec<u8>,
+    adts: Vec<u8>,
+    control: tawam_core::protocol::v1::InputControl,
+) {
     use tawam_core::media::{self, FrameQueue, SOUND_QUEUE_LIMIT};
     use tawam_core::protocol::v1;
     use tawam_core::transfer::Wire;
@@ -490,7 +544,7 @@ async fn send_sound(wire: tawam_core::link::phone::PhoneWire, session_id: Vec<u8
         ..Default::default()
     };
     // So the window has a bar, with the sound's button in it.
-    info.set_control(v1::InputControl::NotEnabled);
+    info.set_control(control);
     info.set_sound(v1::MediaSound::On);
     Wire::send(&wire, Body::MediaInfo(info));
     let Ok(stream) = wire.open_bulk().await else {

@@ -185,6 +185,21 @@ flyout shows (`GlobalSystemMediaTransportControlsSessionManager`); the rules are
   them there. A program's sessions are named after its file whatever app ID it sets, so
   `tawamd.exe`'s are the ones left out of the desktop's.
 
+## macOS
+
+`desktop/src/macos/media.rs` stands in for MPRIS.
+
+- The phone's players show in Control Center's Now Playing (`MPNowPlayingInfoCenter`), with play,
+  pause, next, previous and seek from there and the media keys (`MPRemoteCommandCenter`). It's
+  served by `tawamd`'s embedded agent, which has the AppKit run loop, and MediaPlayer is loaded
+  when first needed. A process has one Now Playing entry, so it shows the player that started
+  playing last, else the one heard from last, as "<artist> · <app> on <phone>".
+- The Mac's own players: macOS has no public way to see or control other apps' players (only
+  the private MediaRemote framework, which Tawam doesn't use). So nothing goes to the phone,
+  and **Pause** for calls can't work; the window says so and greys it out.
+- **Turn down** works, on the whole output (`desktop/src/macos/volume.rs`): macOS has no public
+  per-app volume. The rules above apply, with one stream.
+
 ## Protocol
 
 Envelope fields 80–82, in [protocol.md](protocol.md): `CallState`, `MediaPlayers` (covers inline,

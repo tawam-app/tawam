@@ -287,7 +287,7 @@ class FakeRustLibApi implements RustLibApi {
     required double y,
     required double dx,
     required double dy,
-  }) async => calls.add('scroll ${dy.sign}');
+  }) async => calls.add('scroll ${dy.toStringAsFixed(2)}');
 
   @override
   Future<void> crateApiDesktopMirrorButton({required String name}) async =>

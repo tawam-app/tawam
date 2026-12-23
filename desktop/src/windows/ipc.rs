@@ -125,6 +125,7 @@ async fn accept(mut stream: TcpStream, token: &str, daemon: Arc<Daemon>) -> Resu
         .map_err(|e| e.to_string())?;
     crate::dbus::forward_signals(daemon, &connection)
         .await
+        .map(drop)
         .map_err(|e| e.to_string())
 }
 

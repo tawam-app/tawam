@@ -54,8 +54,16 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
   with the headless phone on an unsigned build: pairing, files, phone notifications reaching
   Notification Center and removed when the phone removes them, the window restarting `tawamd`.
   The file chooser opens and leaves the rest running. Not clicked by anyone yet: the menu bar's
-  entries, a notification's buttons and typed reply, picking and dropping files. Not yet: media,
-  Do Not Disturb, video, and starting at login, which needs a signed app.
+  entries, a notification's buttons and typed reply, picking and dropping files. Not yet:
+  Do Not Disturb, and starting at login, which needs a signed app.
+- Phase 3, video and media with Android. The Mac window shows the phone's screen with its sound,
+  taps, typing and buttons, and its camera (in the window only: no camera for other apps until
+  phase 4). The phone's players show in Now Playing; the Mac turns its whole volume down for calls
+  but can't pause or show its own players (no public API). Seen with the headless phone on an
+  unsigned debug build: the decoded screen and camera pictures saved from the window, the camera
+  turned and mirrored, Home and Back reaching the phone, and 10 sessions in one window and 10
+  windows opened and closed leaving no extra threads, files or processes. Not tried: a real
+  phone, Now Playing showing and its buttons, scrolling and typing on the real window, recording.
 - Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
   ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
   for Keychain access again.

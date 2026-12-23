@@ -130,6 +130,8 @@ async fn bind_fresh(socket: &Path) -> io::Result<()> {
 /// Checks the client's user ID, then serves the interface on its connection
 /// until it goes.
 async fn accept(stream: UnixStream, daemon: Arc<Daemon>) -> Result<(), String> {
+    use futures_util::StreamExt;
+
     check_peer(&stream).map_err(|e| e.to_string())?;
     let builder = Builder::unix_stream(stream)
         .server(Guid::generate())
@@ -140,9 +142,16 @@ async fn accept(stream: UnixStream, daemon: Arc<Daemon>) -> Result<(), String> {
         .build()
         .await
         .map_err(|e| e.to_string())?;
-    crate::dbus::forward_signals(daemon, &connection)
+    let signals = crate::dbus::forward_signals(daemon, &connection)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // The stream ends when the client goes; until then it only watches.
+    let mut messages = zbus::MessageStream::from(&connection);
+    while let Some(Ok(_)) = messages.next().await {}
+    for task in signals {
+        task.abort();
+    }
+    Ok(())
 }
 
 /// Connects to the running `tawamd` whose state is in `state`. The Flutter

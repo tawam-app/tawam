@@ -686,10 +686,15 @@ void main() {
       expect(api.calls.last, 'desktop notifications false');
     });
 
+    Widget mediaCard({required bool macos}) => MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(child: DesktopMediaCard(macos: macos)),
+      ),
+    );
+
     testWidgets('music and calls switches', (tester) async {
-      await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
-      api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester, 'media');
+      await tester.pumpWidget(mediaCard(macos: false));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const Key('desktop-media-share')),
         100,
@@ -736,15 +741,47 @@ void main() {
         turnDownAvailable: false,
         share: true,
       );
-      await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
-      api.desktopStates.add(desktopState(phones: const [pixel]));
-      await openSettings(tester, 'media');
+      await tester.pumpWidget(mediaCard(macos: false));
+      await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
         find.byKey(const Key('desktop-media-volume-note')),
         100,
       );
       expect(find.text('30 %'), findsOneWidget);
       expect(find.textContaining('pactl is missing'), findsOneWidget);
+      api.desktopMedia = defaultDesktopMedia;
+    });
+
+    testWidgets('a Mac only turns down, and shows the phone in Now Playing', (
+      tester,
+    ) async {
+      await tester.pumpWidget(mediaCard(macos: true));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('desktop-media-macos')), findsOneWidget);
+      // Pausing does nothing there: said so, and no playing again after.
+      expect(find.byKey(const Key('desktop-media-no-pause')), findsOneWidget);
+      expect(find.byKey(const Key('desktop-media-resume')), findsNothing);
+      final calls = api.calls.length;
+      await tester.tap(find.byKey(const Key('desktop-media-pause')));
+      await tester.pumpAndSettle();
+      expect(api.calls.length, calls);
+      await tester.tap(find.byKey(const Key('desktop-media-turn-down')));
+      await tester.pumpAndSettle();
+      expect(api.calls.last, 'desktop media true true true 20 true');
+      await tester.ensureVisible(
+        find.byKey(const Key('desktop-media-volume-note')),
+      );
+      expect(find.textContaining('the Mac’s whole volume'), findsOneWidget);
+      // The Mac's own players can't go to the phone.
+      final share = tester.widget<SwitchListTile>(
+        find.byKey(const Key('desktop-media-share')),
+      );
+      expect(share.value, isFalse);
+      expect(share.onChanged, isNull);
+      expect(
+        find.textContaining('Control Center’s Now Playing'),
+        findsOneWidget,
+      );
       api.desktopMedia = defaultDesktopMedia;
     });
 
@@ -1275,6 +1312,7 @@ void main() {
             stop: () async {},
             findDevice: () async => device,
             osRelease: () async => 'ID=fedora\n',
+            macos: false,
             install: (osRelease) {
               expect(osRelease, 'ID=fedora\n');
               return installing.future;
@@ -1329,6 +1367,7 @@ void main() {
             findDevice: () async => null,
             osRelease: () async => 'ID=fedora\n',
             windows: true,
+            macos: false,
           ),
         ),
       );
@@ -1360,6 +1399,7 @@ void main() {
             stop: () async {},
             switchTo: (facing) async => switches.add(facing),
             findDevice: () async => '/dev/video42',
+            macos: false,
           ),
         ),
       );
@@ -1402,6 +1442,66 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The camera stopped'), findsOneWidget);
       expect(find.text('Stopped on the phone'), findsOneWidget);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+      await states.close();
+    });
+
+    testWidgets('on a Mac the camera shows in its window only', (tester) async {
+      const channel = MethodChannel('tawam/mirror');
+      final runner = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        runner.add('${call.method} ${call.arguments}');
+        return call.method == 'start' ? 6 : null;
+      });
+      final states = StreamController<DesktopState>();
+      var looked = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: CameraWindow(
+            id: 'aa',
+            states: states.stream,
+            start: (id) async => 41,
+            stop: () async {},
+            findDevice: () async {
+              looked = true;
+              return null;
+            },
+            macos: true,
+          ),
+        ),
+      );
+      states.add(
+        desktopState(
+          phones: const [pixel],
+          camera: camera('running', rotation: 270),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // No device to look for or set up: it starts, and turns the picture.
+      expect(looked, isFalse);
+      expect(find.byKey(const Key('camera-setup')), findsNothing);
+      expect(runner, ['start {fd: 41}', 'direction identity', 'direction 90l']);
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tawam/mirror',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('size', [720, 1280]),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('camera-picture')), findsOneWidget);
+      expect(
+        find.text(
+          'Only this window shows it: other apps on a Mac can’t use it as a '
+          'camera yet',
+        ),
+        findsOneWidget,
+      );
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
         null,
@@ -1635,6 +1735,7 @@ void main() {
             states: states.stream,
             start: (id) async => 40,
             stop: () async {},
+            macos: false,
           ),
         ),
       );
@@ -1715,6 +1816,17 @@ void main() {
       expect(api.calls, ['text a', 'key backspace', 'key enter']);
       api.calls.clear();
 
+      // A wheel notch is a step.
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: box.center,
+          scrollDelta: const Offset(0, 53),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(api.calls, ['scroll 1.00']);
+      api.calls.clear();
+
       // Dimming, off by default; the phone says when it's done.
       await tester.tap(find.byKey(const Key('mirror-dim')));
       await tester.pumpAndSettle();
@@ -1731,6 +1843,80 @@ void main() {
       expect(api.calls, ['dim true', 'dim false']);
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         channel,
+        null,
+      );
+      await states.close();
+    });
+
+    testWidgets('on a Mac ⌘V pastes and a wheel line is a step', (
+      tester,
+    ) async {
+      const channel = MethodChannel('tawam/mirror');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'start' ? 5 : null,
+      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async =>
+            call.method == 'Clipboard.getData' ? {'text': 'pasted'} : null,
+      );
+      final states = StreamController<DesktopState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MirrorWindow(
+            id: 'aa',
+            states: states.stream,
+            start: (id) async => 40,
+            stop: () async {},
+            macos: true,
+          ),
+        ),
+      );
+      states.add(
+        desktopState(
+          phones: const [pixel],
+          mirror: mirror('running', '', 'ready'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tawam/mirror',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('size', [864, 1920]),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('mirror-picture')));
+      await tester.pumpAndSettle();
+      api.calls.clear();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(api.calls, ['text pasted']);
+      api.calls.clear();
+
+      final box = tester.getRect(find.byKey(const Key('mirror-picture')));
+      tester.binding.handlePointerEvent(
+        PointerScrollEvent(
+          position: box.center,
+          scrollDelta: const Offset(0, -40),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(api.calls, ['scroll -1.00']);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
         null,
       );
       await states.close();

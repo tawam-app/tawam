@@ -1,9 +1,9 @@
 //! Ask a running `tawamd` for `GetState` over its IPC, for a manual check:
-//! `cargo run -p tawam-desktop --example get_state -- --state DIR [pair | confirm | pick]`
+//! `cargo run -p tawam-desktop --example get_state -- --state DIR [pair | confirm | pick | stop]`
 //!
 //! `pair` opens a pairing window and prints its code; `confirm` allows every
-//! phone waiting for it; `pick` opens the file chooser for the first phone.
-//! They stand in for clicks in the window.
+//! phone waiting for it; `pick` opens the file chooser for the first phone;
+//! `stop` ends the screen mirroring. They stand in for clicks in the window.
 
 #[cfg(not(any(windows, target_os = "macos")))]
 fn main() {
@@ -50,6 +50,7 @@ async fn main() {
             let id = &devices.first().expect("a paired phone").id;
             tawam.pick_and_send(id).await.expect("PickAndSend");
         }
+        Some("stop") => tawam.stop_mirror().await.expect("StopMirror"),
         _ => {}
     }
     let got = tawam.get_state().await.expect("GetState");

@@ -32,6 +32,12 @@
 		A1B2C3D401000002 /* LoginItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D401000012 /* LoginItem.swift */; };
 		A1B2C3D401000003 /* SystemChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D401000013 /* SystemChannel.swift */; };
 		A1B2C3D401000004 /* DropChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D401000014 /* DropChannel.swift */; };
+		A1B2C3D401000005 /* MediaStreams.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40100002B /* MediaStreams.swift */; };
+		A1B2C3D401000006 /* VideoDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40100002C /* VideoDecoder.swift */; };
+		A1B2C3D401000007 /* SoundPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40100002D /* SoundPlayer.swift */; };
+		A1B2C3D401000008 /* PipeReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40100002E /* PipeReader.swift */; };
+		A1B2C3D401000009 /* MirrorChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D40100002F /* MirrorChannel.swift */; };
+		A1B2C3D40100000A /* MediaWindowLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D401000030 /* MediaWindowLock.swift */; };
 		AC05E8D53FFFDFE1E0AD3B5F /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6AE8D83D2DAC508871EE304B /* Pods_RunnerTests.framework */; };
 /* End PBXBuildFile section */
 
@@ -94,6 +100,12 @@
 		A1B2C3D401000012 /* LoginItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItem.swift; sourceTree = "<group>"; };
 		A1B2C3D401000013 /* SystemChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemChannel.swift; sourceTree = "<group>"; };
 		A1B2C3D401000014 /* DropChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropChannel.swift; sourceTree = "<group>"; };
+		A1B2C3D40100002B /* MediaStreams.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStreams.swift; sourceTree = "<group>"; };
+		A1B2C3D40100002C /* VideoDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoDecoder.swift; sourceTree = "<group>"; };
+		A1B2C3D40100002D /* SoundPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundPlayer.swift; sourceTree = "<group>"; };
+		A1B2C3D40100002E /* PipeReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PipeReader.swift; sourceTree = "<group>"; };
+		A1B2C3D40100002F /* MirrorChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MirrorChannel.swift; sourceTree = "<group>"; };
+		A1B2C3D401000030 /* MediaWindowLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaWindowLock.swift; sourceTree = "<group>"; };
 		A1B2C3D401000015 /* embed_tawamd.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = embed_tawamd.sh; sourceTree = "<group>"; };
 		ABAD6E88B49C13EFD6902BE9 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
 		CF6A1490780BFB14214B0D87 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -191,6 +203,12 @@
 				A1B2C3D401000012 /* LoginItem.swift */,
 				A1B2C3D401000013 /* SystemChannel.swift */,
 				A1B2C3D401000014 /* DropChannel.swift */,
+				A1B2C3D40100002B /* MediaStreams.swift */,
+				A1B2C3D40100002C /* VideoDecoder.swift */,
+				A1B2C3D40100002D /* SoundPlayer.swift */,
+				A1B2C3D40100002E /* PipeReader.swift */,
+				A1B2C3D40100002F /* MirrorChannel.swift */,
+				A1B2C3D401000030 /* MediaWindowLock.swift */,
 				33E51913231747F40026EE4D /* DebugProfile.entitlements */,
 				33E51914231749380026EE4D /* Release.entitlements */,
 				33CC11242044D66E0003C045 /* Resources */,
@@ -460,6 +478,12 @@
 				A1B2C3D401000002 /* LoginItem.swift in Sources */,
 				A1B2C3D401000003 /* SystemChannel.swift in Sources */,
 				A1B2C3D401000004 /* DropChannel.swift in Sources */,
+				A1B2C3D401000005 /* MediaStreams.swift in Sources */,
+				A1B2C3D401000006 /* VideoDecoder.swift in Sources */,
+				A1B2C3D401000007 /* SoundPlayer.swift in Sources */,
+				A1B2C3D401000008 /* PipeReader.swift in Sources */,
+				A1B2C3D401000009 /* MirrorChannel.swift in Sources */,
+				A1B2C3D40100000A /* MediaWindowLock.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
