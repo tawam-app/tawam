@@ -19,6 +19,7 @@ use super::{
     Arrival, Deliveries, LinkConfig, OpenBulkError, ack, open_bulk, spawn_bulk_acceptor,
     spawn_reader,
 };
+use crate::capabilities::{self, Role};
 use crate::identity::DeviceId;
 use crate::outbox::{DeliveryId, Outbox, OutboxError};
 use crate::protocol::v1::{Pong, Unpair};
@@ -128,6 +129,8 @@ struct PeerHandle {
     generation: u64,
     commands: mpsc::UnboundedSender<PeerCommand>,
     connection: Connection,
+    /// Resolved capabilities from the phone's `Hello`.
+    caps: Vec<String>,
 }
 
 /// Serves every phone. Created with [`DesktopHub::spawn`].
@@ -194,9 +197,52 @@ impl DesktopHub {
         self.peers().keys().copied().collect()
     }
 
-    /// Sends to a connected, confirmed phone. Returns false if it isn't both.
+    /// The phone's resolved capabilities while connected; empty if it isn't.
+    pub fn peer_capabilities(&self, peer: &DeviceId) -> Vec<String> {
+        self.peers()
+            .get(peer)
+            .map(|h| h.caps.clone())
+            .unwrap_or_default()
+    }
+
+    /// Whether both this desktop and the connected phone support `name`.
+    pub fn supports(&self, peer: &DeviceId, name: &str) -> bool {
+        self.peers()
+            .get(peer)
+            .is_some_and(|h| capabilities::both_support(&self.our_caps(), &h.caps, name))
+    }
+
+    /// Whether the phone is connected and doesn't support `name`. Not the
+    /// opposite of [`Self::supports`]: a phone that's away refuses nothing, so
+    /// what can wait for it is still queued.
+    pub fn refuses(&self, peer: &DeviceId, name: &str) -> bool {
+        self.peers()
+            .get(peer)
+            .is_some_and(|h| !capabilities::both_support(&self.our_caps(), &h.caps, name))
+    }
+
+    fn our_caps(&self) -> Vec<String> {
+        capabilities::resolved_local(
+            self.desktop.local().platform,
+            &self.desktop.local().capabilities,
+        )
+    }
+
+    fn may_send(&self, peer: &DeviceId, body: &Body) -> bool {
+        let peers = self.peers();
+        let Some(handle) = peers.get(peer) else {
+            return false;
+        };
+        capabilities::may_send(body, &self.our_caps(), &handle.caps, Role::Desktop)
+    }
+
+    /// Sends to a connected, confirmed phone. Returns false if it isn't both,
+    /// or if the phone doesn't support the feature.
     pub fn send(&self, peer: &DeviceId, body: Body) -> bool {
         if !self.desktop.is_confirmed(peer) {
+            return false;
+        }
+        if !self.may_send(peer, &body) {
             return false;
         }
         self.peers()
@@ -207,9 +253,17 @@ impl DesktopHub {
     /// Queues a must-deliver message for a confirmed phone (saved before this
     /// returns) and sends it now if connected, or else when it reconnects.
     /// The phone handles it once even if it arrives twice.
+    /// While connected, a feature the phone doesn't support is refused
+    /// rather than queued.
     pub fn send_reliable(&self, peer: &DeviceId, body: Body) -> Result<DeliveryId, OutboxError> {
         if !self.desktop.is_confirmed(peer) {
             return Err(OutboxError::NotPaired);
+        }
+        let refused = self.peers().get(peer).is_some_and(|h| {
+            !capabilities::may_send(&body, &self.our_caps(), &h.caps, Role::Desktop)
+        });
+        if refused {
+            return Err(OutboxError::Unsupported);
         }
         let id = self.outbox.push(peer, body)?;
         if let Some(handle) = self.peers().get(peer) {
@@ -302,6 +356,7 @@ impl DesktopHub {
         &self,
         peer: DeviceId,
         connection: Connection,
+        caps: Vec<String>,
     ) -> (u64, mpsc::UnboundedReceiver<PeerCommand>) {
         let generation = {
             let mut next = self.next_generation.lock().expect("lock");
@@ -315,6 +370,7 @@ impl DesktopHub {
                 generation,
                 commands,
                 connection,
+                caps,
             },
         );
         if let Some(old) = old {
@@ -336,11 +392,18 @@ impl DesktopHub {
     async fn serve(self: &Arc<Self>, session: Session, connected: Option<bool>) {
         let peer = session.peer();
         let connection = session.connection().clone();
-        let (generation, mut commands) = self.register(peer, connection.clone());
+        let theirs = capabilities::resolved(session.peer_hello());
+        let our_caps = self.our_caps();
+        let (generation, mut commands) = self.register(peer, connection.clone(), theirs.clone());
         if let Some(confirmed) = connected {
             self.emit(DesktopEvent::Connected { peer, confirmed });
         }
         let (mut sender, reader) = session.split();
+        let allow = {
+            let our_caps = our_caps.clone();
+            let theirs = theirs.clone();
+            move |body: &Body| capabilities::may_send(body, &our_caps, &theirs, Role::Desktop)
+        };
         let (mut frames, reader_task) = spawn_reader(reader);
         // Unconfirmed phones get no data, bulk streams included.
         let hub = Arc::downgrade(self);
@@ -396,12 +459,26 @@ impl DesktopHub {
                                 break End::UnpairedByPhone;
                             }
                             _ if self.desktop.is_confirmed(&peer) => {
+                                let allowed = envelope.body.as_ref().is_none_or(|body| {
+                                    capabilities::may_receive(
+                                        body,
+                                        &our_caps,
+                                        &theirs,
+                                        Role::Phone,
+                                    )
+                                });
                                 match deliveries.arrival(envelope) {
-                                    Arrival::Plain(envelope) => {
+                                    Arrival::Plain(envelope) if allowed => {
                                         self.emit(DesktopEvent::Message { peer, envelope });
                                     }
-                                    Arrival::New(id, envelope) => {
+                                    Arrival::New(id, envelope) if allowed => {
                                         self.emit(DesktopEvent::Message { peer, envelope });
+                                        if deliveries.handed_on(id, &mut sender).await.is_err() {
+                                            break End::Lost;
+                                        }
+                                    }
+                                    // Unsupported: ack so it isn't retried, don't hand on.
+                                    Arrival::New(id, _) => {
                                         if deliveries.handed_on(id, &mut sender).await.is_err() {
                                             break End::Lost;
                                         }
@@ -411,7 +488,7 @@ impl DesktopHub {
                                             break End::Lost;
                                         }
                                     }
-                                    Arrival::Bad => {}
+                                    Arrival::Plain(_) | Arrival::Bad => {}
                                 }
                             }
                             // Unconfirmed phone: no data either way. Outbox
@@ -424,7 +501,7 @@ impl DesktopHub {
                 _ = tokio::time::sleep_until(deadline) => break End::Lost,
                 _ = tokio::time::sleep_until(next_flush) => {
                     if self.desktop.is_confirmed(&peer)
-                        && deliveries.flush(&mut sender).await.is_err()
+                        && deliveries.flush(&mut sender, &allow).await.is_err()
                     {
                         break End::Lost;
                     }
@@ -432,12 +509,12 @@ impl DesktopHub {
                 }
                 command = commands.recv() => match command {
                     Some(PeerCommand::Send(body)) => {
-                        if sender.send(body).await.is_err() {
+                        if allow(&body) && sender.send(body).await.is_err() {
                             break End::Lost;
                         }
                     }
                     Some(PeerCommand::Flush) => {
-                        if deliveries.flush(&mut sender).await.is_err() {
+                        if deliveries.flush(&mut sender, &allow).await.is_err() {
                             break End::Lost;
                         }
                     }

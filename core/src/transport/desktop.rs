@@ -113,6 +113,11 @@ impl Desktop {
         self.state.identity.id()
     }
 
+    /// What this desktop says about itself in `Hello`.
+    pub fn local(&self) -> &LocalInfo {
+        &self.state.local
+    }
+
     pub fn local_addr(&self) -> std::io::Result<SocketAddr> {
         self.endpoint.local_addr()
     }

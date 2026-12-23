@@ -220,6 +220,13 @@ impl DaemonInterface {
         self.daemon.state()
     }
 
+    /// What a connected phone can do; empty while it's away. Apart from
+    /// `GetState`, whose signature must stay: after an update the window can
+    /// meet a tawamd from before it.
+    async fn get_capabilities(&self, id: &str) -> fdo::Result<Vec<String>> {
+        self.daemon.capabilities(id).map_err(to_fdo)
+    }
+
     /// Opens a 2-minute window for one phone to pair.
     async fn start_pairing(&self) -> fdo::Result<Pairing> {
         self.daemon.start_pairing().map_err(to_fdo)
@@ -608,6 +615,7 @@ fn to_fdo(e: DaemonError) -> fdo::Error {
 )]
 pub trait Tawam {
     fn get_state(&self) -> zbus::Result<State>;
+    fn get_capabilities(&self, id: &str) -> zbus::Result<Vec<String>>;
     fn start_pairing(&self) -> zbus::Result<Pairing>;
     fn cancel_pairing(&self) -> zbus::Result<()>;
     fn confirm(&self, id: &str) -> zbus::Result<()>;

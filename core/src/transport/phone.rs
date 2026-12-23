@@ -52,6 +52,11 @@ impl Phone {
         self.identity.id()
     }
 
+    /// What this phone says about itself in `Hello`.
+    pub fn local(&self) -> &LocalInfo {
+        &self.local
+    }
+
     pub fn trusted_peers(&self) -> Vec<TrustedPeer> {
         self.trust().peers().to_vec()
     }

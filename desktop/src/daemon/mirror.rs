@@ -400,6 +400,21 @@ impl Daemon {
         if !self.connected.lock().expect("lock").contains(&peer) {
             return Err(DaemonError::Failed("the phone isn't connected".into()));
         }
+        let cap = if kind == Camera {
+            tawam_core::capabilities::WEBCAM
+        } else {
+            tawam_core::capabilities::MIRROR
+        };
+        if self.hub.refuses(&peer, cap) {
+            return Err(DaemonError::Failed(
+                if kind == Camera {
+                    "the phone can't be used as a camera"
+                } else {
+                    "the phone can't share its screen"
+                }
+                .into(),
+            ));
+        }
         self.stop_media(kind);
         let (reader, writer) = new_pipe().map_err(|e| DaemonError::Failed(format!("pipe: {e}")))?;
         let session_id = media::new_session_id();

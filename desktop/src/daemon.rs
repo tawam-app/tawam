@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tawam_core::battery::{self, Battery};
+use tawam_core::capabilities;
 use tawam_core::clipboard::{self, Bulk, Clip, ClipboardSync};
 use tawam_core::dnd;
 use tawam_core::eventlog::EventLog;
@@ -235,6 +236,12 @@ impl Daemon {
     /// Each newly paired phone, once.
     pub fn subscribe_paired(&self) -> watch::Receiver<Option<Device>> {
         self.paired.subscribe()
+    }
+
+    /// What the phone `id` can do, while connected (docs/protocol.md,
+    /// "Hello"); empty while it's away.
+    pub fn capabilities(&self, id: &str) -> Result<Vec<String>, DaemonError> {
+        Ok(self.hub.peer_capabilities(&parse_id(id)?))
     }
 
     pub fn state(&self) -> State {
@@ -724,6 +731,17 @@ impl Daemon {
                 )
             }
         };
+        let cap = match &body {
+            Body::NotificationReply(_) => capabilities::NOTIFY_REPLY,
+            _ => capabilities::NOTIFY,
+        };
+        if self.hub.refuses(&peer, cap) {
+            self.log(format!(
+                "{what} for {} not sent: the phone doesn't support it",
+                peer.short()
+            ));
+            return;
+        }
         match self.hub.send_reliable(&peer, body) {
             Ok(_) => self.log(format!("{what} sent to {}", peer.short())),
             Err(e) => self.log(format!("{what} for {} not sent: {e}", peer.short())),
@@ -836,6 +854,15 @@ impl Daemon {
         })?;
         if !self.connected.lock().expect("lock").contains(&peer) {
             return Err(DaemonError::Failed("the phone isn’t connected".into()));
+        }
+        let cap = match &clip {
+            Clip::Text(_) => capabilities::CLIPBOARD_TEXT,
+            Clip::Image(_) => capabilities::CLIPBOARD_IMAGE,
+        };
+        if self.hub.refuses(&peer, cap) {
+            return Err(DaemonError::Failed(
+                "the phone doesn't take clipboard copies".into(),
+            ));
         }
         // Noted, so the same copy isn't sent again by itself.
         self.clipboard_sync
@@ -1073,6 +1100,9 @@ impl Daemon {
         let peer = parse_id(id)?;
         if !self.hub.desktop().is_confirmed(&peer) {
             return Err(DaemonError::Failed("not a confirmed phone".into()));
+        }
+        if self.hub.refuses(&peer, capabilities::FILES) {
+            return Err(DaemonError::Failed("the phone doesn't take files".into()));
         }
         let engine = self
             .engine(peer)
@@ -1647,6 +1677,18 @@ impl Daemon {
         if !self.connected.lock().expect("lock").contains(&peer) {
             return Err(DaemonError::Failed("the phone isn't connected".into()));
         }
+        let cap = match command {
+            Command::Ring(_) => capabilities::PHONE_RING,
+            Command::Ringer(_) => capabilities::PHONE_RINGER,
+            Command::MediaVolume(_) => capabilities::PHONE_VOLUME,
+            Command::Torch(_) => capabilities::PHONE_FLASHLIGHT,
+            Command::Brightness(_) => capabilities::PHONE_BRIGHTNESS,
+        };
+        if self.hub.refuses(&peer, cap) {
+            return Err(DaemonError::Failed(
+                "the phone doesn't have that control".into(),
+            ));
+        }
         self.hub.send(&peer, command.message());
         Ok(())
     }
@@ -1702,6 +1744,21 @@ impl Daemon {
                 "only web and email links, places, or a phone number can be sent".into(),
             )
         })?;
+        let cap = if url.scheme() == "tel" {
+            capabilities::PHONE_DIAL
+        } else {
+            capabilities::LINKS
+        };
+        if self.hub.refuses(&peer, cap) {
+            return Err(DaemonError::Failed(
+                if cap == capabilities::PHONE_DIAL {
+                    "the phone doesn't take numbers to call"
+                } else {
+                    "the phone doesn't take links"
+                }
+                .into(),
+            ));
+        }
         let what = if url.scheme() == "tel" {
             "number to call"
         } else {
@@ -1955,15 +2012,26 @@ impl Daemon {
                     tokio::spawn(async move {
                         match clipboard::read_bulk(stream).await {
                             Some(Bulk::Image(image, manual)) => {
-                                daemon.clipboard_from(peer, Clip::Image(image), manual);
+                                if !daemon.hub.refuses(&peer, capabilities::CLIPBOARD_IMAGE) {
+                                    daemon.clipboard_from(peer, Clip::Image(image), manual);
+                                }
                             }
                             Some(Bulk::File(header, stream)) => {
-                                if let Some(engine) = daemon.engine(peer) {
+                                if !daemon.hub.refuses(&peer, capabilities::FILES)
+                                    && let Some(engine) = daemon.engine(peer)
+                                {
                                     engine.header(header, stream);
                                 }
                             }
                             Some(Bulk::Media(header, stream)) => {
-                                daemon.mirror_stream(peer, header, stream);
+                                let cap = if header.kind() == v1::MediaKind::Camera {
+                                    capabilities::WEBCAM
+                                } else {
+                                    capabilities::MIRROR
+                                };
+                                if !daemon.hub.refuses(&peer, cap) {
+                                    daemon.mirror_stream(peer, header, stream);
+                                }
                             }
                             None => {}
                         }
