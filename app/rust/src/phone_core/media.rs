@@ -4,6 +4,8 @@
 //! media sessions (`PhoneMedia.kt`); `tawam_core::media_control` keeps the
 //! rules.
 
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 

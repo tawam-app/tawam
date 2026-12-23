@@ -4,6 +4,7 @@ import 'package:tawam/src/connection.dart';
 import 'package:tawam/src/desktop_setup.dart';
 import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/maker_settings.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/qr_view.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/setup_card.dart';
@@ -84,6 +85,7 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
     OnboardingStep.access => AndroidSystem.hasNotificationAccess(),
     OnboardingStep.battery => AndroidSystem.isBatteryUnrestricted(),
     OnboardingStep.maker => MakerSettings.needed().then((needed) => !needed),
+    OnboardingStep.features => Future.value(!phoneFeaturesReady),
     _ => Future.value(false),
   };
 
@@ -138,9 +140,13 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
       OnboardingStep.welcome => _Page(
         key: const Key('onboarding-welcome'),
         title: 'Your phone and your computer, as one',
-        body: const [
-          'Copy on one, paste on the other. Send files and links, see your '
-              'notifications, call from your desktop.',
+        body: [
+          if (phoneFeaturesReady)
+            'Copy on one, paste on the other. Send files and links, see your '
+                'notifications, call from your desktop.'
+          else
+            'Pair this iPhone with Tawam on your desktop. They talk directly '
+                'on your own network.',
           'Everything goes straight between your phone and your computer on '
               'your own network, encrypted. Nothing goes to us or anyone else.',
         ],
@@ -234,8 +240,9 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
       OnboardingStep.done => _Page(
         key: const Key('onboarding-done'),
         title: 'You’re set',
-        body: const [
-          'Share files, links or text from any app to “Send to desktop”.',
+        body: [
+          if (phoneFeaturesReady)
+            'Share files, links or text from any app to “Send to desktop”.',
           'Anything you put off is in Settings, ready when you are.',
         ],
         action: 'Done',

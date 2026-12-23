@@ -3,6 +3,8 @@
 //! over a private loopback connection on Windows (`tawam_desktop::ipc`).
 //! Elsewhere there's no daemon, and the state just says so.
 
+// `#[frb(ignore)]` is only on the Linux/Windows daemon module.
+#[cfg(any(target_os = "linux", windows))]
 use flutter_rust_bridge::frb;
 
 use crate::api::phone::ClipboardSettings;

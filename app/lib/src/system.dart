@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
 /// Where an Android permission stands (Permissions.kt).
@@ -22,8 +24,9 @@ enum PermissionState {
 /// A runtime permission Tawam asks for at the moment of use.
 enum AndroidPermission { camera, sound }
 
-/// Android-only helpers (MainActivity.kt, channel `app.tawam/system`). On
-/// other platforms they do nothing and return null.
+/// Phone platform helpers (MainActivity.kt, SystemChannel.swift, channel
+/// `app.tawam/system`). On other platforms they do nothing and return null.
+/// On iOS the channel answers every method; Android-only ones return null.
 abstract final class AndroidSystem {
   static const _channel = MethodChannel('app.tawam/system');
 
@@ -31,7 +34,10 @@ abstract final class AndroidSystem {
     try {
       return await _channel.invokeMethod<T>(method, args);
     } on MissingPluginException {
-      return null; // Not Android (or a widget test).
+      return null; // Desktop, or a widget test.
+    } on PlatformException {
+      if (Platform.isIOS) return null;
+      rethrow;
     }
   }
 

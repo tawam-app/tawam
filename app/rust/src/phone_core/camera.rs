@@ -3,6 +3,8 @@
 //! the core sends the encoded frames on a media stream, as for the screen
 //! (mirror.rs). It can run while the screen is mirrored.
 
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

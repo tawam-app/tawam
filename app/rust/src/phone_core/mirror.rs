@@ -4,6 +4,8 @@
 //! on, the desktop's input goes to Android's accessibility service for Tawam,
 //! which taps and types. What's playing goes on a media stream of its own.
 
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};

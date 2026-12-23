@@ -2,6 +2,8 @@
 //! now, and hands what the desktop asks to Android (`PhoneControls.kt`).
 //! `tawam_core::phone_controls` keeps the rules.
 
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
 use std::collections::VecDeque;
 use std::sync::Mutex;
 

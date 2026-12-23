@@ -22,7 +22,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 # The JNI entry points Kotlin calls (src/android.rs).
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
-# Free space for incoming files (statvfs).
+
+# Free space for incoming files (statvfs) on the phones.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 rustix = { version = "1.1.5", features = ["fs"] }
 
 # The desktop window is a D-Bus client of tawamd (src/api/desktop.rs).

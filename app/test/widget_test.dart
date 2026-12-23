@@ -22,6 +22,7 @@ import 'package:tawam/src/mirror_card.dart';
 import 'package:tawam/src/mirror_health.dart';
 import 'package:tawam/src/mirror_window.dart';
 import 'package:tawam/src/notifications_card.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/reply_window.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
@@ -145,6 +146,28 @@ void main() {
     expect(find.text(startError!), findsOneWidget);
     expect(find.text('Your phone and desktop, twinned.'), findsNothing);
     expect(find.byKey(const Key('pair')), findsNothing);
+  });
+
+  testWidgets('unbuilt phone features stay hidden', (tester) async {
+    debugPhoneFeaturesReady = false;
+    addTearDown(() => debugPhoneFeaturesReady = null);
+    api.current = const PhoneState(
+      desktopPower: false,
+      canWakeDesktop: false,
+      started: true,
+      deviceId: 'WXYZ',
+      desktop: desktop,
+      link: LinkState.connected,
+      attempt: 0,
+    );
+    await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('send-clipboard')), findsNothing);
+    expect(find.byKey(const Key('send-files')), findsNothing);
+    await openSettings(tester);
+    expect(find.byKey(const Key('settings-notifications')), findsNothing);
+    expect(find.byKey(const Key('settings-clipboard')), findsNothing);
+    expect(find.byKey(const Key('settings-files')), findsNothing);
   });
 
   testWidgets('paired, the home screen sends the clipboard and files', (

@@ -1,0 +1,76 @@
+import Foundation
+import Network
+import UIKit
+
+/// Starts the Rust core once per process and keeps the objects the C ABI
+/// callbacks need. Swift talks to Rust here; Dart keeps using FRB.
+final class TawamRuntime {
+  static let shared = TawamRuntime()
+
+  /// Why the core didn't start, shown on the home screen.
+  private(set) var startError: String?
+
+  private let deviceKey = DeviceKey()
+  private var started = false
+  private let paths = NWPathMonitor()
+
+  /// Application Support, excluded from backup: it holds the sealed identity
+  /// and the trusted peers.
+  func filesDir() -> URL {
+    let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    excludeFromBackup(dir)
+    return dir
+  }
+
+  func start() {
+    guard !started else { return }
+    let dir = filesDir()
+    excludeFromBackup(dir.appendingPathComponent("tawam"))
+    let name = UIDevice.current.name
+    let ctx = Unmanaged.passUnretained(deviceKey).toOpaque()
+    let error = dir.path.withCString { dataDir in
+      name.withCString { deviceName in
+        tawam_ios_start(dataDir, deviceName, ctx, tawamSeal, tawamUnseal)
+      }
+    }
+    if let error {
+      startError = String(cString: error)
+      tawam_ios_free_string(error)
+      return
+    }
+    started = true
+    startError = nil
+    tawam_ios_set_state_callback(nil, tawamOnState)
+    BonjourDiscovery.shared.start()
+    paths.pathUpdateHandler = { path in
+      guard path.status == .satisfied else { return }
+      BonjourDiscovery.shared.refresh(now: true)
+      tawam_ios_nudge()
+    }
+    paths.start(queue: .global(qos: .utility))
+  }
+
+  /// The app came to the front. Starts the core if it couldn't before: the
+  /// Keychain is closed until the phone is first unlocked after a restart.
+  func nudge() {
+    start()
+    BonjourDiscovery.shared.refresh(now: true)
+    tawam_ios_nudge()
+  }
+
+  private func excludeFromBackup(_ url: URL) {
+    var url = url
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? url.setResourceValues(values)
+  }
+}
+
+/// State changes from the core. While it's searching, the desktop may have a
+/// new address, so look again.
+func tawamOnState(ctx: UnsafeMutableRawPointer?, link: Int32, desktopName: UnsafePointer<CChar>?) {
+  if link == 1 {
+    BonjourDiscovery.shared.refresh()
+  }
+}

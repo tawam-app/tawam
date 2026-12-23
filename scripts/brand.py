@@ -9,7 +9,8 @@ Edit this file, not the outputs, then run `just brand`. Writes:
   app/windows/runner/resources/toast_icon.png Windows toasts' app icon (shaded, see below)
   packaging/flatpak/icons/     hicolor icons named after the app ID
 
-PNG export needs ImageMagick (`convert`); SVG and XML output needs nothing.
+PNG export needs ImageMagick (`convert`) or, for iOS icons, Pillow; SVG and
+XML output needs nothing.
 """
 
 import shutil
@@ -283,6 +284,58 @@ def png(src, dst, size):
     print(f"  {dst.relative_to(ROOT)}")
 
 
+def write_ios_icons():
+    # Square, no rounded corners: iOS applies its own mask. Transparent corners
+    # of the Android/desktop icon are filled with Tawam blue.
+    dest = ROOT / "app/ios/Runner/Assets.xcassets/AppIcon.appiconset"
+    if not dest.is_dir():
+        print("  (no iOS runner yet; skip)")
+        return
+    master = ROOT / "brand/png/icon-1024.png"
+    sizes = {
+        "Icon-App-20x20@1x.png": 20,
+        "Icon-App-20x20@2x.png": 40,
+        "Icon-App-20x20@3x.png": 60,
+        "Icon-App-29x29@1x.png": 29,
+        "Icon-App-29x29@2x.png": 58,
+        "Icon-App-29x29@3x.png": 87,
+        "Icon-App-40x40@1x.png": 40,
+        "Icon-App-40x40@2x.png": 80,
+        "Icon-App-40x40@3x.png": 120,
+        "Icon-App-60x60@2x.png": 120,
+        "Icon-App-60x60@3x.png": 180,
+        "Icon-App-76x76@1x.png": 76,
+        "Icon-App-76x76@2x.png": 152,
+        "Icon-App-83.5x83.5@2x.png": 167,
+        "Icon-App-1024x1024@1x.png": 1024,
+    }
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    if Image is not None and master.is_file():
+        src = Image.open(master).convert("RGBA")
+        bg = Image.new("RGBA", src.size, BLUE)
+        bg.alpha_composite(src)
+        rgb = bg.convert("RGB")
+        for name, size in sizes.items():
+            out = dest / name
+            rgb.resize((size, size), Image.Resampling.LANCZOS).save(out, "PNG")
+            print(f"  {out.relative_to(ROOT)}")
+        return
+    if shutil.which("convert") and master.is_file():
+        for name, size in sizes.items():
+            out = dest / name
+            subprocess.run(
+                ["convert", str(master), "-background", BLUE, "-alpha", "remove",
+                 "-alpha", "off", "-resize", f"{size}x{size}", str(out)],
+                check=True,
+            )
+            print(f"  {out.relative_to(ROOT)}")
+        return
+    print("  Pillow or ImageMagick needed for iOS icons; skipping.")
+
+
 def main():
     brand = ROOT / "brand"
     print("Master SVGs")
@@ -314,6 +367,8 @@ def main():
 
     if shutil.which("convert") is None:
         print("ImageMagick `convert` not found; skipping PNG export.")
+        print("iOS icons")
+        write_ios_icons()
         return
     print("PNG exports")
     write(brand / "icon-small.svg", icon_svg(small=True))
@@ -325,6 +380,9 @@ def main():
     png(brand / "logo.svg", brand / "png/logo-1200.png", 1200)
     png(brand / "logo-dark.svg", brand / "png/logo-dark-1200.png", 1200)
     png(brand / "icon.svg", ROOT / "app/assets/brand/icon-256.png", 256)
+
+    print("iOS icons")
+    write_ios_icons()
 
     print("Windows icon")
     ico = ROOT / "app/windows/runner/resources/app_icon.ico"

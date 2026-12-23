@@ -44,7 +44,7 @@ class Appearance extends ValueNotifier<ThemeMode> {
   }
 
   static Future<File?> _where() async {
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS) {
       final dir = await AndroidSystem.filesDir();
       return dir == null ? null : File('$dir/appearance');
     }

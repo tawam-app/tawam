@@ -1,6 +1,6 @@
 //! The phone's link to its desktop, exposed to Dart. The core itself is
-//! started by the Android side (see `crate::phone_core`); these functions
-//! observe it and send it commands.
+//! started by the platform (Android JNI, iOS C ABI; see `crate::phone_core`);
+//! these functions observe it and send it commands.
 
 use flutter_rust_bridge::frb;
 
@@ -34,7 +34,7 @@ pub struct DesktopInfo {
 /// Everything the UI shows about the connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PhoneState {
-    /// False until the Android side has started the core (and always on
+    /// False until the platform has started the core (and always on
     /// platforms that don't run a phone core).
     pub started: bool,
     /// This phone's short ID, once started.

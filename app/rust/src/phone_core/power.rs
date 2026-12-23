@@ -1,6 +1,8 @@
 //! The desktop's power, the phone's side: asks it to lock or sleep, and wakes
 //! it with a magic packet. `tawam_core::power` keeps the rules.
 
+#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::atomic::Ordering;
 

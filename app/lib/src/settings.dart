@@ -12,6 +12,7 @@ import 'package:tawam/src/media_card.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/mirror_card.dart';
 import 'package:tawam/src/notifications_card.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/info.dart';
 import 'package:tawam/src/rust/api/phone.dart';
@@ -61,7 +62,7 @@ class PhoneSettingsPage extends StatelessWidget {
                     ),
                 ],
               ),
-              if (desktop != null) ...[
+              if (desktop != null && phoneFeaturesReady) ...[
                 const SectionHeader('Features'),
                 SettingsGroup(
                   children: [

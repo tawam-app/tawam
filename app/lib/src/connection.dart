@@ -8,6 +8,7 @@ import 'package:tawam/src/diagnostics.dart';
 import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/pair_band.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/scan_screen.dart';
 import 'package:tawam/src/system.dart';
@@ -53,12 +54,13 @@ class ConnectionPanel extends StatelessWidget {
     if (desktop == null) {
       return Column(
         children: [
-          const MarkHero(
+          MarkHero(
             state: TawamMarkState.idle,
             title: 'Not paired yet',
-            message:
-                'Pair with your desktop to share notifications, the '
-                'clipboard, files and links.',
+            message: phoneFeaturesReady
+                ? 'Pair with your desktop to share notifications, the '
+                      'clipboard, files and links.'
+                : 'Pair with your desktop to connect them on this network.',
           ),
           const SizedBox(height: Space.xl),
           FilledButton.icon(
@@ -92,66 +94,68 @@ class ConnectionPanel extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: _SendTile(
-                              key: const Key('send-clipboard'),
-                              icon: Icons.content_paste_go_rounded,
-                              title: 'Send clipboard',
-                              detail: 'What you copied last',
-                              onTap: AndroidSystem.sendClipboard,
+                    if (phoneFeaturesReady) ...[
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _SendTile(
+                                key: const Key('send-clipboard'),
+                                icon: Icons.content_paste_go_rounded,
+                                title: 'Send clipboard',
+                                detail: 'What you copied last',
+                                onTap: AndroidSystem.sendClipboard,
+                              ),
                             ),
+                            const SizedBox(width: Space.m),
+                            Expanded(
+                              child: _SendTile(
+                                key: const Key('send-files'),
+                                icon: Icons.upload_file_rounded,
+                                title: 'Send files',
+                                detail: 'Photos, documents, anything',
+                                onTap: AndroidSystem.pickAndSendFiles,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (state.desktopPower ||
+                          (state.canWakeDesktop &&
+                              state.link != LinkState.connected)) ...[
+                        const SizedBox(height: Space.m),
+                        DesktopPowerActions(
+                          desktop: desktop.name,
+                          canControl: state.desktopPower,
+                          canWake:
+                              state.canWakeDesktop &&
+                              state.link != LinkState.connected,
+                        ),
+                      ],
+                      const SizedBox(height: Space.xs),
+                      const NotificationsOffCard(),
+                      const BatteryCard(),
+                      const SizedBox(height: Space.m),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.share_rounded,
+                            size: 16,
+                            color: small?.color,
                           ),
-                          const SizedBox(width: Space.m),
+                          const SizedBox(width: Space.s),
                           Expanded(
-                            child: _SendTile(
-                              key: const Key('send-files'),
-                              icon: Icons.upload_file_rounded,
-                              title: 'Send files',
-                              detail: 'Photos, documents, anything',
-                              onTap: AndroidSystem.pickAndSendFiles,
+                            child: Text(
+                              'Or share from any app to “Send to desktop”: files, '
+                              'links and text.',
+                              style: small,
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    if (state.desktopPower ||
-                        (state.canWakeDesktop &&
-                            state.link != LinkState.connected)) ...[
-                      const SizedBox(height: Space.m),
-                      DesktopPowerActions(
-                        desktop: desktop.name,
-                        canControl: state.desktopPower,
-                        canWake:
-                            state.canWakeDesktop &&
-                            state.link != LinkState.connected,
-                      ),
                     ],
-                    const SizedBox(height: Space.xs),
-                    const NotificationsOffCard(),
-                    const BatteryCard(),
-                    const SizedBox(height: Space.m),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.share_rounded,
-                          size: 16,
-                          color: small?.color,
-                        ),
-                        const SizedBox(width: Space.s),
-                        Expanded(
-                          child: Text(
-                            'Or share from any app to “Send to desktop”: files, '
-                            'links and text.',
-                            style: small,
-                          ),
-                        ),
-                      ],
-                    ),
                     const SizedBox(height: Space.xxl),
                     phoneId,
                   ],

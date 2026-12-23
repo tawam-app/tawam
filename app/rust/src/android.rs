@@ -46,7 +46,15 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_nativeStart(
         };
         anyhow::Ok((data_dir, device_name, sealer))
     })()
-    .and_then(|(dir, name, sealer)| phone_core::start(Path::new(&dir), &name, sealer).map(|_| ()));
+    .and_then(|(dir, name, sealer)| {
+        phone_core::start(
+            Path::new(&dir),
+            &name,
+            sealer,
+            tawam_core::Platform::Android,
+        )
+        .map(|_| ())
+    });
     match result {
         Ok(()) => std::ptr::null_mut(),
         Err(e) => env

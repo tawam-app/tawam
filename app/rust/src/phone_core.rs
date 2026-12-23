@@ -1,12 +1,13 @@
-//! The phone's long-lived core: one per process, shared by the Android
-//! service (through JNI, `crate::android`) and the Flutter UI (through FRB,
-//! `crate::api::phone`).
+//! The phone's long-lived core: one per process, shared by the platform
+//! (Android JNI in `crate::android`, iOS C ABI in `crate::ios`) and the
+//! Flutter UI (through FRB, `crate::api::phone`).
 //!
-//! The service starts it and owns its lifetime; the UI attaches to whatever
+//! The platform starts it and owns its lifetime; the UI attaches to whatever
 //! is running. Its state is published on a watch channel that exists before
 //! the core starts, so observers can subscribe in any order.
 
-// Only Android starts a phone core; elsewhere just the tests do.
+// Only Android's JNI calls the platform event APIs; iOS has the phase 0 C ABI,
+// and other targets only run tests. staticlib/cdylib treat unused `pub` as dead.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use std::collections::{BTreeMap, VecDeque};
@@ -20,7 +21,7 @@ use anyhow::{bail, Context};
 use tawam_core::battery;
 use tawam_core::clipboard::{self, Bulk, Clip, ClipboardSync};
 use tawam_core::diagnose::Facts;
-use tawam_core::discovery::{parse_manual_address, Browser};
+use tawam_core::discovery::{canonical_addr, format_addr, parse_manual_address, Browser};
 use tawam_core::dnd;
 use tawam_core::eventlog::EventLog;
 use tawam_core::identity::{load_or_create, KeySealer, SealedKeyStore};
@@ -51,6 +52,7 @@ mod controls;
 mod media;
 mod mirror;
 mod power;
+// Only the Android JNI shim pulls these commands; iOS has no such loop yet.
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
 pub use camera::{take_camera_commands, CameraCommand};
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
@@ -244,18 +246,20 @@ struct CurrentLink {
 }
 
 /// Starts the core, or returns the running one. State lives in
-/// `data_dir/tawam/`; `sealer` seals the device key (the Android Keystore).
-/// Safe to call from several threads and more than once.
+/// `data_dir/tawam/`; `sealer` seals the device key (the Android Keystore,
+/// or the iOS Keychain). `platform` goes in `Hello`. Safe to call from
+/// several threads and more than once.
 pub fn start(
     data_dir: &Path,
     device_name: &str,
     sealer: impl KeySealer,
+    platform: Platform,
 ) -> anyhow::Result<&'static PhoneCore> {
     let _guard = STARTING.lock().expect("start lock poisoned");
     if let Some(core) = CORE.get() {
         return Ok(core);
     }
-    let core = PhoneCore::open(&data_dir.join("tawam"), device_name, sealer)?;
+    let core = PhoneCore::open(&data_dir.join("tawam"), device_name, sealer, platform)?;
     let core = CORE.get_or_init(|| core);
     core.log(format!(
         "core {} started on {device_name} ({})",
@@ -350,7 +354,12 @@ pub fn subscribe_clipboard_settings() -> watch::Receiver<u64> {
 }
 
 impl PhoneCore {
-    fn open(dir: &Path, device_name: &str, sealer: impl KeySealer) -> anyhow::Result<Self> {
+    fn open(
+        dir: &Path,
+        device_name: &str,
+        sealer: impl KeySealer,
+        platform: Platform,
+    ) -> anyhow::Result<Self> {
         std::fs::create_dir_all(dir).context("creating the data directory")?;
         // Only the sealed key is on disk; a plain-text one is replaced.
         let identity = load_or_create(&SealedKeyStore::new(dir.join("identity.json"), sealer))
@@ -369,7 +378,7 @@ impl PhoneCore {
         let settings_file = SettingsFile::new(dir.join("settings.json"));
         let settings = settings_file.load();
         let notification_apps = AppList::open(dir.join("notification_apps.json"));
-        let local = LocalInfo::new(device_name, Platform::Android);
+        let local = LocalInfo::new(device_name, platform);
         // The endpoint binds its socket on the runtime it's created in.
         let phone = {
             let _entered = runtime.enter();
@@ -973,8 +982,9 @@ impl PhoneCore {
                             let addresses: Vec<String> = desktop
                                 .addrs
                                 .iter()
-                                .filter(|a| usable(a.ip()))
-                                .map(|a| SocketAddr::new(a.ip().to_canonical(), a.port()).to_string())
+                                .copied()
+                                .filter(usable)
+                                .map(|a| format_addr(canonical_addr(a)))
                                 .collect();
                             if addresses.is_empty() {
                                 continue;
@@ -1093,7 +1103,7 @@ impl PhoneCore {
             .trusted_peers()
             .first()
             .and_then(|p| p.last_addr)
-            .map(|a| SocketAddr::new(a.ip().to_canonical(), a.port()));
+            .map(canonical_addr);
 
         let browse = async move {
             let mut announced = None;
@@ -1107,8 +1117,9 @@ impl PhoneCore {
                     let addrs: Vec<SocketAddr> = desktop
                         .addrs
                         .iter()
-                        .filter(|a| usable(a.ip()))
-                        .map(|a| SocketAddr::new(a.ip().to_canonical(), a.port()))
+                        .copied()
+                        .filter(usable)
+                        .map(canonical_addr)
                         .collect();
                     announced = Some(addrs);
                     break;
@@ -1333,8 +1344,8 @@ impl PhoneCore {
             LinkStatus::Connected { addr, rtt } => {
                 state.link = LinkState::Connected;
                 // The dual-stack socket reports IPv4 peers as ::ffff:a.b.c.d.
-                let addr = SocketAddr::new(addr.ip().to_canonical(), addr.port());
-                state.address = Some(addr.to_string());
+                let addr = canonical_addr(*addr);
+                state.address = Some(format_addr(addr));
                 state.rtt_ms = rtt.map(|d| d.as_millis().min(u32::MAX as u128) as u32);
                 *last_connected = Some(unix_ms());
                 if !current.connected {
@@ -1342,10 +1353,11 @@ impl PhoneCore {
                     self.send_on_connecting(current);
                     match current.lost_at.take() {
                         Some(lost) => self.log(format!(
-                            "reconnected to {name} at {addr} after {:.1} s",
+                            "reconnected to {name} at {} after {:.1} s",
+                            format_addr(addr),
                             lost.elapsed().as_secs_f64()
                         )),
-                        None => self.log(format!("connected to {name} at {addr}")),
+                        None => self.log(format!("connected to {name} at {}", format_addr(addr))),
                     }
                 }
             }
@@ -1449,14 +1461,14 @@ fn parse_transfer_id(hex: &str) -> Option<tawam_core::files::TransferId> {
 }
 
 /// Free bytes where `path` (or its nearest existing parent) is.
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn free_space(path: &Path) -> Option<u64> {
     let existing = path.ancestors().find(|p| p.exists())?;
     let stat = rustix::fs::statvfs(existing).ok()?;
     Some(stat.f_bavail.saturating_mul(stat.f_frsize))
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn free_space(_path: &Path) -> Option<u64> {
     None
 }
@@ -1467,12 +1479,16 @@ fn unix_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// Addresses a phone can dial: link-local IPv6 needs an interface scope that
-/// mDNS doesn't give us.
-fn usable(ip: IpAddr) -> bool {
-    match ip {
+/// Addresses a phone can dial. Link-local IPv6 needs an interface scope;
+/// mDNS on Android and the desktop doesn't give one, Network.framework does.
+fn usable(addr: &SocketAddr) -> bool {
+    match addr.ip() {
         IpAddr::V4(v4) => !v4.is_link_local() && !v4.is_unspecified(),
-        IpAddr::V6(v6) => !v6.is_unicast_link_local() && !v6.is_unspecified(),
+        IpAddr::V6(v6) if v6.is_unspecified() => false,
+        IpAddr::V6(v6) if v6.is_unicast_link_local() => {
+            matches!(addr, SocketAddr::V6(v6) if v6.scope_id() != 0)
+        }
+        IpAddr::V6(_) => true,
     }
 }
 
@@ -1549,10 +1565,10 @@ mod tests {
             dir.path().join("tawam/identity.json"),
         ))
         .unwrap();
-        let core = start(dir.path(), "Test phone", TestSealer).unwrap();
+        let core = start(dir.path(), "Test phone", TestSealer, Platform::Android).unwrap();
         assert!(std::ptr::eq(
             core,
-            start(dir.path(), "again", TestSealer).unwrap()
+            start(dir.path(), "again", TestSealer, Platform::Android).unwrap()
         ));
         assert!(state().started);
         assert_eq!(state().link, LinkState::Idle);

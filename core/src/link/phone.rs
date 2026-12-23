@@ -18,7 +18,7 @@ use super::{
     Arrival, Deliveries, LinkConfig, OpenBulkError, ack, open_bulk, spawn_bulk_acceptor,
     spawn_reader,
 };
-use crate::discovery::{Browser, candidate_addrs};
+use crate::discovery::{Browser, candidate_addrs, canonical_addr};
 use crate::identity::DeviceId;
 use crate::outbox::{DeliveryId, Outbox, OutboxError};
 use crate::protocol::v1::{Ping, Pong, PowerState, Unpair};
@@ -443,9 +443,11 @@ impl Supervisor {
                         FailureKind::of(&e)
                     };
                     // The dual-stack socket remembers IPv4 as ::ffff:a.b.c.d.
+                    // IPv6 keeps its interface scope so a later retry can still
+                    // dial a link-local address.
                     let mut canonical: Vec<SocketAddr> = Vec::new();
                     for a in tried {
-                        let a = SocketAddr::new(a.ip().to_canonical(), a.port());
+                        let a = canonical_addr(a);
                         if !canonical.contains(&a) {
                             canonical.push(a);
                         }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/appearance.dart';
 import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/call_dialog.dart';
@@ -24,9 +25,20 @@ import 'package:tawam/src/system.dart';
 import 'package:tawam/src/tawam_mark.dart';
 import 'package:tawam/src/ui.dart';
 
+/// iOS links the Rust static library into the Runner, so FRB looks symbols up
+/// in this process. Other platforms open the shared library as usual.
+Future<void> initRustLib() {
+  if (Platform.isIOS) {
+    return RustLib.init(
+      externalLibrary: ExternalLibrary.process(iKnowHowToUseIt: true),
+    );
+  }
+  return RustLib.init();
+}
+
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  await RustLib.init();
+  await initRustLib();
   await Appearance.instance.load();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks([
@@ -116,14 +128,16 @@ Future<void> main(List<String> args) async {
 
 /// Which side of the pair this app is.
 enum DeviceRole {
-  /// Android: talks to the phone core that the service runs in this process.
+  /// Android or iPhone: talks to the phone core that the platform started
+  /// in this process.
   phone,
 
   /// Linux: a window onto tawamd, over D-Bus.
   desktop;
 
-  static DeviceRole get current =>
-      Platform.isAndroid ? DeviceRole.phone : DeviceRole.desktop;
+  static DeviceRole get current => Platform.isAndroid || Platform.isIOS
+      ? DeviceRole.phone
+      : DeviceRole.desktop;
 }
 
 class TawamApp extends StatelessWidget {
