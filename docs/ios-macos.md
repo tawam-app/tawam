@@ -62,4 +62,25 @@ Each ends with a review and passing checks before the next starts.
 
 ## Decisions
 
-Recorded here as they're made.
+Made by Claude and Codex, before phase 0. Nothing here has been tried on hardware yet.
+
+1. **Swift to Rust: a narrow C ABI** (`app/rust/src/ios.rs`), the counterpart of `android.rs`: calls
+   never block, commands come through queues with a wake callback. Dart keeps using FRB. Swift must
+   not depend on the Flutter engine.
+2. **Extensions never get the device key.** The share extension queues files in an App Group for the
+   app to send. A mirroring extension would get a short-lived credential for one session, because a
+   second connection from the same phone evicts the first. Codex reports that newer iOS has
+   ScreenCaptureKit, which would need no extension: check before phase 4.
+3. **Discovery: Network.framework** resolves desktops and hands addresses to the core, for pairing,
+   reconnecting and diagnosis alike. `mdns-sd` stays everywhere else.
+4. **Bluetooth wake is an experiment**, not a delivery guarantee: App Review may object, and a
+   force-quit app isn't reliably woken. It uses a per-pair secret given over QUIC, a counter against
+   replays, and ends on unpairing.
+5. **ANCS and AMS need a proof per desktop system**; one that fails is dropped there. macOS is the
+   least certain. The bond is tied to the pairing by a challenge, never by name or address.
+6. **macOS IPC: peer-to-peer zbus on a private Unix socket**, checking the peer's user ID. A signed
+   menu bar app holds notifications and clipboard; networking is in an embedded agent.
+7. **Capabilities: an empty list means a build from before them**, read as a fixed list of what those
+   builds had. New builds always send a list. Unknown names grant nothing.
+8. **Hardware proofs come early.** ANCS, Bluetooth wake and capture are tried as soon as there's an
+   iPhone to test on, alongside phases 1 to 3, so phases 4 and 5 aren't planned on hope.
