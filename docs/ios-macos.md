@@ -53,6 +53,18 @@ Each ends with a review and passing checks before the next starts.
    each after a small proof on hardware.
 6. **Release.** Signing, notarisation, TestFlight, CI for iOS and macOS, docs, store texts.
 
+## Pairs that must work
+
+| | Linux | Windows | macOS |
+| --- | --- | --- | --- |
+| **Android** | today; must not change | today; must not change | **new: every Android feature macOS allows** (phase 3) |
+| **iPhone** | new | new | new |
+
+Android with macOS isn't held back by iPhone's limits: notifications with typed replies, automatic
+clipboard, mirroring with control and sound, webcam, media both ways, calls and phone controls are
+all in scope. Phase 3 isn't done until each is tested between a real Android phone and a Mac,
+including an Android phone on the released 1.1.1. The webcam needs phase 4's Mac virtual camera.
+
 ## Needed from people
 
 - An Apple Developer team ID, and a real iPhone.
