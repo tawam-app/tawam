@@ -60,7 +60,7 @@ impl Silence {
             std::fs::write(&wav, bytes).unwrap();
         }
         let before: Vec<String> = playing_ids();
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         let child = Command::new("paplay")
             .arg("--client-name=tawam-call-test")
             .arg(&wav)
@@ -68,6 +68,12 @@ impl Silence {
             .stderr(Stdio::null())
             .spawn()
             .expect("paplay is needed");
+        #[cfg(target_os = "macos")]
+        let child = Command::new("false")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("this live test isn't for macOS");
         #[cfg(windows)]
         let child = Command::new("powershell")
             .args(["-NoProfile", "-Command"])
@@ -150,9 +156,9 @@ async fn daemon_and_phone(state: &Path) -> (Arc<Daemon>, PhoneLink) {
         Outbox::in_memory(),
     );
     daemon.load_settings(settings);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     let players = zbus::Connection::session().await.unwrap();
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let players = tawam_desktop::mpris::Players::open().await.unwrap();
     daemon.serve_media(&players, state);
 

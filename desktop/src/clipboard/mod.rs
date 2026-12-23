@@ -8,6 +8,7 @@
 //!   sessions, and GNOME on Wayland through Xwayland (Mutter keeps the two
 //!   clipboards in step).
 //! - [`windows`]: the Windows clipboard, watched from a message-only window.
+//! - [`macos`]: the macOS pasteboard, polled (`changeCount`).
 //!
 //! Text and images. Each new copy goes to `on_change` (text when a copy offers
 //! both: an app copying table cells often adds a picture of them);
@@ -25,6 +26,8 @@ use std::sync::{Arc, Mutex};
 
 use tawam_core::clipboard::{Clip, IMAGE_MIMES, Image};
 
+#[cfg(target_os = "macos")]
+pub mod macos;
 #[cfg(target_os = "linux")]
 pub mod wayland;
 #[cfg(windows)]
@@ -35,10 +38,10 @@ pub mod x11;
 /// Offered alongside our own selections so we can tell them apart.
 pub const MARKER: &str = "application/x-tawam-origin";
 /// Set (to "secret") by KeePassXC and other password managers.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 const SECRET_HINT: &str = "x-kde-passwordManagerHint";
 /// Text types, most preferred first: MIME types and X11's own names.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 const TEXT_MIMES: [&str; 5] = [
     "text/plain;charset=utf-8",
     "UTF8_STRING",
@@ -70,6 +73,8 @@ pub enum Clipboard {
     X11(x11::Clipboard),
     #[cfg(windows)]
     Windows(windows::Clipboard),
+    #[cfg(target_os = "macos")]
+    Macos(macos::Clipboard),
 }
 
 impl Clipboard {
@@ -105,6 +110,15 @@ impl Clipboard {
             .map_err(ClipboardError)
     }
 
+    /// Starts watching the macOS pasteboard. The content at startup is
+    /// remembered but not reported.
+    #[cfg(target_os = "macos")]
+    pub fn watch(on_change: impl Fn(Clip) + Send + Sync + 'static) -> Result<Self, ClipboardError> {
+        macos::Clipboard::watch(Arc::new(on_change))
+            .map(Self::Macos)
+            .map_err(ClipboardError)
+    }
+
     /// Puts `clip` on the clipboard. We serve it until another app copies.
     pub fn set(&self, clip: Clip) {
         match self {
@@ -114,6 +128,8 @@ impl Clipboard {
             Self::X11(c) => c.set(clip),
             #[cfg(windows)]
             Self::Windows(c) => c.set(clip),
+            #[cfg(target_os = "macos")]
+            Self::Macos(c) => c.set(clip),
         }
     }
 
@@ -127,6 +143,8 @@ impl Clipboard {
             Self::X11(c) => c.current(),
             #[cfg(windows)]
             Self::Windows(c) => c.current(),
+            #[cfg(target_os = "macos")]
+            Self::Macos(c) => c.current(),
         }
     }
 
@@ -139,12 +157,14 @@ impl Clipboard {
             Self::X11(_) => "X11",
             #[cfg(windows)]
             Self::Windows(_) => "the Windows clipboard",
+            #[cfg(target_os = "macos")]
+            Self::Macos(_) => "the macOS pasteboard",
         }
     }
 }
 
 /// What a copy holds, as the bytes and the types to offer them as.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 fn offered(clip: Clip) -> (Arc<[u8]>, Vec<String>) {
     match clip {
         Clip::Text(text) => (
@@ -184,7 +204,7 @@ impl Recent {
 }
 
 /// What to do with a new selection, given the types it offers.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 #[derive(Debug, PartialEq)]
 enum Verdict<'a> {
     Text(&'a str),
@@ -194,7 +214,7 @@ enum Verdict<'a> {
     Neither,
 }
 
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 fn verdict(mimes: &[String]) -> Verdict<'_> {
     if mimes.iter().any(|m| m == MARKER) {
         return Verdict::Ours;
@@ -216,7 +236,7 @@ fn verdict(mimes: &[String]) -> Verdict<'_> {
 /// The type to read from a selection offering `mimes`, whether it's an image,
 /// and the most bytes to take; `None` to leave it alone (and then, unless it's
 /// ours, nothing readable is on the clipboard).
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
 fn wanted(mimes: &[String], recent: &Recent) -> Option<(String, bool, usize)> {
     let verdict = verdict(mimes);
     if matches!(verdict, Verdict::Secret | Verdict::Neither) {

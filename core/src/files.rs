@@ -251,6 +251,28 @@ pub async fn mark_from_internet(path: &Path) {
     let _ = tokio::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n").await;
 }
 
+/// Marks a received file as from the internet: the quarantine attribute
+/// browsers set, so Gatekeeper checks a program before it first runs. Best
+/// effort: some disks don't keep attributes.
+#[cfg(target_os = "macos")]
+pub async fn mark_from_internet(path: &Path) {
+    let path = path.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |t| t.as_secs());
+        // Flags (downloaded, not approved yet), when, by which app, no event ID.
+        let value = format!("0081;{now:08x};Tawam;");
+        rustix::fs::setxattr(
+            path,
+            "com.apple.quarantine",
+            value.as_bytes(),
+            rustix::fs::XattrFlags::empty(),
+        )
+    })
+    .await;
+}
+
 /// Splits files to send into offers within [`MAX_FILES`] and [`MAX_OFFER`],
 /// each with a new transfer ID.
 pub fn offers(files: Vec<v1::FileEntry>) -> Vec<v1::FileOffer> {

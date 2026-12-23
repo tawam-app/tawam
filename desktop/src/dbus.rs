@@ -675,11 +675,11 @@ pub async fn serve(daemon: Arc<Daemon>, connection: &Connection) -> zbus::Result
     forward_signals(daemon, connection).await
 }
 
-/// Serves `daemon` on a connection still being built (Windows: one per
-/// client), so a call that comes in as soon as it's up already finds the
+/// Serves `daemon` on a connection still being built (Windows and macOS: one
+/// per client), so a call that comes in as soon as it's up already finds the
 /// object; zbus drops calls to objects not there yet, unanswered. Then
 /// [`forward_signals`] once it's built.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn serve_on(
     builder: zbus::conn::Builder<'_>,
     daemon: Arc<Daemon>,
@@ -696,8 +696,8 @@ pub(crate) async fn forward_signals(
     let server = connection.object_server();
     let iface = server.interface::<_, DaemonInterface>(OBJECT_PATH).await?;
 
-    // Each ends when its connection does: on Windows there's one per
-    // client (`ipc`), and clients come and go.
+    // Each ends when its connection does: on Windows and macOS there's one
+    // per client (`ipc`), and clients come and go.
     let emitter = iface.signal_emitter().clone();
     let mut changes = daemon.subscribe();
     tokio::spawn(async move {

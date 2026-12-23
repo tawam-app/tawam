@@ -1,6 +1,7 @@
 //! `tawamd`: the Tawam desktop daemon. Runs for the whole login session, keeps
 //! phones connected, and serves `app.tawam.Desktop.Daemon` on the session bus
-//! (on Windows, to each client over loopback: `tawam_desktop::ipc`).
+//! (on Windows, to each client over loopback; on macOS, on a private Unix
+//! socket: `tawam_desktop::ipc`).
 //!
 //! ```text
 //! tawamd [--state DIR] [--port N] [--name NAME] [--app COMMAND] [--no-tray]
@@ -43,6 +44,8 @@ use zbus::Connection;
 /// What phones see this desktop as.
 const PLATFORM: Platform = if cfg!(windows) {
     Platform::Windows
+} else if cfg!(target_os = "macos") {
+    Platform::Macos
 } else {
     Platform::Linux
 };
@@ -53,7 +56,7 @@ const SHUTDOWN_GRACE: Duration = Duration::from_millis(600);
 /// Exit status when the device key is in the Secret Service and the user
 /// didn't unlock it: tawamd.service doesn't restart on it
 /// (`RestartPreventExitStatus`), which would only show the dialog again.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 const EXIT_KEYRING_LOCKED: u8 = 4;
 
 /// Why `tawamd` stopped, and the exit status that says so.
@@ -182,7 +185,7 @@ async fn run() -> Result<(), Exit> {
     create_private_dir(&state)?;
     let name = args.name.unwrap_or_else(tawam_desktop::device_name);
 
-    let instance = claim_instance().await?;
+    let instance = claim_instance(&state).await?;
     let (identity, key_note) = instance.identity(&state).await?;
     let trust =
         TrustStore::open(state.join("peers.json")).map_err(|e| format!("paired devices: {e}"))?;
@@ -248,14 +251,14 @@ async fn run() -> Result<(), Exit> {
 
 /// This desktop's own services, and the name clients reach it by: the
 /// session bus on Linux.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 struct Instance {
     bus: Connection,
 }
 
 /// Connects to the session bus; fails if `tawamd` already runs there.
-#[cfg(not(windows))]
-async fn claim_instance() -> Result<Instance, String> {
+#[cfg(target_os = "linux")]
+async fn claim_instance(_state: &std::path::Path) -> Result<Instance, String> {
     use tawam_desktop::dbus::BUS_NAME;
     let bus = Connection::session()
         .await
@@ -273,7 +276,7 @@ async fn claim_instance() -> Result<Instance, String> {
     Ok(Instance { bus })
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 impl Instance {
     /// This desktop's identity, its key in the Secret Service
     /// (`tawam_desktop::keyring`), and what to log about where the key is.
@@ -340,7 +343,7 @@ struct Instance {
 }
 
 #[cfg(windows)]
-async fn claim_instance() -> Result<Instance, String> {
+async fn claim_instance(_state: &std::path::Path) -> Result<Instance, String> {
     let claim = tawam_desktop::ipc::claim_instance().ok_or("already running")?;
     Ok(Instance { _claim: claim })
 }
@@ -383,8 +386,63 @@ impl Instance {
     }
 }
 
+/// On macOS: the lock that keeps `tawamd` to one per user, and the state
+/// folder clients find the socket from.
+#[cfg(target_os = "macos")]
+struct Instance {
+    _claim: tawam_desktop::ipc::Instance,
+    state: PathBuf,
+}
+
+#[cfg(target_os = "macos")]
+async fn claim_instance(state: &std::path::Path) -> Result<Instance, String> {
+    let claim = tawam_desktop::ipc::claim_instance(state)
+        .map_err(|e| format!("can't lock {}: {e}", state.display()))?
+        .ok_or("already running")?;
+    Ok(Instance {
+        _claim: claim,
+        state: state.to_path_buf(),
+    })
+}
+
+#[cfg(target_os = "macos")]
+impl Instance {
+    /// This desktop's identity, its key in the login Keychain
+    /// (`tawam_desktop::keyring`).
+    async fn identity(
+        &self,
+        state: &std::path::Path,
+    ) -> Result<(DeviceIdentity, Option<String>), Exit> {
+        match tawam_desktop::keyring::load_or_create(state) {
+            Ok(loaded) => Ok((loaded.identity, loaded.note)),
+            Err(failed) => Err(format!("device identity: {failed}").into()),
+        }
+    }
+
+    /// Clipboard and files, honest logs for what this slice can't do, then
+    /// the interface on the private Unix socket.
+    async fn serve(&self, daemon: &Arc<Daemon>, state: &std::path::Path) -> Result<(), String> {
+        daemon.log("phones' notifications won't show: they need the signed Tawam app");
+        match tawam_desktop::mpris::Players::open().await {
+            Ok(players) => daemon.serve_media(&players, state),
+            Err(e) => daemon.log(format!("no media control: {e}")),
+        }
+        if let Err(e) = daemon.mirror_dnd(None).await {
+            daemon.log(format!("Do Not Disturb won't be mirrored: {e}"));
+        }
+        daemon.serve_files(
+            state.join("transfers"),
+            tawam_desktop::files::receive_dir(),
+            None,
+        );
+        tawam_desktop::ipc::serve(daemon.clone(), &self.state)
+            .await
+            .map_err(|e| format!("can't serve clients: {e}"))
+    }
+}
+
 /// A connection to the running `tawamd`.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 async fn daemon_connection() -> Result<Connection, String> {
     Connection::session()
         .await
@@ -399,16 +457,31 @@ async fn daemon_connection() -> Result<Connection, String> {
         .map_err(|e| e.to_string())
 }
 
+#[cfg(target_os = "macos")]
+async fn daemon_connection() -> Result<Connection, String> {
+    let state = default_state_for_client()?;
+    tawam_desktop::ipc::connect(&state)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// `tawamd send` uses the default state folder; `--state` isn't parsed for
+/// `send` on the other platforms either.
+#[cfg(target_os = "macos")]
+fn default_state_for_client() -> Result<PathBuf, String> {
+    tawam_desktop::default_state_dir().ok_or_else(|| "no HOME".into())
+}
+
 /// Where connects, disconnects and pairing are recorded: stderr, which is the
 /// journal.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn event_log(_state: &std::path::Path) -> EventLog {
     EventLog::in_memory().echo_to_stderr()
 }
 
-/// Windows has no journal (and tawamd no console): `tawamd.log` in the state
-/// folder, rotated as the phone's `link.log` is.
-#[cfg(windows)]
+/// Windows and macOS have no journal: `tawamd.log` in the state folder,
+/// rotated as the phone's `link.log` is.
+#[cfg(any(windows, target_os = "macos"))]
 fn event_log(state: &std::path::Path) -> EventLog {
     EventLog::with_file(state.join("tawamd.log")).echo_to_stderr()
 }
