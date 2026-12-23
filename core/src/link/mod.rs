@@ -165,10 +165,18 @@ impl Deliveries {
     }
 
     /// Sends queued messages not yet sent on this connection, or sent too
-    /// long ago without an ack, oldest first.
-    async fn flush(&mut self, sender: &mut SessionSender) -> Result<(), TransportError> {
+    /// long ago without an ack, oldest first. Messages the peer doesn't
+    /// support stay queued until they expire.
+    async fn flush(
+        &mut self,
+        sender: &mut SessionSender,
+        allow: impl Fn(&Body) -> bool,
+    ) -> Result<(), TransportError> {
         let now = Instant::now();
         for pending in self.outbox.pending(&self.peer) {
+            if !allow(&pending.body) {
+                continue;
+            }
             if self
                 .sent
                 .get(&pending.id)

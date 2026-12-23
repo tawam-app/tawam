@@ -29,7 +29,7 @@ impl LocalInfo {
             name: name.into(),
             platform,
             app_version: crate::core_version().to_string(),
-            capabilities: Vec::new(),
+            capabilities: crate::capabilities::current(platform),
         }
     }
 
@@ -53,12 +53,13 @@ pub fn versions_compatible(ours: &Hello, theirs: &Hello) -> bool {
         && ours.min_protocol_version <= theirs.protocol_version
 }
 
-/// Features both sides support: the intersection of their capability lists.
+/// Features both sides support: the intersection of their capability lists
+/// after an empty list is read as the legacy set for that platform.
 pub fn shared_capabilities(ours: &Hello, theirs: &Hello) -> Vec<String> {
-    ours.capabilities
-        .iter()
-        .filter(|c| theirs.capabilities.contains(c))
-        .cloned()
+    let ours = crate::capabilities::resolved(ours);
+    let theirs = crate::capabilities::resolved(theirs);
+    ours.into_iter()
+        .filter(|c| c != crate::capabilities::MARKER && theirs.contains(c))
         .collect()
 }
 
@@ -127,6 +128,18 @@ mod tests {
         assert_eq!(decoded.device_name, "Desk");
         assert_eq!(Platform::try_from(decoded.platform()), Ok(Platform::Linux));
         assert_eq!(decoded.protocol_version, PROTOCOL_VERSION);
+        assert!(
+            decoded
+                .capabilities
+                .iter()
+                .any(|c| c == crate::capabilities::MARKER)
+        );
+        assert!(
+            decoded
+                .capabilities
+                .iter()
+                .any(|c| c == crate::capabilities::CLIPBOARD_TEXT)
+        );
     }
 
     #[test]

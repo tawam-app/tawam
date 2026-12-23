@@ -18,6 +18,7 @@ use super::{
     Arrival, Deliveries, LinkConfig, OpenBulkError, ack, open_bulk, spawn_bulk_acceptor,
     spawn_reader,
 };
+use crate::capabilities::{self, Role};
 use crate::discovery::{Browser, candidate_addrs};
 use crate::identity::DeviceId;
 use crate::outbox::{DeliveryId, Outbox, OutboxError};
@@ -119,6 +120,10 @@ pub struct PhoneLink {
     bulk: Option<mpsc::Receiver<RecvStream>>,
     /// The current connection, for opening bulk streams.
     connection: Arc<Mutex<Option<Connection>>>,
+    /// The desktop's capabilities while connected; none while away.
+    peer_caps: Arc<Mutex<Option<Vec<String>>>>,
+    /// What this phone lists, resolved (empty LocalInfo = legacy).
+    our_caps: Vec<String>,
     failure: Arc<Mutex<Option<LinkFailure>>>,
     task: JoinHandle<()>,
     browser_task: Option<JoinHandle<()>>,
@@ -165,6 +170,9 @@ impl PhoneLink {
         let (incoming_tx, incoming) = mpsc::channel(256);
         let (bulk_tx, bulk) = mpsc::channel(16);
         let connection = Arc::new(Mutex::new(None));
+        let peer_caps = Arc::new(Mutex::new(None));
+        let our_caps =
+            capabilities::resolved_local(phone.local().platform, &phone.local().capabilities);
         let failure = Arc::new(Mutex::new(None));
         let browser_task = discover.then(|| spawn_browser(desktop, commands.clone()));
         let supervisor = Supervisor {
@@ -177,6 +185,8 @@ impl PhoneLink {
             incoming: incoming_tx,
             bulk: bulk_tx,
             connection: connection.clone(),
+            peer_caps: peer_caps.clone(),
+            our_caps: our_caps.clone(),
             failure: failure.clone(),
             screen_on: true,
             manual: Vec::new(),
@@ -192,6 +202,8 @@ impl PhoneLink {
             incoming: Some(incoming),
             bulk: Some(bulk),
             connection,
+            peer_caps,
+            our_caps,
             failure,
             task,
             browser_task,
@@ -233,16 +245,64 @@ impl PhoneLink {
         let _ = self.commands.send(Command::Discovered(addrs));
     }
 
+    /// The desktop's resolved capabilities while connected.
+    pub fn peer_capabilities(&self) -> Vec<String> {
+        self.peer_caps
+            .lock()
+            .expect("lock")
+            .clone()
+            .unwrap_or_default()
+    }
+
+    /// Whether both this phone and the connected desktop support `name`.
+    /// False while disconnected.
+    pub fn supports(&self, name: &str) -> bool {
+        let Some(theirs) = self.peer_caps.lock().expect("lock").clone() else {
+            return false;
+        };
+        capabilities::both_support(&self.our_caps, &theirs, name)
+    }
+
+    /// Whether the desktop is connected and doesn't support `name`. Not the
+    /// opposite of [`Self::supports`]: a desktop that's away refuses nothing,
+    /// so what can wait for it is still queued.
+    pub fn refuses(&self, name: &str) -> bool {
+        self.peer_caps
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .is_some_and(|theirs| !capabilities::both_support(&self.our_caps, theirs, name))
+    }
+
+    fn refuses_message(&self, body: &Body) -> bool {
+        self.peer_caps
+            .lock()
+            .expect("lock")
+            .as_ref()
+            .is_some_and(|theirs| {
+                !capabilities::may_send(body, &self.our_caps, theirs, Role::Phone)
+            })
+    }
+
     /// Sends a message if connected. While disconnected it's dropped: fine for
     /// state-like messages; must-deliver ones go through [`Self::send_reliable`].
+    /// A feature the desktop doesn't support is dropped.
     pub fn send(&self, body: Body) {
+        if self.refuses_message(&body) {
+            return;
+        }
         let _ = self.commands.send(Command::Send(body));
     }
 
     /// Queues a must-deliver message in the outbox (saved before this
     /// returns) and sends it now if connected, or else after reconnecting.
     /// The desktop handles it once even if it arrives twice.
+    /// While connected, a feature the desktop doesn't support is refused
+    /// rather than queued.
     pub fn send_reliable(&self, body: Body) -> Result<DeliveryId, OutboxError> {
+        if self.refuses_message(&body) {
+            return Err(OutboxError::Unsupported);
+        }
         let id = self.outbox.push(&self.desktop, body)?;
         let _ = self.commands.send(Command::Flush);
         Ok(id)
@@ -284,6 +344,8 @@ impl PhoneLink {
         PhoneWire {
             commands: self.commands.clone(),
             connection: self.connection.clone(),
+            peer_caps: self.peer_caps.clone(),
+            our_caps: self.our_caps.clone(),
         }
     }
 
@@ -305,12 +367,21 @@ impl PhoneLink {
 pub struct PhoneWire {
     commands: mpsc::UnboundedSender<Command>,
     connection: Arc<Mutex<Option<Connection>>>,
+    peer_caps: Arc<Mutex<Option<Vec<String>>>>,
+    our_caps: Vec<String>,
 }
 
 impl Wire for PhoneWire {
     fn send(&self, body: Body) -> bool {
-        self.connection.lock().expect("lock").is_some()
-            && self.commands.send(Command::Send(body)).is_ok()
+        if self.connection.lock().expect("lock").is_none() {
+            return false;
+        }
+        if let Some(theirs) = self.peer_caps.lock().expect("lock").as_ref()
+            && !capabilities::may_send(&body, &self.our_caps, theirs, Role::Phone)
+        {
+            return false;
+        }
+        self.commands.send(Command::Send(body)).is_ok()
     }
 
     async fn open_bulk(&self) -> Result<SendStream, OpenBulkError> {
@@ -374,6 +445,8 @@ struct Supervisor {
     incoming: mpsc::Sender<Envelope>,
     bulk: mpsc::Sender<RecvStream>,
     connection: Arc<Mutex<Option<Connection>>>,
+    peer_caps: Arc<Mutex<Option<Vec<String>>>>,
+    our_caps: Vec<String>,
     failure: Arc<Mutex<Option<LinkFailure>>>,
     screen_on: bool,
     manual: Vec<SocketAddr>,
@@ -570,6 +643,8 @@ impl Supervisor {
     async fn serve(&mut self, session: Session) -> End {
         let addr = session.connection().remote_address();
         let connection = session.connection().clone();
+        let theirs = capabilities::resolved(session.peer_hello());
+        *self.peer_caps.lock().expect("lock") = Some(theirs.clone());
         *self.connection.lock().expect("lock") = Some(connection.clone());
         let bulk = self.bulk.clone();
         let bulk_task = spawn_bulk_acceptor(connection, move |stream| {
@@ -579,6 +654,12 @@ impl Supervisor {
         let (mut frames, reader_task) = spawn_reader(reader);
         self.status
             .send_replace(LinkStatus::Connected { addr, rtt: None });
+        let our_caps = self.our_caps.clone();
+        let allow = {
+            let our_caps = our_caps.clone();
+            let theirs = theirs.clone();
+            move |body: &Body| capabilities::may_send(body, &our_caps, &theirs, Role::Phone)
+        };
         let mut deliveries = Deliveries::new(
             self.outbox.clone(),
             self.desktop,
@@ -593,12 +674,13 @@ impl Supervisor {
         let power = Body::PowerState(PowerState {
             screen_on: self.screen_on,
         });
-        let mut end =
-            if sender.send(power).await.is_err() || deliveries.flush(&mut sender).await.is_err() {
-                Some(End::Lost)
-            } else {
-                None
-            };
+        let mut end = if sender.send(power).await.is_err()
+            || deliveries.flush(&mut sender, &allow).await.is_err()
+        {
+            Some(End::Lost)
+        } else {
+            None
+        };
 
         while end.is_none() {
             tokio::select! {
@@ -630,24 +712,40 @@ impl Supervisor {
                             // A full channel means the app isn't reading; drop
                             // rather than stall the heartbeat. (Unacked, an
                             // outbox message comes again.)
-                            _ => match deliveries.arrival(envelope) {
-                                Arrival::Plain(envelope) => {
-                                    let _ = self.incoming.try_send(envelope);
-                                }
-                                Arrival::New(id, envelope) => {
-                                    if self.incoming.try_send(envelope).is_ok()
-                                        && deliveries.handed_on(id, &mut sender).await.is_err()
-                                    {
-                                        end = Some(End::Lost);
+                            _ => {
+                                let allowed = envelope.body.as_ref().is_none_or(|body| {
+                                    capabilities::may_receive(
+                                        body,
+                                        &our_caps,
+                                        &theirs,
+                                        Role::Desktop,
+                                    )
+                                });
+                                match deliveries.arrival(envelope) {
+                                    Arrival::Plain(envelope) if allowed => {
+                                        let _ = self.incoming.try_send(envelope);
                                     }
-                                }
-                                Arrival::Repeat(id) => {
-                                    if ack(id, &mut sender).await.is_err() {
-                                        end = Some(End::Lost);
+                                    Arrival::New(id, envelope) if allowed => {
+                                        if self.incoming.try_send(envelope).is_ok()
+                                            && deliveries.handed_on(id, &mut sender).await.is_err()
+                                        {
+                                            end = Some(End::Lost);
+                                        }
                                     }
+                                    // Unsupported: ack so it isn't retried, don't hand on.
+                                    Arrival::New(id, _) => {
+                                        if deliveries.handed_on(id, &mut sender).await.is_err() {
+                                            end = Some(End::Lost);
+                                        }
+                                    }
+                                    Arrival::Repeat(id) => {
+                                        if ack(id, &mut sender).await.is_err() {
+                                            end = Some(End::Lost);
+                                        }
+                                    }
+                                    Arrival::Plain(_) | Arrival::Bad => {}
                                 }
-                                Arrival::Bad => {}
-                            },
+                            }
                         }
                     }
                     Some(Err(_)) | None => end = Some(End::Lost),
@@ -659,7 +757,7 @@ impl Supervisor {
                         nonce += 1;
                         in_flight = Some((nonce, Instant::now()));
                         if sender.send(Body::Ping(Ping { nonce })).await.is_err()
-                            || deliveries.flush(&mut sender).await.is_err()
+                            || deliveries.flush(&mut sender, &allow).await.is_err()
                         {
                             end = Some(End::Lost);
                         }
@@ -669,12 +767,12 @@ impl Supervisor {
                 command = self.commands.recv() => match command {
                     None | Some(Command::Shutdown) => end = Some(End::Shutdown),
                     Some(Command::Send(body)) => {
-                        if sender.send(body).await.is_err() {
+                        if allow(&body) && sender.send(body).await.is_err() {
                             end = Some(End::Lost);
                         }
                     }
                     Some(Command::Flush) => {
-                        if deliveries.flush(&mut sender).await.is_err() {
+                        if deliveries.flush(&mut sender, &allow).await.is_err() {
                             end = Some(End::Lost);
                         }
                     }
@@ -704,6 +802,7 @@ impl Supervisor {
 
         let end = end.expect("loop exits with an end");
         *self.connection.lock().expect("lock") = None;
+        *self.peer_caps.lock().expect("lock") = None;
         bulk_task.abort();
         match end {
             End::Lost | End::UnpairedByDesktop | End::NotPaired => sender.abort(),
