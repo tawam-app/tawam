@@ -368,6 +368,8 @@ impl DesktopHub {
             UnpairedByPhone,
             /// We sent `Unpair`; linger so the phone gets to read it.
             UnpairedByUs,
+            /// Unpaired here, but too late to tell the phone.
+            UnpairedLate,
             Shutdown,
         }
         let end = loop {
@@ -451,15 +453,26 @@ impl DesktopHub {
         };
 
         self.unregister(&peer, generation);
+        // Unpaired just as the connection died: nothing else reads that
+        // command, and leaving it would keep the phone trusted.
+        let end = if matches!(end, End::Lost | End::Shutdown)
+            && std::iter::from_fn(|| commands.try_recv().ok())
+                .any(|c| matches!(c, PeerCommand::Unpair))
+        {
+            self.forget(&peer);
+            End::UnpairedLate
+        } else {
+            end
+        };
         match end {
-            End::Lost | End::Replaced | End::UnpairedByPhone => sender.abort(),
+            End::Lost | End::Replaced | End::UnpairedByPhone | End::UnpairedLate => sender.abort(),
             End::UnpairedByUs | End::Shutdown => sender.close().await,
         }
         // After closing, not before: see the same step in the phone link.
         reader_task.abort();
         bulk_task.abort();
         match end {
-            End::UnpairedByPhone | End::UnpairedByUs => {
+            End::UnpairedByPhone | End::UnpairedByUs | End::UnpairedLate => {
                 self.emit(DesktopEvent::Unpaired { peer });
             }
             // A replaced connection isn't a disconnect: the phone is still here.
