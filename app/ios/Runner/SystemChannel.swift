@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 
@@ -62,6 +63,18 @@ enum SystemChannel {
         present { PhoneFiles.shared.shareOrOpen(path: path, from: $0) }
       }
       result(nil)
+    case "cameraBlocked":
+      let status = AVCaptureDevice.authorizationStatus(for: .video)
+      result(status == .denied || status == .restricted)
+    case "openAppInfo":
+      if let url = URL(string: UIApplication.openSettingsURLString) {
+        UIApplication.shared.open(url)
+      }
+      result(nil)
+    #if DEBUG
+      case "debugCamera":
+        debugCamera(call.arguments, result: result)
+    #endif
     // Not built on iPhone yet, or Android-only: succeed with nothing.
     case "requestNotificationPermission",
       "hasNotificationPermission",
@@ -73,7 +86,6 @@ enum SystemChannel {
       "requestBatteryExemption",
       "hasNotificationAccess",
       "requestNotificationAccess",
-      "openAppInfo",
       "canWriteDownloads",
       "requestWriteDownloads",
       "canSetBrightness",
@@ -88,6 +100,19 @@ enum SystemChannel {
       result(nil)
     }
   }
+
+  #if DEBUG
+    /// For integration tests: answers the camera's question, sends a drawn
+    /// picture, stops as the Stop button does; returns where it stands.
+    private static func debugCamera(_ arguments: Any?, result: @escaping FlutterResult) {
+      let args = arguments as? [String: Any] ?? [:]
+      let camera = PhoneCamera.shared
+      if let answer = args["answer"] as? Bool { camera.debugAnswer = answer }
+      if let pattern = args["pattern"] as? Bool { camera.debugPattern = pattern }
+      if args["stop"] as? Bool == true { camera.stop(reason: PhoneCamera.stopUser) }
+      result(camera.debugState())
+    }
+  #endif
 
   private static func present(_ body: @escaping (UIViewController) -> Void) {
     present(or: nil, fallback: nil, body)

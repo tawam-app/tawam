@@ -2,8 +2,9 @@
 //! work to the core and returns. No panic crosses this boundary.
 //!
 //! Files, links, clipboard and socket rebind live in [`transfer`]; battery and
-//! phone controls in [`controls`].
+//! phone controls in [`controls`]; the camera as a webcam in [`camera`].
 
+mod camera;
 mod controls;
 mod transfer;
 

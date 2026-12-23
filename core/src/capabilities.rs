@@ -96,13 +96,15 @@ const ANDROID_LEGACY: &[&str] = &[
 const DESKTOP_LEGACY: &[&str] = ANDROID_LEGACY;
 
 /// What an iPhone does so far, mostly while the app is open. No ringer,
-/// media volume or Do Not Disturb: iOS gives apps none of them.
+/// media volume or Do Not Disturb: iOS gives apps none of them. No screen
+/// yet, and never control of it.
 const IOS: &[&str] = &[
     CLIPBOARD_TEXT,
     CLIPBOARD_IMAGE,
     CLIPBOARD_SETTINGS,
     FILES,
     LINKS,
+    WEBCAM,
     BATTERY,
     PHONE_RING,
     PHONE_FLASHLIGHT,
@@ -377,6 +379,9 @@ mod tests {
         assert!(!ios().iter().any(|c| c == PHONE_RINGER));
         assert!(!ios().iter().any(|c| c == PHONE_VOLUME));
         assert!(!ios().iter().any(|c| c == DND));
+        assert!(ios().iter().any(|c| c == WEBCAM));
+        assert!(!ios().iter().any(|c| c == MIRROR));
+        assert!(!ios().iter().any(|c| c == MIRROR_CONTROL));
         assert!(!legacy(Platform::Android).iter().any(|c| c == MARKER));
     }
 
@@ -459,6 +464,40 @@ mod tests {
         });
         assert!(!may_send(&ringer, &desktop, &phone, Role::Desktop));
         assert!(may_send(&ring, &desktop, &phone, Role::Desktop));
+        // The camera, not the screen: an old desktop's screen request isn't
+        // taken, its camera request is.
+        let old_desktop = resolved(&hello(ProtoPlatform::Linux, &[]));
+        let start = |kind: MediaKind| {
+            let mut start = v1::MediaStart::default();
+            start.set_kind(kind);
+            Body::MediaStart(start)
+        };
+        for desktop in [&desktop, &old_desktop] {
+            assert!(may_receive(
+                &start(MediaKind::Camera),
+                &phone,
+                desktop,
+                Role::Desktop
+            ));
+            assert!(!may_receive(
+                &start(MediaKind::Screen),
+                &phone,
+                desktop,
+                Role::Desktop
+            ));
+            assert!(may_send(
+                &Body::MediaStop(v1::MediaStop::default()),
+                &phone,
+                desktop,
+                Role::Phone,
+            ));
+            assert!(!may_receive(
+                &Body::MediaInput(v1::MediaInput::default()),
+                &phone,
+                desktop,
+                Role::Desktop,
+            ));
+        }
         assert!(may_send(
             &Body::PhoneControls(v1::PhoneControls {
                 allowed: true,

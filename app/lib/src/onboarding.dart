@@ -642,12 +642,14 @@ class _FeaturesState extends State<_Features> {
                     (x) => setScreenMirrorEnabled(enabled: x),
                   ),
           ),
-        if (phoneHas(PhoneFeature.mirror))
+        if (phoneHas(PhoneFeature.webcam))
           SwitchListTile(
             key: const Key('onboarding-camera'),
             title: const Text('Let your desktop use this camera'),
-            subtitle: const Text(
-              'As a webcam; Android asks for the camera the first time',
+            subtitle: Text(
+              phoneOnIos
+                  ? 'As a webcam, while Tawam is open; you say yes each time'
+                  : 'As a webcam; Android asks for the camera the first time',
             ),
             value: _camera ?? false,
             onChanged: _camera == null

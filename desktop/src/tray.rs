@@ -181,8 +181,8 @@ impl Tray {
     /// A paired phone's submenu: what can be done with it, the live ones
     /// only while it's connected.
     fn phone_menu(&self, d: &crate::dbus::Device) -> MenuItem<Self> {
-        // An iPhone doesn't send its screen or camera yet.
-        let video = d.connected && d.platform != "ios";
+        // An iPhone sends its camera, not its screen.
+        let screen = d.connected && d.platform != "ios";
         let item = |label: &str, icon: &str, action: Action, enabled: bool| -> MenuItem<Self> {
             StandardItem {
                 label: label.into(),
@@ -231,9 +231,14 @@ impl Tray {
                     "Show screen",
                     "video-display",
                     Action::Mirror(id.clone()),
-                    video,
+                    screen,
                 ),
-                item("Use as webcam", "camera-web", Action::Camera(id), video),
+                item(
+                    "Use as webcam",
+                    "camera-web",
+                    Action::Camera(id),
+                    d.connected,
+                ),
             ],
             ..Default::default()
         }
@@ -562,6 +567,26 @@ mod tests {
                 if s.label == "New (AB12) is waiting for you to allow it…" && s.enabled)),
             "the waiting phone opens the window"
         );
+    }
+
+    #[test]
+    fn an_iphone_has_its_camera_but_not_its_screen() {
+        let iphone = Device {
+            platform: "ios".into(),
+            ..phone("iPhone", true, true, 10_000)
+        };
+        let t = tray(vec![iphone], Pairing::default());
+        let menu = ksni::Tray::menu(&t);
+        let Some(MenuItem::SubMenu(sub)) = menu.first() else {
+            panic!("a submenu for the iPhone");
+        };
+        let enabled = |label: &str| {
+            sub.submenu
+                .iter()
+                .any(|i| matches!(i, MenuItem::Standard(s) if s.label == label && s.enabled))
+        };
+        assert!(!enabled("Show screen"));
+        assert!(enabled("Use as webcam"));
     }
 
     #[test]

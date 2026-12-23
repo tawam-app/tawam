@@ -140,8 +140,9 @@ void tawam_ios_battery_changed(uint32_t percent, bool charging);
 void tawam_ios_phone_controls_changed(bool torch_available, bool torch,
                                       int32_t brightness, bool ringing);
 
-/* Commands from the core: a wake callback, then drain the queues.
- * The callback runs on a core thread; hop to the main queue before UIKit. */
+/* Commands from the core: a wake callback, then drain the queues (controls
+ * and the camera). The callback runs on a core thread, maybe two at once
+ * for different queues; hop to the main queue before UIKit. */
 typedef void (*tawam_ios_wake_fn)(void *ctx);
 
 /* Replaces the command wake callback. NULL `cb` removes it. */
@@ -150,6 +151,36 @@ void tawam_ios_set_command_callback(void *ctx, tawam_ios_wake_fn cb);
 /* Next control: true if `kind` and `value` were filled. Kinds match Android:
  * 0 ring, 1 ringer, 2 media volume, 3 torch, 4 brightness. */
 bool tawam_ios_take_control(int32_t *kind, int32_t *value);
+
+/* --- The camera as the desktop's webcam (ios/camera.rs) --- */
+
+/* Next camera command: true if all four were filled. Kinds: 0 ask the user,
+ * then start camera `facing` at most `max_size` on the longer side (a running
+ * camera just takes the new session); 1 stop; 2 switch to camera `facing`.
+ * Facing: 0 the phone's choice, 1 back, 2 front. For an ask, *desktop is the
+ * desktop's name, freed with tawam_ios_free_string; else NULL. */
+bool tawam_ios_take_camera(int32_t *kind, char **desktop, uint32_t *max_size,
+                           int32_t *facing);
+
+/* The camera sends at width x height. Call before its first frame, and again
+ * after switching. False: the session is over, stop the camera. */
+bool tawam_ios_camera_started(uint32_t width, uint32_t height);
+
+/* The camera sending (1 back, 2 front), whether there's another, and the
+ * degrees (0, 90, 180, 270) to turn its picture clockwise to be upright. */
+void tawam_ios_camera_info(int32_t facing, bool can_switch, uint32_t rotation);
+
+/* One encoded H.264 unit in Annex B; `config` for SPS and PPS, with the
+ * picture's size. Borrowed for the call; the core copies it into a bounded
+ * queue and never blocks. Returns 0 go on, 1 make a keyframe, 2 stop, plus
+ * 256 times the percentage of the full bitrate to go on at (0: as now). */
+int32_t tawam_ios_camera_frame(const uint8_t *data, size_t len, int64_t pts_us,
+                               bool keyframe, bool config, uint32_t width,
+                               uint32_t height);
+
+/* The phone stopped the camera: 1 the user stopped it, 2 they said no,
+ * 4 it failed, 5 the app left the screen. */
+void tawam_ios_camera_stopped(int32_t reason);
 
 #ifdef __cplusplus
 }

@@ -621,6 +621,9 @@ impl Daemon {
             (_, v1::MediaStopReason::Off) => "Screen mirroring is off in the phone’s settings",
             (Camera, v1::MediaStopReason::Failed) => "The phone couldn’t start its camera",
             (_, v1::MediaStopReason::Failed) => "The phone couldn’t record its screen",
+            (_, v1::MediaStopReason::Background) => {
+                "Tawam isn’t open on the phone. Open it there, then try again"
+            }
             _ => "Stopped on the phone",
         };
         if self

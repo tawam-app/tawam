@@ -27,6 +27,7 @@ void main() {
     expect(phoneHas(PhoneFeature.notifications), isFalse);
     expect(phoneHas(PhoneFeature.media), isFalse);
     expect(phoneHas(PhoneFeature.mirror), isFalse);
+    expect(phoneHas(PhoneFeature.webcam), isTrue);
     expect(phoneHas(PhoneFeature.controls), isTrue);
     expect(phoneHas(PhoneFeature.ringer), isFalse);
     expect(phoneHas(PhoneFeature.desktopPower), isTrue);

@@ -1,7 +1,8 @@
 //! The phone as a webcam, the phone's side (docs/webcam.md): the desktop asks
-//! with a camera `MediaStart`; Android asks the user and encodes the camera;
-//! the core sends the encoded frames on a media stream, as for the screen
-//! (mirror.rs). It can run while the screen is mirrored.
+//! with a camera `MediaStart`; the platform (Android, or the iOS app) asks
+//! the user and encodes the camera; the core sends the encoded frames on a
+//! media stream, as for the screen (mirror.rs). It can run while the screen
+//! is mirrored.
 
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
@@ -237,8 +238,8 @@ impl PhoneCore {
         (answer, rate.take())
     }
 
-    /// Android stopped the camera (the user stopped it, said no, or it
-    /// failed).
+    /// The phone stopped the camera (the user stopped it, said no, it
+    /// failed, or the app left the screen on iOS).
     pub fn camera_stopped(&self, reason: v1::MediaStopReason) {
         let Some(id) = self
             .camera
@@ -259,6 +260,7 @@ impl PhoneCore {
         self.log(match reason {
             v1::MediaStopReason::Denied => "the camera refused on the phone",
             v1::MediaStopReason::Failed => "the camera failed on the phone",
+            v1::MediaStopReason::Background => "the camera stopped: the app isn't on the screen",
             _ => "the camera stopped on the phone",
         });
     }

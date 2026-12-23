@@ -189,7 +189,7 @@ final class PhoneControls: NSObject {
       return
     }
     ringing = true
-    UIApplication.shared.isIdleTimerDisabled = true
+    KeepAwake.set("ring", true)
     showStopButton()
     let work = DispatchWorkItem { [weak self] in self?.stopRing() }
     stopWork = work
@@ -208,7 +208,7 @@ final class PhoneControls: NSObject {
     player?.stop()
     player = nil
     ringing = false
-    UIApplication.shared.isIdleTimerDisabled = false
+    KeepAwake.set("ring", false)
     restoreSession()
     hideStopButton()
     report()
@@ -275,5 +275,6 @@ private final class StopWindow: UIWindow {
 func tawamOnCommands(ctx: UnsafeMutableRawPointer?) {
   DispatchQueue.main.async {
     PhoneControls.shared.drain()
+    PhoneCamera.shared.drain()
   }
 }

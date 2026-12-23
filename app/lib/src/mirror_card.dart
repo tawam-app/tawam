@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
 import 'package:tawam/src/ui.dart';
 
 /// The phone's switches for screen mirroring, for control from the desktop's
-/// mirror window, and for the camera as the desktop's webcam.
+/// mirror window, and for the camera as the desktop's webcam. On iPhone,
+/// only the camera's.
 class PhoneMirrorCard extends StatefulWidget {
   const PhoneMirrorCard({super.key});
 
@@ -65,15 +67,16 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   }
 
   Future<void> _checkService() async {
-    final (on, camera, sound) = await (
+    final (on, camera, sound, iosCamera) = await (
       AndroidSystem.isControlServiceOn(),
       AndroidSystem.permissionState(AndroidPermission.camera),
       AndroidSystem.permissionState(AndroidPermission.sound),
+      AndroidSystem.iosCameraBlocked(),
     ).wait;
     if (!mounted) return;
     setState(() {
       _serviceOn = on;
-      _cameraBlocked = camera == PermissionState.blocked;
+      _cameraBlocked = camera == PermissionState.blocked || iosCamera == true;
       _soundBlocked = sound == PermissionState.blocked;
     });
   }
@@ -168,6 +171,7 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
 
   @override
   Widget build(BuildContext context) {
+    final mirror = phoneHas(PhoneFeature.mirror);
     final needsService =
         (_enabled ?? false) && (_control ?? false) && _serviceOn == false;
     return Card(
@@ -177,83 +181,99 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const CardTitle(Icons.screen_share_rounded, 'Screen and camera'),
-            SwitchListTile(
-              key: const Key('phone-mirror'),
-              title: const Text('Let your desktop show this screen'),
-              subtitle: const Text(
-                'Your desktop asks first, and Android asks you each time',
-              ),
-              value: _enabled ?? false,
-              onChanged: _enabled == null ? null : _set,
-            ),
-            SwitchListTile(
-              key: const Key('phone-sound'),
-              title: const Text('Send the phone’s sound'),
-              subtitle: const Text(
-                'What apps are playing, while you show this screen. Android 10 '
-                'or newer. Android calls its permission “microphone”, but '
-                'Tawam never uses the microphone.',
-              ),
-              value: (_enabled ?? false) && (_sound ?? false) && !_soundBlocked,
-              onChanged: _sound == null || !(_enabled ?? false) || _soundBlocked
-                  ? null
-                  : _setSound,
-            ),
-            if ((_enabled ?? false) && (_sound ?? false) && _soundBlocked)
-              const _Blocked(
-                key: Key('phone-sound-blocked'),
-                text:
-                    'Android doesn’t allow it: Tawam needs the permission '
-                    'Android calls “microphone” (in App info, Permissions).',
-              ),
-            SwitchListTile(
-              key: const Key('phone-control'),
-              title: const Text('Let your desktop control this screen'),
-              subtitle: const Text(
-                'Tap, swipe and type from the mirror window while you show it',
-              ),
-              value: (_enabled ?? false) && (_control ?? false),
-              onChanged: _control == null || !(_enabled ?? false)
-                  ? null
-                  : _setControl,
-            ),
-            if (needsService)
-              ListTile(
-                key: const Key('phone-control-service'),
-                leading: const Icon(Icons.accessibility_new_rounded),
-                title: const Text('Turn on “Tawam control”'),
-                subtitle: const Text(
-                  'In Android’s accessibility settings (under Downloaded or '
-                  'Installed apps). If it’s greyed out, allow restricted '
-                  'settings in Tawam’s App info first.',
-                ),
-                onTap: AndroidSystem.openAccessibilitySettings,
-              ),
-            SwitchListTile(
-              key: const Key('phone-camera'),
-              title: const Text('Let your desktop use this camera'),
-              subtitle: const Text(
-                'As a webcam for its video calls; you say yes here each time',
-              ),
-              value: (_camera ?? false) && !_cameraBlocked,
-              onChanged: _camera == null || _cameraBlocked ? null : _setCamera,
-            ),
-            if ((_camera ?? false) && _cameraBlocked)
-              const _Blocked(
-                key: Key('phone-camera-blocked'),
-                text:
-                    'Android doesn’t allow the camera. Allow it in App info, '
-                    'under Permissions.',
-              ),
+            mirror
+                ? const CardTitle(
+                    Icons.screen_share_rounded,
+                    'Screen and camera',
+                  )
+                : const CardTitle(Icons.videocam_rounded, 'Camera'),
+            if (mirror) ..._mirrorSwitches(needsService),
+            if (phoneHas(PhoneFeature.webcam)) ..._cameraSwitch(),
           ],
         ),
       ),
     );
   }
+
+  List<Widget> _mirrorSwitches(bool needsService) => [
+    SwitchListTile(
+      key: const Key('phone-mirror'),
+      title: const Text('Let your desktop show this screen'),
+      subtitle: const Text(
+        'Your desktop asks first, and Android asks you each time',
+      ),
+      value: _enabled ?? false,
+      onChanged: _enabled == null ? null : _set,
+    ),
+    SwitchListTile(
+      key: const Key('phone-sound'),
+      title: const Text('Send the phone’s sound'),
+      subtitle: const Text(
+        'What apps are playing, while you show this screen. Android 10 '
+        'or newer. Android calls its permission “microphone”, but '
+        'Tawam never uses the microphone.',
+      ),
+      value: (_enabled ?? false) && (_sound ?? false) && !_soundBlocked,
+      onChanged: _sound == null || !(_enabled ?? false) || _soundBlocked
+          ? null
+          : _setSound,
+    ),
+    if ((_enabled ?? false) && (_sound ?? false) && _soundBlocked)
+      const _Blocked(
+        key: Key('phone-sound-blocked'),
+        text:
+            'Android doesn’t allow it: Tawam needs the permission '
+            'Android calls “microphone” (in App info, Permissions).',
+      ),
+    SwitchListTile(
+      key: const Key('phone-control'),
+      title: const Text('Let your desktop control this screen'),
+      subtitle: const Text(
+        'Tap, swipe and type from the mirror window while you show it',
+      ),
+      value: (_enabled ?? false) && (_control ?? false),
+      onChanged: _control == null || !(_enabled ?? false) ? null : _setControl,
+    ),
+    if (needsService)
+      ListTile(
+        key: const Key('phone-control-service'),
+        leading: const Icon(Icons.accessibility_new_rounded),
+        title: const Text('Turn on “Tawam control”'),
+        subtitle: const Text(
+          'In Android’s accessibility settings (under Downloaded or '
+          'Installed apps). If it’s greyed out, allow restricted '
+          'settings in Tawam’s App info first.',
+        ),
+        onTap: AndroidSystem.openAccessibilitySettings,
+      ),
+  ];
+
+  List<Widget> _cameraSwitch() => [
+    SwitchListTile(
+      key: const Key('phone-camera'),
+      title: const Text('Let your desktop use this camera'),
+      subtitle: Text(
+        phoneOnIos
+            ? 'As a webcam for its video calls, while Tawam is open; you say '
+                  'yes here each time'
+            : 'As a webcam for its video calls; you say yes here each time',
+      ),
+      value: (_camera ?? false) && !_cameraBlocked,
+      onChanged: _camera == null || _cameraBlocked ? null : _setCamera,
+    ),
+    if ((_camera ?? false) && _cameraBlocked)
+      _Blocked(
+        key: const Key('phone-camera-blocked'),
+        text: phoneOnIos
+            ? 'iOS doesn’t allow the camera. Allow it in Settings, under '
+                  'Tawam.'
+            : 'Android doesn’t allow the camera. Allow it in App info, '
+                  'under Permissions.',
+      ),
+  ];
 }
 
-/// A feature that's on, but Android refused its permission for good.
+/// A feature that's on, but the phone refused its permission for good.
 class _Blocked extends StatelessWidget {
   const _Blocked({super.key, required this.text});
 

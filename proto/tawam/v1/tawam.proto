@@ -392,6 +392,9 @@ enum MediaStopReason {
   MEDIA_STOP_REASON_OFF = 3;
   // The phone can't (no encoder, capture failed).
   MEDIA_STOP_REASON_FAILED = 4;
+  // The phone's app isn't on its screen, where iOS lets it use the camera.
+  // Older desktops read it as unspecified.
+  MEDIA_STOP_REASON_BACKGROUND = 5;
 }
 
 // Either way: the session is over (or never started).
