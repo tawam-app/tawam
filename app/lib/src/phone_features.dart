@@ -12,6 +12,9 @@ enum PhoneFeature {
   notifications,
   media,
   mirror,
+
+  /// The camera as the desktop's webcam.
+  webcam,
   controls,
 
   /// Setting the ringer and media volume. No iPhone app may.
@@ -41,6 +44,7 @@ bool phoneHas(PhoneFeature feature) {
     PhoneFeature.clipboard ||
     PhoneFeature.files ||
     PhoneFeature.links ||
+    PhoneFeature.webcam ||
     PhoneFeature.controls ||
     PhoneFeature.desktopPower => true,
     _ => false,

@@ -128,6 +128,14 @@ class PhoneSettingsPage extends StatelessWidget {
                         title: 'Screen and camera',
                         summary: 'Mirroring, the camera as a webcam',
                         page: () => const PhoneMirrorCard(),
+                      )
+                    else if (phoneHas(PhoneFeature.webcam))
+                      SettingsEntry(
+                        key: const Key('settings-mirror'),
+                        icon: Icons.videocam_rounded,
+                        title: 'Camera',
+                        summary: 'The camera as a webcam',
+                        page: () => const PhoneMirrorCard(),
                       ),
                     if (phoneHas(PhoneFeature.controls))
                       SettingsEntry(

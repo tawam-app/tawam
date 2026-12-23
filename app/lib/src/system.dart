@@ -103,8 +103,12 @@ abstract final class AndroidSystem {
   static Future<void> openNotificationSettings() =>
       _call<void>('openNotificationSettings');
 
-  /// Opens Tawam's App info page (for "Allow restricted settings").
+  /// Opens Tawam's App info page (for "Allow restricted settings"); on iOS,
+  /// Tawam's page in Settings.
   static Future<void> openAppInfo() => _call<void>('openAppInfo');
+
+  /// Whether iOS was told not to let Tawam use the camera; null off iOS.
+  static Future<bool?> iosCameraBlocked() => _call<bool>('cameraBlocked');
 
   /// Whether received files can go into Download: always on Android 10+,
   /// with the storage permission on 8–9.

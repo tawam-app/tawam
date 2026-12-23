@@ -695,11 +695,26 @@ pub(crate) fn serve_on(
     builder.serve_at(OBJECT_PATH, DaemonInterface { daemon })
 }
 
+/// Sends signals to one client (Windows and macOS) until it goes.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) async fn serve_client(daemon: Arc<Daemon>, connection: &Connection) -> zbus::Result<()> {
+    use futures_util::StreamExt;
+
+    let signals = forward_signals(daemon, connection).await?;
+    // The stream ends when the client goes; until then it only watches.
+    let mut messages = zbus::MessageStream::from(connection);
+    while let Some(Ok(_)) = messages.next().await {}
+    for task in signals {
+        task.abort();
+    }
+    Ok(())
+}
+
 /// Sends `Changed`, `TransfersChanged` and `DevicePaired` on `connection`,
 /// where the interface is served. Returns the tasks that do: each holds the
 /// connection open until its next signal fails, so abort them once a client
 /// goes.
-pub(crate) async fn forward_signals(
+async fn forward_signals(
     daemon: Arc<Daemon>,
     connection: &Connection,
 ) -> zbus::Result<[tokio::task::AbortHandle; 3]> {

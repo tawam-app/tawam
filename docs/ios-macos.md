@@ -64,6 +64,14 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
   turned and mirrored, Home and Back reaching the phone, and 10 sessions in one window and 10
   windows opened and closed leaving no extra threads, files or processes. Not tried: a real
   phone, Now Playing showing and its buttons, scrolling and typing on the real window, recording.
+- Phase 4, the iPhone's camera as a webcam, on the simulator with a drawn picture in place of the
+  camera (it has none), against the `desktop` example (`scripts/ios-camera-e2e.py`): the user
+  saying no, H.264 arriving and decoding to the right picture, switching cameras, a keyframe
+  asked for, a second request taking over, stopping from either side, the app leaving the screen
+  (and a request while it's away), and the link lost. Linux, Windows and macOS enable only the
+  webcam for an iPhone. Not tried: a real camera, the consent and permission prompts by hand,
+  rotation on a held phone, a Linux, Windows or Mac window showing it. The screen isn't built yet:
+  decision 9 says how it will connect.
 - Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
   ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
   for Keychain access again.
@@ -114,9 +122,7 @@ Made by Claude and Codex, before phase 0. Nothing here has been tried on hardwar
    never block, commands come through queues with a wake callback. Dart keeps using FRB. Swift must
    not depend on the Flutter engine.
 2. **Extensions never get the device key.** The share extension queues files in an App Group for the
-   app to send. A mirroring extension would get a short-lived credential for one session, because a
-   second connection from the same phone evicts the first. Codex reports that newer iOS has
-   ScreenCaptureKit, which would need no extension: check before phase 4.
+   app to send. For the screen, see decision 9.
 3. **Discovery: Network.framework** resolves desktops and hands addresses to the core, for pairing,
    reconnecting and diagnosis alike. `mdns-sd` stays everywhere else.
 4. **Bluetooth wake is an experiment**, not a delivery guarantee: App Review may object, and a
@@ -130,3 +136,18 @@ Made by Claude and Codex, before phase 0. Nothing here has been tried on hardwar
    builds had. New builds always send a list. Unknown names grant nothing.
 8. **Hardware proofs come early.** ANCS, Bluetooth wake and capture are tried as soon as there's an
    iPhone to test on, alongside phases 1 to 3, so phases 4 and 5 aren't planned on hope.
+9. **The iPhone's screen goes over a helper connection.** iOS suspends the app when the user leaves
+   it, so a ReplayKit broadcast extension captures and sends. (iOS 27 has ScreenCaptureKit, which
+   needs none: later, for those.) It gets a key pair made for one session, never the device key:
+   - Over the main link the app sends `MediaHelper { session_id, helper_id }` for the screen session
+     the desktop just asked for; the desktop answers `MediaHelperReady { session_id,
+     connect_ttl_ms }`. Only to a desktop that says `mirror.helper/1`; others get a refusal.
+   - The extension connects to the same UDP port (firewalls let in only that one) with ALPN
+     `tawam-media/1`, pinning the desktop. That ALPN never leads to a normal session, pairing, the
+     hub or the bulk acceptor, and a helper's ID on `tawam/1` is a stranger's.
+   - A grant is in memory only, tied to phone, session and helper, used once, and timed by the
+     desktop's own clock: 60 s to connect, 4 h at most. Unpairing, a stop or a restart ends it.
+   - A helper may send `MediaInfo`, `MediaStop`, one H.264 screen stream and one AAC stream, and gets
+     `MediaControl` and `MediaStop`. Anything else closes the connection.
+   - The private key is in a Keychain group only the app and this extension share, not the App
+     Group, which the share extension reads too. A broadcast started without a grant ends at once.

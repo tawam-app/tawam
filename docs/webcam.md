@@ -83,11 +83,13 @@ A Flatpak build would need `--device=all` for the V4L2 route (Flathub accepts it
    administrator's password, then goes on by itself.
 2. The phone shows a notification: "Use this phone's camera on Workstation?" with **Start camera**
    and **Not now**. Tapping it opens Tawam for a moment (Android asks for the camera permission the
-   first time).
+   first time). An iPhone asks the same in Tawam itself, which must be open on its screen.
 3. The window shows the camera, and video apps list **Tawam camera**. The bar has **Mirror** (flips
    the picture for apps and the window alike) and, on a phone with two cameras, **Use the front
    camera** / **back camera**.
-4. Closing the window ends it, or **Stop camera** in Tawam's notification on the phone.
+4. Closing the window ends it, or **Stop camera** in Tawam's notification on the phone. On an
+   iPhone, Tawam shows the camera over the whole app with **Stop camera**, and the camera stops
+   when Tawam leaves the screen; the window says to open Tawam on the phone.
 
 The phone's settings have "Let your desktop use this camera" (on by default); off, the request is
 refused at once and the window says so. Screen mirroring can run at the same time.
@@ -104,6 +106,18 @@ refused at once and the window says so. Screen mirroring can run at the same tim
   the largest 16:9 size within 1280 on the longer side, about 2.8 Mb/s. The tap on the
   notification opens an invisible activity because Android 11+ lets a foreground service use the
   camera only if it starts while the app is in front; the service then adds the `camera` type.
+- **iPhone (`PhoneCamera.swift`, `CameraSource.swift`, `H264Encoder.swift`).** The same session
+  logic in the phone core (`phone_core/camera.rs`), reached through the C ABI
+  (`app/rust/src/ios/camera.rs`). AVFoundation picks the size and rate as Android does; each
+  frame goes to a VideoToolbox H.264 encoder (real time, Baseline, no reordering, a keyframe every
+  10 s or when asked, at most 3 frames waiting, newer ones dropped meanwhile), whose output is
+  turned from AVCC into Annex B, SPS and PPS in a config packet before the first frame and after
+  each change. iOS lets an app use the camera only while it's on the screen, so the camera stops
+  when Tawam leaves it, or iOS interrupts it, with `MediaStop.reason` BACKGROUND; a request while
+  it's away is refused the same way. The screen stays on meanwhile. Both sensors' angle is taken to
+  be 90, not yet checked on an iPhone (the newest front cameras may differ). The simulator has no camera: tests use a
+  drawn picture (`PatternCameraSource`, debug builds only) and
+  `scripts/ios-camera-e2e.py` runs the whole path against the `desktop` example.
 - **Upright.** A camera sends at its sensor's angle, whichever way the phone is held. The phone
   follows how it's held with the accelerometer (so it works with auto-rotate off) and sends the
   turn (`rotation`, as for a JPEG's orientation); the window turns the picture with `videoflip`,
@@ -194,6 +208,7 @@ fight; then setup adds our device to the loaded module with `v4l2loopback-ctl ad
 - On Linux the device has no writer between sessions, so an app that had it open loses it and
   has to open it again. On Windows the app keeps the last picture until a window sends again.
 - The camera window stays open while the camera is in use.
+- On an iPhone, Tawam must stay open on the phone's screen.
 - 1280×720 at 30 frames a second; no choice of size, and no flash, zoom or focus.
 - On Linux it needs v4l2loopback, so root once, and a signed module with Secure Boot on. There's
   no PipeWire camera node.

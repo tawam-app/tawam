@@ -215,7 +215,8 @@ Today's names (`core/src/capabilities.rs`):
 
 Android phones and Linux/Windows desktops send the full list above. A Mac sends what it does so
 far (`MACOS` in that file). An iPhone sends what an app can do there (`IOS` in that file): no
-ringer, media volume, Do Not Disturb, notifications or media.
+ringer, media volume, Do Not Disturb, notifications or media, and its camera but not yet its
+screen.
 
 ### Keep-alive and dead-link detection
 
@@ -431,8 +432,10 @@ The source of truth is [`proto/tawam/v1/tawam.proto`](../proto/tawam/v1/tawam.pr
   `MediaPacket { pts_us, keyframe, config, data, width, height }` frames until it finishes the
   stream. `data` is H.264 in Annex B; `config` packets carry SPS and PPS, first and again when
   the picture's size changes (the phone turned). A packet fits in one 1 MiB frame.
-- `MediaStop { session_id, reason: USER|DENIED|OFF|FAILED }` (71), either way: over, or never
-  started (the phone's user said no, it's off in the phone's settings, or capture failed).
+- `MediaStop { session_id, reason: USER|DENIED|OFF|FAILED|BACKGROUND }` (71), either way: over, or
+  never started (the phone's user said no, it's off in the phone's settings, capture failed, or
+  the phone's app isn't on its screen, where iOS lets it use the camera; older desktops read
+  BACKGROUND as unspecified).
 - `MediaControl { session_id, request_keyframe, facing, late_ms, max_fps }` (72), desktop → phone;
   `facing` (camera sessions) switches to that camera, the stream going on. `late_ms`, about four
   times a second, says how much later than the quickest frames the latest came: the phone's bitrate

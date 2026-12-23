@@ -1622,6 +1622,239 @@ mod tests {
         .expect("a file message in time")
     }
 
+    type DesktopEvents =
+        tokio::sync::mpsc::UnboundedReceiver<tawam_core::link::desktop::DesktopEvent>;
+
+    /// The desktop asking for the camera, session `id` (16 times that byte).
+    fn camera_start(id: u8, facing: v1::CameraFacing) -> Body {
+        let mut start = v1::MediaStart {
+            session_id: vec![id; 16],
+            max_size: tawam_core::media::CAMERA_MAX_SIZE,
+            ..Default::default()
+        };
+        start.set_kind(v1::MediaKind::Camera);
+        start.set_facing(facing);
+        Body::MediaStart(start)
+    }
+
+    /// The camera commands waiting for the platform, once there are some.
+    async fn next_camera_commands(wake: &mut watch::Receiver<u64>) -> Vec<CameraCommand> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let commands = take_camera_commands();
+                if !commands.is_empty() {
+                    return commands;
+                }
+                wake.changed().await.unwrap();
+            }
+        })
+        .await
+        .expect("camera commands in time")
+    }
+
+    /// The next message the desktop gets that `pick` takes.
+    async fn next_message<T>(events: &mut DesktopEvents, pick: impl Fn(Body) -> Option<T>) -> T {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(tawam_core::link::desktop::DesktopEvent::Message { envelope, .. }) =
+                    events.recv().await
+                {
+                    if let Some(found) = envelope.body.and_then(&pick) {
+                        return found;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("the message in time")
+    }
+
+    /// The next media stream the phone opens, after its header.
+    async fn next_media_stream(
+        events: &mut DesktopEvents,
+    ) -> (v1::MediaHeader, tawam_core::media::RecvStream) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if let Some(tawam_core::link::desktop::DesktopEvent::Bulk { stream, .. }) =
+                    events.recv().await
+                {
+                    if let Some(Bulk::Media(header, stream)) = clipboard::read_bulk(stream).await {
+                        return (header, stream);
+                    }
+                }
+            }
+        })
+        .await
+        .expect("a media stream in time")
+    }
+
+    async fn next_packet(stream: &mut tawam_core::media::RecvStream) -> Option<v1::MediaPacket> {
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            tawam_core::transport::framing::read_frame(stream),
+        )
+        .await
+        .expect("a packet in time")
+        .expect("a packet that decodes")
+    }
+
+    /// The camera, as the desktop's webcam: asked for, started, told about,
+    /// sent, switched, taken over by a second request, stopped from each
+    /// side, and refused while it's off.
+    async fn camera_sessions(
+        core: &'static PhoneCore,
+        hub: &DesktopHub,
+        events: &mut DesktopEvents,
+        phone: DeviceId,
+    ) {
+        use v1::CameraFacing::{Back, Front};
+        let mut wake = subscribe_mirror();
+        take_camera_commands();
+        hub.send(&phone, camera_start(1, Front));
+        assert_eq!(
+            next_camera_commands(&mut wake).await,
+            [CameraCommand::Ask {
+                desktop: "Test desktop".into(),
+                max_size: 1280,
+                facing: Front,
+            }]
+        );
+        // Before the platform started it, frames have nowhere to go.
+        let size = (1280, 720);
+        assert_eq!(
+            core.camera_frame(b"x", 0, true, false, size).0,
+            FrameAnswer::Stop
+        );
+        assert!(core.camera_started(1280, 720));
+        let (header, mut stream) = next_media_stream(events).await;
+        assert_eq!(header.kind(), v1::MediaKind::Camera);
+        assert_eq!(header.codec(), v1::MediaCodec::H264);
+        assert_eq!((header.width, header.height), (1280, 720));
+        assert_eq!(header.session_id, vec![1; 16]);
+
+        // The turn goes to the desktop when it changes, not again.
+        core.camera_info(Front, true, 270);
+        core.camera_info(Front, true, 270);
+        core.camera_info(Front, true, 0);
+        let info = |body| match body {
+            Body::MediaInfo(info) => Some(info),
+            _ => None,
+        };
+        let first = next_message(events, info).await;
+        assert_eq!(
+            (first.facing(), first.can_switch, first.rotation),
+            (Front, true, 270)
+        );
+        assert_eq!(next_message(events, info).await.rotation, 0);
+
+        // Config first, with the size; then frames.
+        let config = b"\0\0\0\x01\x67sps\0\0\0\x01\x68pps";
+        assert_eq!(
+            core.camera_frame(config, 0, false, true, size).0,
+            FrameAnswer::Sent
+        );
+        assert_eq!(
+            core.camera_frame(b"\0\0\0\x01\x65", 33_000, true, false, size)
+                .0,
+            FrameAnswer::Sent
+        );
+        let packet = next_packet(&mut stream).await.unwrap();
+        assert!(packet.config && !packet.keyframe);
+        assert_eq!(
+            (packet.width, packet.height, &packet.data[..]),
+            (1280, 720, &config[..])
+        );
+        let packet = next_packet(&mut stream).await.unwrap();
+        assert!(packet.keyframe && !packet.config);
+        assert_eq!((packet.pts_us, packet.width), (33_000, 0));
+
+        // The desktop asks for a keyframe and the other camera.
+        let control = |keyframe: bool, facing: v1::CameraFacing| {
+            let mut control = v1::MediaControl {
+                session_id: vec![1; 16],
+                request_keyframe: keyframe,
+                ..Default::default()
+            };
+            control.set_facing(facing);
+            Body::MediaControl(control)
+        };
+        hub.send(&phone, control(true, Back));
+        assert_eq!(
+            next_camera_commands(&mut wake).await,
+            [CameraCommand::Switch(Back)]
+        );
+        assert_eq!(
+            core.camera_frame(b"\0\0\0\x01\x41", 66_000, false, false, size)
+                .0,
+            FrameAnswer::Keyframe
+        );
+        // The new camera goes on in the same stream.
+        assert!(core.camera_started(1280, 720));
+        assert_eq!(
+            core.camera_frame(b"\0\0\0\x01\x41", 99_000, false, false, size)
+                .0,
+            FrameAnswer::Keyframe
+        );
+
+        // A second request while it runs: a new session, the old stream ends.
+        hub.send(&phone, camera_start(2, Back));
+        assert_eq!(
+            next_camera_commands(&mut wake).await,
+            [CameraCommand::Ask {
+                desktop: "Test desktop".into(),
+                max_size: 1280,
+                facing: Back,
+            }]
+        );
+        while next_packet(&mut stream).await.is_some() {}
+        assert!(core.camera_started(1280, 720));
+        let (header, _stream) = next_media_stream(events).await;
+        assert_eq!(header.session_id, vec![2; 16]);
+
+        // The app left the screen: the desktop hears why, frames stop.
+        core.camera_stopped(v1::MediaStopReason::Background);
+        let stop = |body| match body {
+            Body::MediaStop(stop) => Some(stop),
+            _ => None,
+        };
+        let stopped = next_message(events, stop).await;
+        assert_eq!(stopped.session_id, vec![2; 16]);
+        assert_eq!(stopped.reason(), v1::MediaStopReason::Background);
+        assert_eq!(
+            core.camera_frame(b"x", 0, false, false, size).0,
+            FrameAnswer::Stop
+        );
+        // A stop for it after that changes nothing.
+        let mut late = v1::MediaStop {
+            session_id: vec![2; 16],
+            ..Default::default()
+        };
+        late.set_reason(v1::MediaStopReason::User);
+        hub.send(&phone, Body::MediaStop(late));
+
+        // Stopped on the desktop.
+        hub.send(&phone, camera_start(3, Back));
+        next_camera_commands(&mut wake).await;
+        assert!(core.camera_started(640, 480));
+        let mut stop_3 = v1::MediaStop {
+            session_id: vec![3; 16],
+            ..Default::default()
+        };
+        stop_3.set_reason(v1::MediaStopReason::User);
+        hub.send(&phone, Body::MediaStop(stop_3));
+        assert_eq!(next_camera_commands(&mut wake).await, [CameraCommand::Stop]);
+        assert!(!core.camera_started(640, 480));
+
+        // Turned off on the phone: refused at once.
+        core.update_settings(|s| s.camera = false).unwrap();
+        hub.send(&phone, camera_start(4, Back));
+        let refused = next_message(events, stop).await;
+        assert_eq!(refused.session_id, vec![4; 16]);
+        assert_eq!(refused.reason(), v1::MediaStopReason::Off);
+        assert!(take_camera_commands().is_empty());
+        core.update_settings(|s| s.camera = true).unwrap();
+    }
+
     /// Stands in for the Android Keystore: seals by flipping bits.
     struct TestSealer;
 
@@ -2037,6 +2270,8 @@ mod tests {
         }
         assert_eq!(got, ["https://example.com/b", "tel:+15550100199"]);
 
+        camera_sessions(core, &hub, &mut events, phone_id).await;
+
         // Diagnostics: connected needs no looking around.
         let facts = core
             .diagnose(tawam_core::diagnose::Facts::default())
@@ -2048,10 +2283,15 @@ mod tests {
             .unwrap();
         assert!(core.export_log().contains("trying 127.0.0.1:"));
 
+        // A camera asked for when the pairing ends is stopped.
+        let mut wake = subscribe_mirror();
+        hub.send(&phone_id, camera_start(9, v1::CameraFacing::Unspecified));
+        next_camera_commands(&mut wake).await;
         core.set_screen_on(false);
         core.nudge("test");
         core.unpair().unwrap();
         wait_for(&mut states, |s| s.started && s.desktop.is_none()).await;
+        assert_eq!(next_camera_commands(&mut wake).await, [CameraCommand::Stop]);
         assert!(core
             .diagnose(tawam_core::diagnose::Facts::default())
             .await

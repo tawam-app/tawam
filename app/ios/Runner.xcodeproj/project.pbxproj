@@ -31,6 +31,10 @@
 		A11CE0052F00000100AA0002 /* PhoneControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0052F00000100AA0001 /* PhoneControls.swift */; };
 		A11CE0062F00000100AA0002 /* find_phone.wav in Resources */ = {isa = PBXBuildFile; fileRef = A11CE0062F00000100AA0001 /* find_phone.wav */; };
 		A11CE0072F00000100AA0002 /* PhoneControlsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0072F00000100AA0001 /* PhoneControlsTests.swift */; };
+		A11CE0302F00000100AA0002 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0302F00000100AA0001 /* H264Encoder.swift */; };
+		A11CE0312F00000100AA0002 /* CameraSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0312F00000100AA0001 /* CameraSource.swift */; };
+		A11CE0322F00000100AA0002 /* PhoneCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0322F00000100AA0001 /* PhoneCamera.swift */; };
+		A11CE0332F00000100AA0002 /* PhoneCameraTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0332F00000100AA0001 /* PhoneCameraTests.swift */; };
 		BE08E5B00A358A751A3491F7 /* Pods_Runner.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B0386079FBB8970ACFFF2056 /* Pods_Runner.framework */; };
 		DDFA9140310CD3754ACA5D1A /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = D4D6839BB696A04A8F15F371 /* Pods_RunnerTests.framework */; };
 /* End PBXBuildFile section */
@@ -116,6 +120,10 @@
 		A11CE0052F00000100AA0001 /* PhoneControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneControls.swift; sourceTree = "<group>"; };
 		A11CE0062F00000100AA0001 /* find_phone.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = find_phone.wav; sourceTree = "<group>"; };
 		A11CE0072F00000100AA0001 /* PhoneControlsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneControlsTests.swift; sourceTree = "<group>"; };
+		A11CE0302F00000100AA0001 /* H264Encoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = H264Encoder.swift; sourceTree = "<group>"; };
+		A11CE0312F00000100AA0001 /* CameraSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSource.swift; sourceTree = "<group>"; };
+		A11CE0322F00000100AA0001 /* PhoneCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCamera.swift; sourceTree = "<group>"; };
+		A11CE0332F00000100AA0001 /* PhoneCameraTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneCameraTests.swift; sourceTree = "<group>"; };
 		B0386079FBB8970ACFFF2056 /* Pods_Runner.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_Runner.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		D4D6839BB696A04A8F15F371 /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		E311381B856914BFACB8C894 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
@@ -182,6 +190,7 @@
 			children = (
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				A11CE0072F00000100AA0001 /* PhoneControlsTests.swift */,
+				A11CE0332F00000100AA0001 /* PhoneCameraTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -256,6 +265,9 @@
 				A11CE0142F00000100AA0001 /* TransferChannel.swift */,
 				A11CE01E2F00000100AA0001 /* Runner.entitlements */,
 				A11CE0052F00000100AA0001 /* PhoneControls.swift */,
+				A11CE0302F00000100AA0001 /* H264Encoder.swift */,
+				A11CE0312F00000100AA0001 /* CameraSource.swift */,
+				A11CE0322F00000100AA0001 /* PhoneCamera.swift */,
 				A11CE0062F00000100AA0001 /* find_phone.wav */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -506,6 +518,7 @@
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 				A11CE0072F00000100AA0002 /* PhoneControlsTests.swift in Sources */,
+				A11CE0332F00000100AA0002 /* PhoneCameraTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -525,6 +538,9 @@
 				A11CE0142F00000100AA0002 /* TransferChannel.swift in Sources */,
 				A11CE0152F00000100AA0002 /* ShareQueue.swift in Sources */,
 				A11CE0052F00000100AA0002 /* PhoneControls.swift in Sources */,
+				A11CE0302F00000100AA0002 /* H264Encoder.swift in Sources */,
+				A11CE0312F00000100AA0002 /* CameraSource.swift in Sources */,
+				A11CE0322F00000100AA0002 /* PhoneCamera.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);
@@ -899,6 +915,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = app.tawam.mobile;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;

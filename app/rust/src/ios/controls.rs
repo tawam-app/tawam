@@ -7,6 +7,7 @@ use std::sync::Mutex;
 
 use tawam_core::phone_controls::Command;
 use tawam_core::protocol::v1;
+use tokio::sync::watch;
 
 use crate::phone_core;
 
@@ -52,7 +53,8 @@ pub extern "C" fn tawam_ios_phone_controls_changed(
 }
 
 /// Replaces the command wake callback; `cb` null removes it. The callback
-/// runs on a core thread when a control is waiting, and once at the start so anything already queued is not missed.
+/// runs on a core thread when a control or a camera command is waiting, and
+/// once at the start so anything already queued is not missed.
 #[no_mangle]
 pub unsafe extern "C" fn tawam_ios_set_command_callback(
     ctx: *mut std::ffi::c_void,
@@ -64,10 +66,19 @@ pub unsafe extern "C" fn tawam_ios_set_command_callback(
             return;
         };
         let ctx = ctx as usize;
-        std::thread::Builder::new()
-            .name("tawam-ios-commands".into())
-            .spawn(move || command_loop(ctx, cb, generation))
-            .ok();
+        let queues = [
+            (
+                "tawam-ios-commands",
+                phone_core::subscribe_control_commands(),
+            ),
+            ("tawam-ios-camera", phone_core::subscribe_mirror()),
+        ];
+        for (name, wake) in queues {
+            std::thread::Builder::new()
+                .name(name.into())
+                .spawn(move || command_loop(wake, ctx, cb, generation))
+                .ok();
+        }
     });
 }
 
@@ -119,8 +130,7 @@ fn command_kind(command: Command) -> (i32, i32) {
 static COMMAND_GENERATION: AtomicU64 = AtomicU64::new(0);
 static COMMAND_LOCK: Mutex<()> = Mutex::new(());
 
-fn command_loop(ctx: usize, cb: WakeFn, generation: u64) {
-    let mut controls = phone_core::subscribe_control_commands();
+fn command_loop(mut controls: watch::Receiver<u64>, ctx: usize, cb: WakeFn, generation: u64) {
     let Ok(waiter) = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()

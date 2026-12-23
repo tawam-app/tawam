@@ -63,6 +63,8 @@ void main() {
   var cameraPermission = 'granted';
   var soundPermission = 'granted';
   var cameraAfterAsking = 'granted';
+  // iOS: the camera refused in Settings.
+  bool? iosCameraBlocked;
   final filesDir = Directory.systemTemp.createTempSync('tawam-files-');
   final setup = FakeSetup();
   setUpAll(() {
@@ -91,6 +93,7 @@ void main() {
             'permissionState' =>
               call.arguments == 'camera' ? cameraPermission : soundPermission,
             'requestPermission' => cameraAfterAsking,
+            'cameraBlocked' => iosCameraBlocked,
             'mayRestrictSettings' => false,
             'networkInfo' => {
               'lan': true,
@@ -119,6 +122,7 @@ void main() {
     cameraPermission = 'granted';
     soundPermission = 'granted';
     cameraAfterAsking = 'granted';
+    iosCameraBlocked = null;
   });
 
   test('formatBytes', () {
@@ -2279,6 +2283,37 @@ void main() {
         isTrue,
       );
       expect(find.byKey(const Key('phone-camera-blocked')), findsNothing);
+    });
+
+    testWidgets('an iPhone has only the camera', (tester) async {
+      debugPhoneOnIos = true;
+      addTearDown(() => debugPhoneOnIos = null);
+      api.camera = true;
+      iosCameraBlocked = true;
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: PhoneMirrorCard())),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Camera'), findsOneWidget);
+      for (final key in ['phone-mirror', 'phone-sound', 'phone-control']) {
+        expect(find.byKey(Key(key)), findsNothing, reason: key);
+      }
+      final tile = tester.widget<SwitchListTile>(
+        find.byKey(const Key('phone-camera')),
+      );
+      expect(tile.value, isFalse);
+      expect(find.textContaining('Settings, under Tawam'), findsOneWidget);
+      // Allowed in Settings and back.
+      iosCameraBlocked = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('phone-camera')));
+      await tester.pumpAndSettle();
+      expect(api.calls, ['camera false']);
+      api.camera = true;
     });
   });
 

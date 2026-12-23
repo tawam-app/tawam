@@ -21,11 +21,14 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
     self.title = "Tawam"
     self.minSize = NSSize(width: 720, height: 480)
+    // macOS keeps one saved window shape for the whole app: a small window
+    // would open in another's.
+    self.isRestorable = !LaunchConfig.isSmallWindow
     let media = dart.count == 2 ? dart[0] : ""
     if media == "--mirror" || media == "--camera" {
       self.title = media == "--mirror" ? "Phone screen" : "Phone camera"
-      // A phone held upright, or a 16:9 preview with the bar under it; the
-      // window follows the picture's shape once it comes.
+      // A phone held upright, which the window follows in shape once its
+      // picture comes, or a 16:9 preview with the bar under it.
       self.minSize = NSSize(width: 200, height: 200)
       self.setContentSize(media == "--mirror" ? NSSize(width: 400, height: 820) : NSSize(width: 640, height: 440))
       self.center()
