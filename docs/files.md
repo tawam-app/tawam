@@ -104,7 +104,7 @@ A name can't hide its extension behind bidi controls: those and invisible format
 removed before the rest of the cleaning, so `Scan` RLO `fdp.exe` arrives as `Scanfdp.exe`, not
 reading as `Scanexe.pdf` (the joiners ZWJ and ZWNJ stay). Tawam never sets an exec bit on a
 received file, and on Windows it gives each one Mark-of-the-Web (a `Zone.Identifier` stream, zone
-3), so Windows warns before running it. "Open" on a "Received" notification shows a program or script in its folder instead of
+3), so Windows warns before running it; on macOS, the quarantine attribute, so Gatekeeper checks it. "Open" on a "Received" notification shows a program or script in its folder instead of
 opening it: on Windows by its extension (`exe`, `msi`, `bat`, `cmd`, `scr`, `ps1`, `js`, `lnk`,
 `jar`, …; `desktop/src/files.rs` has the list), on Linux a `.desktop`, `.sh`, `.run`, `.bin`,
 `.AppImage` or `.jar` file or any file with an exec bit. Everything else opens as before.

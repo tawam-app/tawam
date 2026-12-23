@@ -115,6 +115,7 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
 | Android | Generated in Rust, then sealed (AES-256-GCM) with a key that lives in the **Android Keystore** and never leaves it: in StrongBox when the phone has one, else in the phone's regular Keystore (the TEE on most phones) (`DeviceKey.kt`). `filesDir/tawam/identity.json` holds only the certificate and the sealed key (IV, ciphertext, tag), in app-private storage excluded from backup (`android:allowBackup="false"`, data extraction rules). A copy of the file is useless off the phone; code running as Tawam on it can still unseal the key. A plain-text key file from an earlier build is deleted unread and a new identity made (pair again). If the Keystore can't seal or unseal the key, the core doesn't start and the home screen says why: no new identity is made over a key it can't unseal | App-private storage, excluded from backup |
 | Linux | **Secret Service**, else a file with mode `0600`: see below | `$XDG_DATA_HOME/tawam/peers.json`, mode `0600` |
 | Windows | Sealed with **DPAPI** for the current user (`CryptProtectData`, never showing UI). `%LOCALAPPDATA%\Tawam\identity.json` holds only the certificate and the sealed key: useless to other users and on other machines, but any program running as the user can unseal it. A plain-text key file from an earlier build is deleted unread and a new identity made (pair again). If DPAPI can't unseal the key, `tawamd` doesn't start | `%LOCALAPPDATA%\Tawam\peers.json`, in the user's own folder |
+| macOS | The **login Keychain**, one generic-password item per state folder. `~/Library/Application Support/Tawam/identity.json` holds only the certificate. If the Keychain can't be read, no longer has the key, or has a key that doesn't go with the certificate, `tawamd` doesn't start: it never makes a new identity while the old one may still be there. There is no plain-text fallback | `~/Library/Application Support/Tawam/peers.json`, mode `0600` |
 
 On Linux, `tawamd` keeps the key in the **Secret Service** (GNOME Keyring, KWallet, KeePassXC…),
 talking to it over the session bus (`desktop/src/keyring.rs`):
@@ -156,7 +157,10 @@ directory as the trusted peers, deleted on unpair. It's never written to the con
 - `tawamd` listens on UDP 47120 on all interfaces (needed for LAN). Before authentication it only
   speaks the QUIC/TLS handshake; nothing else is reachable.
 - The D-Bus interface is on the **session bus**, so only the logged-in user's processes can use it.
-  It never exposes key material.
+  It never exposes key material. On macOS there is no session bus: `tawamd` serves the same
+  interface on a Unix socket in a directory only this user can enter (mode 0700), and both ends
+  check the peer's user ID. That still admits any other program running as this user, which can
+  already read the clipboard and the files Tawam saves.
 - Files from the phone go to `~/Downloads/Tawam/` (configurable), with names sanitized: no path
   separators, no `..`, no leading dots, length-limited, de-duplicated instead of overwritten.
 - URLs are opened only for `http`, `https` and `mailto` schemes (`core/src/links.rs`), through

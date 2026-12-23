@@ -37,6 +37,12 @@ impl PhoneCore {
         let Some(current) = link.as_ref().filter(|c| c.connected) else {
             bail!("the desktop isn't connected");
         };
+        if current
+            .link
+            .refuses(tawam_core::capabilities::DESKTOP_POWER)
+        {
+            bail!("the desktop doesn't take power requests");
+        }
         let mut msg = v1::DesktopPower::default();
         msg.set_action(action);
         current.link.send(Body::DesktopPower(msg));

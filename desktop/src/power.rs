@@ -1,11 +1,13 @@
 //! Locking and sleeping this desktop for a phone, and which network cards a
 //! magic packet could wake it through (`tawam_core::power` has the rules).
 
+#[cfg(not(target_os = "macos"))]
 use std::process::{Command, Stdio};
 
 use zbus::Connection;
 
 /// Runs a program quietly; whether it worked.
+#[cfg(not(target_os = "macos"))]
 async fn run(program: &'static str, args: &'static [&'static str]) -> bool {
     tokio::task::spawn_blocking(move || {
         let mut command = Command::new(program);
@@ -32,9 +34,17 @@ pub async fn lock(_bus: Option<&Connection>) -> bool {
     run("rundll32.exe", &["user32.dll,LockWorkStation"]).await
 }
 
+/// Locks the screen; whether that worked.
+#[cfg(target_os = "macos")]
+pub async fn lock(_bus: Option<&Connection>) -> bool {
+    tokio::task::spawn_blocking(crate::macos::power::lock)
+        .await
+        .unwrap_or(false)
+}
+
 /// Locks the screen; whether that worked. The desktop's own screen saver
 /// first: `loginctl` can't tell which session a systemd user unit is in.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub async fn lock(bus: Option<&Connection>) -> bool {
     if let Some(bus) = bus {
         for (service, path) in [
@@ -70,7 +80,15 @@ pub async fn sleep() -> bool {
 }
 
 /// Puts the desktop to sleep; whether that worked.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub async fn sleep() -> bool {
+    tokio::task::spawn_blocking(crate::macos::power::sleep)
+        .await
+        .unwrap_or(false)
+}
+
+/// Puts the desktop to sleep; whether that worked.
+#[cfg(target_os = "linux")]
 pub async fn sleep() -> bool {
     run("systemctl", &["suspend"]).await
 }
@@ -92,9 +110,17 @@ pub async fn mac_addresses() -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// This desktop's network cards' addresses.
+#[cfg(target_os = "macos")]
+pub async fn mac_addresses() -> Vec<String> {
+    tokio::task::spawn_blocking(crate::macos::power::mac_addresses)
+        .await
+        .unwrap_or_default()
+}
+
 /// This desktop's network cards' addresses: those with a device behind them,
 /// which leaves out loopback, bridges, VPNs and containers.
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub async fn mac_addresses() -> Vec<String> {
     tokio::task::spawn_blocking(|| {
         let Ok(cards) = std::fs::read_dir("/sys/class/net") else {

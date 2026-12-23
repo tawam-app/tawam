@@ -1,7 +1,8 @@
 //! File drop on Linux: where received files go, picking files to send and
 //! the download folder (the XDG file chooser portal), and opening or showing what arrived. The
 //! transfers themselves are `tawam_core::transfer`. On Windows the same
-//! functions are in `src/windows/files.rs`; gathering what to send is shared.
+//! functions are in `src/windows/files.rs`; on macOS, in `src/macos/files.rs`.
+//! Gathering what to send is shared.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -9,8 +10,10 @@ use std::path::{Path, PathBuf};
 use tawam_core::files::MAX_DEPTH;
 use tawam_core::transfer::LocalFile;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub use self::linux::*;
+#[cfg(target_os = "macos")]
+pub use crate::macos::files::*;
 #[cfg(windows)]
 pub use crate::win::files::*;
 
@@ -61,11 +64,70 @@ const LINUX_PROGRAMS: &[&str] = &[
     "desktop", "sh", "run", "bin", "appimage", "jar", "exe", "msi",
 ];
 
+/// Extensions macOS runs, or hands to something that runs code, when a file
+/// is opened.
+const MACOS_PROGRAMS: &[&str] = &[
+    "app",
+    "command",
+    "pkg",
+    "mpkg",
+    "dmg",
+    "osax",
+    "scpt",
+    "scptd",
+    "workflow",
+    "action",
+    "prefpane",
+    "plugin",
+    "kext",
+    "jar",
+    "sh",
+    "exe",
+    "terminal",
+    "tool",
+    "bash",
+    "zsh",
+    "csh",
+    "ksh",
+    "py",
+    "pl",
+    "rb",
+    "applescript",
+    "xip",
+    "iso",
+    "mobileconfig",
+    "shortcut",
+    // Files that lead somewhere else, a program included.
+    "fileloc",
+    "inetloc",
+    "webloc",
+    "url",
+    "afploc",
+    "ftploc",
+];
+
 /// Whether opening `path` could run it: a program, script or shortcut by its
 /// extension, or, off Windows, a file with an exec bit. "Open" on a
 /// "Received" notification shows such a file in its folder instead.
 pub fn might_run(path: &Path) -> bool {
-    might_run_on(path, cfg!(windows))
+    if cfg!(target_os = "macos") {
+        might_run_macos(path)
+    } else {
+        might_run_on(path, cfg!(windows))
+    }
+}
+
+/// [`might_run`] on macOS: listed extensions, or an exec bit.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn might_run_macos(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
+    let listed = name
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| MACOS_PROGRAMS.iter().any(|p| ext.eq_ignore_ascii_case(p)));
+    listed || has_exec_bit(path)
 }
 
 /// [`might_run`] by Windows' rules or Linux', so tests cover both anywhere.
@@ -134,7 +196,7 @@ fn add(path: &Path, name: String, depth: usize, out: &mut Vec<LocalFile>) -> io:
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod linux {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
@@ -331,7 +393,23 @@ mod linux {
 mod tests {
     use super::*;
 
-    #[cfg(not(windows))]
+    #[test]
+    fn mac_files_that_could_run_something() {
+        for name in [
+            "a.terminal",
+            "a.inetloc",
+            "a.WebLoc",
+            "Setup.pkg",
+            "a.command",
+        ] {
+            assert!(might_run_macos(Path::new(name)), "{name}");
+        }
+        for name in ["photo.jpg", "notes.txt", "terminal", "a.pdf"] {
+            assert!(!might_run_macos(Path::new(name)), "{name}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     #[test]
     fn download_folder_from_user_dirs() {
         use super::linux::download_dir_from;

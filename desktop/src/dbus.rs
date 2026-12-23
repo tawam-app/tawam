@@ -220,6 +220,13 @@ impl DaemonInterface {
         self.daemon.state()
     }
 
+    /// What a connected phone can do; empty while it's away. Apart from
+    /// `GetState`, whose signature must stay: after an update the window can
+    /// meet a tawamd from before it.
+    async fn get_capabilities(&self, id: &str) -> fdo::Result<Vec<String>> {
+        self.daemon.capabilities(id).map_err(to_fdo)
+    }
+
     /// Opens a 2-minute window for one phone to pair.
     async fn start_pairing(&self) -> fdo::Result<Pairing> {
         self.daemon.start_pairing().map_err(to_fdo)
@@ -608,6 +615,7 @@ fn to_fdo(e: DaemonError) -> fdo::Error {
 )]
 pub trait Tawam {
     fn get_state(&self) -> zbus::Result<State>;
+    fn get_capabilities(&self, id: &str) -> zbus::Result<Vec<String>>;
     fn start_pairing(&self) -> zbus::Result<Pairing>;
     fn cancel_pairing(&self) -> zbus::Result<()>;
     fn confirm(&self, id: &str) -> zbus::Result<()>;
@@ -675,11 +683,11 @@ pub async fn serve(daemon: Arc<Daemon>, connection: &Connection) -> zbus::Result
     forward_signals(daemon, connection).await
 }
 
-/// Serves `daemon` on a connection still being built (Windows: one per
-/// client), so a call that comes in as soon as it's up already finds the
+/// Serves `daemon` on a connection still being built (Windows and macOS: one
+/// per client), so a call that comes in as soon as it's up already finds the
 /// object; zbus drops calls to objects not there yet, unanswered. Then
 /// [`forward_signals`] once it's built.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn serve_on(
     builder: zbus::conn::Builder<'_>,
     daemon: Arc<Daemon>,
@@ -696,8 +704,8 @@ pub(crate) async fn forward_signals(
     let server = connection.object_server();
     let iface = server.interface::<_, DaemonInterface>(OBJECT_PATH).await?;
 
-    // Each ends when its connection does: on Windows there's one per
-    // client (`ipc`), and clients come and go.
+    // Each ends when its connection does: on Windows and macOS there's one
+    // per client (`ipc`), and clients come and go.
     let emitter = iface.signal_emitter().clone();
     let mut changes = daemon.subscribe();
     tokio::spawn(async move {

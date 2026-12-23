@@ -98,6 +98,8 @@ pub enum OutboxError {
     NotPaired,
     #[error("too many undelivered messages for this device")]
     Full,
+    #[error("the other device doesn't support that")]
+    Unsupported,
     #[error("couldn't save the outbox: {0}")]
     Io(#[from] std::io::Error),
 }

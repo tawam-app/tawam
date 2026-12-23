@@ -1064,7 +1064,7 @@ async fn receive_one(
     drop(file);
     // Before the rename (the stream moves with the file), so it never has
     // its name unmarked.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     files::mark_from_internet(part).await;
     let path = files::unique_path(dir, rel);
     tokio::fs::rename(part, &path)

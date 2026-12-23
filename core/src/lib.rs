@@ -5,6 +5,7 @@
 //! See `docs/architecture.md`, `docs/protocol.md` and `docs/security.md`.
 
 pub mod battery;
+pub mod capabilities;
 pub mod clipboard;
 pub mod diagnose;
 pub mod discovery;

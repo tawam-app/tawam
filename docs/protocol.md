@@ -168,7 +168,54 @@ message Hello {
 - If the version ranges don't overlap, the side with the newer version sends
   `Error { code: VERSION_MISMATCH }` and both UIs say which side needs updating.
 - **Capabilities** let one side add a feature without a protocol version bump. A feature is used
-  only if both sides list it. Format: `<area>.<feature>/<n>`.
+  only if both sides list it, after the rules below. Format: `<area>.<feature>/<n>`, or
+  `<feature>/<n>` when there's no smaller part. Names are directional: each side lists what it
+  can do.
+- **Empty list.** A peer that sends no capabilities is a build from before them. It is read as a
+  frozen legacy set for its platform: today's Android phone features, or today's Linux/Windows
+  desktop features. macOS and iOS never shipped without capabilities, so an empty list from them
+  grants nothing.
+- **The marker.** New builds always send `capabilities/1`, even when they support no feature, so
+  they are not mistaken for a legacy build. The marker itself grants nothing.
+- **Unknown names** grant nothing. A later build may send names this one does not know; they are
+  ignored.
+- Capabilities are not permission. A user switch or a security check still decides whether a
+  supported feature is used.
+- Before sending a feature message, or offering that action, each side checks the peer supports
+  it. Connection messages (`Hello`, `Ping`, pairing, `Unpair`, `Ack`, …) always go.
+
+Today's names (`core/src/capabilities.rs`):
+
+| Name | Feature |
+| --- | --- |
+| `capabilities/1` | Marker: this build knows about capabilities |
+| `clipboard.text/1` | Clipboard text, both ways |
+| `clipboard.image/1` | Clipboard images, both ways |
+| `clipboard.settings/1` | Clipboard send/receive switches |
+| `files/1` | File drop |
+| `links/1` | Opening a link on the other device |
+| `notify/1` | Notifications, dismiss and action buttons |
+| `notify.reply/1` | Typed reply to a notification |
+| `dnd/1` | Do Not Disturb mirrored |
+| `media.phone/1` | The phone's players on the desktop |
+| `media.desktop/1` | The desktop's players on the phone |
+| `call/1` | The phone's call state |
+| `mirror/1` | Screen mirroring |
+| `mirror.control/1` | Controlling the mirrored screen |
+| `mirror.sound/1` | The mirrored screen's sound |
+| `webcam/1` | The phone as a webcam |
+| `battery/1` | The phone's battery |
+| `phone.ring/1` | Ring the phone to find it |
+| `phone.ringer/1` | The phone's ringer mode |
+| `phone.volume/1` | The phone's media volume |
+| `phone.flashlight/1` | The phone's flashlight |
+| `phone.brightness/1` | The phone's brightness |
+| `phone.dial/1` | A number to call (`tel:` link) |
+| `desktop.power/1` | Lock, sleep or wake the desktop |
+
+Android phones and Linux/Windows desktops send the full list above. A Mac sends what it does so
+far (`MACOS` in that file). An iPhone build for now
+sends only `capabilities/1`.
 
 ### Keep-alive and dead-link detection
 
@@ -431,8 +478,8 @@ The source of truth is [`proto/tawam/v1/tawam.proto`](../proto/tawam/v1/tawam.pr
 - `MediaCommand { player_id, action: PLAY|PAUSE|PLAY_PAUSE|NEXT|PREVIOUS|SEEK, position_ms }`
   (82), either way, only while connected (not outbox-backed: a pause an hour late is wrong). The
   receiver acts only on its own players, and only while it shares them.
-- No capability: a build without media control ignores these messages (an unknown body is
-  skipped), so an older desktop just doesn't pause.
+- Gated on `media.phone/1`, `media.desktop/1` and `call/1`. A build that does not list them is
+  not sent these messages. An older build that ignores an unknown body still just doesn't pause.
 - Rules: `core/src/media_control.rs`.
 
 ## Errors

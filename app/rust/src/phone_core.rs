@@ -19,6 +19,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{bail, Context};
 use tawam_core::battery;
+use tawam_core::capabilities;
 use tawam_core::clipboard::{self, Bulk, Clip, ClipboardSync};
 use tawam_core::diagnose::Facts;
 use tawam_core::discovery::{canonical_addr, format_addr, parse_manual_address, Browser};
@@ -417,6 +418,9 @@ impl PhoneCore {
     pub fn send_files(&self, files: Vec<LocalFile>) -> anyhow::Result<usize> {
         let link = self.lock_link();
         let current = link.as_ref().context("pair Tawam with a desktop first")?;
+        if current.link.refuses(capabilities::FILES) {
+            bail!("the desktop doesn't take files");
+        }
         let count = files.len();
         let ids = current.files.send(files);
         self.log(format!("sending {count} file(s)"));
@@ -583,6 +587,15 @@ impl PhoneCore {
         let Some(current) = link.as_ref() else {
             return ClipboardSend::NotPaired;
         };
+        if current.connected {
+            let cap = match &clip {
+                Clip::Text(_) => capabilities::CLIPBOARD_TEXT,
+                Clip::Image(_) => capabilities::CLIPBOARD_IMAGE,
+            };
+            if current.link.refuses(cap) {
+                return ClipboardSend::Skipped;
+            }
+        }
         let mut sync = self.clipboard.lock().expect("lock");
         match sync.copied(clip, current.connected, explicit) {
             Some(clip) => {
@@ -604,6 +617,9 @@ impl PhoneCore {
         let Some(current) = link.as_ref() else {
             return LinkSend::NotPaired;
         };
+        if current.link.refuses(capabilities::LINKS) {
+            return LinkSend::Failed;
+        }
         let body = Body::OpenUrl(v1::OpenUrl {
             url,
             sent_at_ms: unix_ms(),
@@ -1259,9 +1275,23 @@ impl PhoneCore {
                     tokio::spawn(async move {
                         match clipboard::read_bulk(stream).await {
                             Some(Bulk::Image(image, manual)) => {
-                                self.clipboard_received(Clip::Image(image), manual);
+                                if self
+                                    .lock_link()
+                                    .as_ref()
+                                    .is_some_and(|c| !c.link.refuses(capabilities::CLIPBOARD_IMAGE))
+                                {
+                                    self.clipboard_received(Clip::Image(image), manual);
+                                }
                             }
-                            Some(Bulk::File(header, stream)) => files.header(header, stream),
+                            Some(Bulk::File(header, stream)) => {
+                                if self
+                                    .lock_link()
+                                    .as_ref()
+                                    .is_some_and(|c| !c.link.refuses(capabilities::FILES))
+                                {
+                                    files.header(header, stream);
+                                }
+                            }
                             // The desktop doesn't send media.
                             Some(Bulk::Media(..)) | None => {}
                         }
