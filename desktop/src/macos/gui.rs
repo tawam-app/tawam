@@ -15,12 +15,12 @@ pub fn has_bundle() -> bool {
 }
 
 static STARTED: AtomicBool = AtomicBool::new(false);
-static MAIN: OnceLock<()> = OnceLock::new();
+/// Where [`off_main`] runs things.
+static RUNTIME: OnceLock<tokio::runtime::Handle> = OnceLock::new();
 
 /// Marks that the AppKit run loop is about to run on this thread.
 pub fn mark_running() {
     STARTED.store(true, Ordering::SeqCst);
-    let _ = MAIN.set(());
 }
 
 /// Whether [`run`] is on the main thread.
@@ -66,7 +66,34 @@ pub fn stop() {
     });
 }
 
-/// Runs `f` on the main thread and waits. Fails if the run loop isn't up.
+/// Remembers the daemon's runtime. Call from inside it, before anything the
+/// user can click exists.
+pub fn use_runtime() {
+    let _ = RUNTIME.set(tokio::runtime::Handle::current());
+}
+
+/// Runs `f`, what a click asked for, on the daemon's runtime. AppKit calls us
+/// on the main thread, which is outside it: a `tokio::spawn` there panics,
+/// and anything slow would hold up the menu bar.
+pub fn off_main(f: impl FnOnce() + Send + 'static) {
+    if let Some(runtime) = RUNTIME.get() {
+        runtime.spawn_blocking(f);
+    }
+}
+
+/// Runs `f` on the main thread, later. Nothing happens without a run loop.
+pub fn later(f: impl FnOnce(MainThreadMarker) + Send + 'static) {
+    if running() {
+        dispatch2::DispatchQueue::main().exec_async(move || {
+            if let Some(mtm) = MainThreadMarker::new() {
+                f(mtm);
+            }
+        });
+    }
+}
+
+/// Runs `f` on the main thread and waits, so never call it with a lock held
+/// that the main thread takes too. Fails if the run loop isn't up.
 pub fn on_main<T: Send + 'static>(
     f: impl FnOnce(MainThreadMarker) -> T + Send + 'static,
 ) -> Option<T> {
@@ -82,4 +109,22 @@ pub fn on_main<T: Send + 'static>(
         let _ = tx.send(result);
     });
     rx.recv().ok().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A click arrives on a thread outside the runtime, and what it starts
+    /// spawns tasks.
+    #[test]
+    fn clicks_can_spawn_tasks() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+        runtime.block_on(async { use_runtime() });
+        let (tx, rx) = std::sync::mpsc::channel();
+        off_main(move || {
+            tokio::spawn(async move { tx.send(()).unwrap() });
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    }
 }

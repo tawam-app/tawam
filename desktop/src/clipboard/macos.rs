@@ -9,6 +9,7 @@
 //! Echo prevention as on the other platforms: what we set carries a private
 //! type ([`MARKER`]), and repeats are dropped by hash.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -33,50 +34,96 @@ const TRANSIENT: &str = "org.nspasteboard.TransientType";
 const POLL: Duration = Duration::from_millis(250);
 
 pub struct Clipboard {
-    recent: Arc<Recent>,
-    pending: Arc<Mutex<Option<Clip>>>,
+    shared: Arc<Shared>,
+}
+
+struct Shared {
+    recent: Recent,
+    pending: Mutex<Option<Clip>>,
+    /// Whether copies are to be reported. macOS may ask the user, or show
+    /// them, when an app reads the pasteboard, so it's left alone otherwise.
+    reporting: AtomicBool,
+    /// Held while the pasteboard is used, by one thread at a time.
+    counts: Mutex<Counts>,
+    on_change: OnChange,
+}
+
+/// `changeCount`s dealt with.
+struct Counts {
+    /// The last copy noticed, reported or not.
+    seen: isize,
+    /// The copy `recent` holds; `None` before the first read.
+    read: Option<isize>,
 }
 
 impl Clipboard {
     pub(super) fn watch(on_change: OnChange) -> Result<Self, String> {
-        let recent = Arc::new(Recent::default());
-        let pending = Arc::new(Mutex::new(None));
-        // What's there at startup is remembered, not reported.
-        read_now(&recent, &on_change, true);
-        {
-            let recent = recent.clone();
-            let pending = pending.clone();
-            std::thread::Builder::new()
-                .name("clipboard".into())
-                .spawn(move || watch_loop(recent, pending, on_change))
-                .map_err(|e| e.to_string())?;
-        }
-        Ok(Self { recent, pending })
+        let shared = Arc::new(Shared {
+            recent: Recent::default(),
+            pending: Mutex::new(None),
+            reporting: AtomicBool::new(false),
+            // What's there at startup isn't a copy to report.
+            counts: Mutex::new(Counts {
+                seen: change_count(),
+                read: None,
+            }),
+            on_change,
+        });
+        let watched = shared.clone();
+        std::thread::Builder::new()
+            .name("clipboard".into())
+            .spawn(move || watch_loop(&watched))
+            .map_err(|e| e.to_string())?;
+        Ok(Self { shared })
     }
 
+    /// Read now if the watcher hasn't.
     pub(super) fn current(&self) -> Option<Clip> {
-        self.recent.current()
+        let mut counts = self.shared.counts.lock().unwrap();
+        let now = change_count();
+        if counts.read != Some(now) {
+            let new = counts.seen != now && self.shared.reporting.load(Ordering::Relaxed);
+            *counts = Counts {
+                seen: now,
+                read: Some(now),
+            };
+            read_now(&self.shared, !new);
+        }
+        self.shared.recent.current()
     }
 
     pub(super) fn set(&self, clip: Clip) {
-        *self.pending.lock().unwrap() = Some(clip);
+        *self.shared.pending.lock().unwrap() = Some(clip);
+    }
+
+    pub(super) fn report(&self, on: bool) {
+        self.shared.reporting.store(on, Ordering::Relaxed);
     }
 }
 
-fn watch_loop(recent: Arc<Recent>, pending: Arc<Mutex<Option<Clip>>>, on_change: OnChange) {
-    let mut last = change_count();
+fn watch_loop(shared: &Shared) {
     loop {
         std::thread::sleep(POLL);
-        if let Some(clip) = pending.lock().unwrap().take() {
+        let pending = shared.pending.lock().unwrap().take();
+        let mut counts = shared.counts.lock().unwrap();
+        if let Some(clip) = pending {
             write_clip(&clip);
-            last = change_count();
-            note_own(&recent, &clip);
+            let now = change_count();
+            *counts = Counts {
+                seen: now,
+                read: Some(now),
+            };
+            note_own(&shared.recent, &clip);
             continue;
         }
         let now = change_count();
-        if now != last {
-            last = now;
-            read_now(&recent, &on_change, false);
+        if now != counts.seen {
+            counts.seen = now;
+            // Copies made while reporting is off are never sent later.
+            if shared.reporting.load(Ordering::Relaxed) {
+                counts.read = Some(now);
+                read_now(shared, false);
+            }
         }
     }
 }
@@ -85,7 +132,8 @@ fn change_count() -> isize {
     autoreleasepool(|_| NSPasteboard::generalPasteboard().changeCount())
 }
 
-fn read_now(recent: &Recent, on_change: &OnChange, initial: bool) {
+fn read_now(shared: &Shared, initial: bool) {
+    let (recent, on_change) = (&shared.recent, &shared.on_change);
     autoreleasepool(|_| {
         let pasteboard = NSPasteboard::generalPasteboard();
         let types = type_names(&pasteboard);

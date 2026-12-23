@@ -21,7 +21,14 @@ enum LaunchConfig {
 
   /// A small window of its own (reply, send a link, call): it quits when
   /// closed, where the main window only hides.
-  static var isSmallWindow: Bool { !parsed.dart.isEmpty }
+  static var isSmallWindow: Bool { isSmallWindow(parsed.dart) }
+
+  /// The forms `main.dart` opens small windows for. Anything else opens the
+  /// main window, whatever arguments came with it.
+  static func isSmallWindow(_ dart: [String]) -> Bool {
+    (dart.count == 2 && dart[0].hasPrefix("--"))
+      || (dart.count == 1 && dart[0].lowercased().hasPrefix("tel:"))
+  }
 
   /// Sets TAWAM_STATE and TAWAM_PORT before Rust reads them. Safe to call
   /// more than once.

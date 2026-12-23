@@ -24,15 +24,9 @@ class MainFlutterWindow: NSWindow {
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     flutterViewController.view.addSubview(drop)
-    // The window is also a destination so a drag still lands if the overlay
-    // lets hits through to Flutter.
-    registerForDraggedTypes([.fileURL])
-    dropChannel = drop.channel
 
     super.awakeFromNib()
   }
-
-  private var dropChannel: FlutterMethodChannel?
 
   /// Hide rather than destroy, so Open Tawam can show the same window. A
   /// small window (reply, send a link, call) closes for good.
@@ -42,31 +36,5 @@ class MainFlutterWindow: NSWindow {
     } else {
       orderOut(nil)
     }
-  }
-
-  func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    dropChannel?.invokeMethod("enter", arguments: nil)
-    return .copy
-  }
-
-  func draggingExited(_ sender: NSDraggingInfo?) {
-    dropChannel?.invokeMethod("leave", arguments: nil)
-  }
-
-  func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    true
-  }
-
-  func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    dropChannel?.invokeMethod("leave", arguments: nil)
-    let urls =
-      sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [
-        .urlReadingFileURLsOnly: true
-      ]) as? [URL] ?? []
-    let paths = urls.map(\.path).filter { !$0.isEmpty }
-    if !paths.isEmpty {
-      dropChannel?.invokeMethod("drop", arguments: paths)
-    }
-    return !paths.isEmpty
   }
 }

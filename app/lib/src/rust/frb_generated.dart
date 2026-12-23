@@ -3878,8 +3878,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PairedPhone dco_decode_paired_phone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 12)
+      throw Exception('unexpected arr length: expect 12 but see ${arr.length}');
     return PairedPhone(
       id: dco_decode_String(arr[0]),
       shortId: dco_decode_String(arr[1]),
@@ -3891,6 +3891,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       battery: dco_decode_opt_box_autoadd_u_8(arr[7]),
       charging: dco_decode_bool(arr[8]),
       controls: dco_decode_opt_box_autoadd_phone_controls_state(arr[9]),
+      canMirror: dco_decode_bool(arr[10]),
+      canWebcam: dco_decode_bool(arr[11]),
     );
   }
 
@@ -3914,8 +3916,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     if (arr.length != 6)
       throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return PhoneControlsState(
-      ringer: dco_decode_String(arr[0]),
-      mediaVolume: dco_decode_u_8(arr[1]),
+      ringer: dco_decode_opt_String(arr[0]),
+      mediaVolume: dco_decode_opt_box_autoadd_u_8(arr[1]),
       torchAvailable: dco_decode_bool(arr[2]),
       torch: dco_decode_bool(arr[3]),
       brightness: dco_decode_opt_box_autoadd_u_8(arr[4]),
@@ -4607,6 +4609,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_controls = sse_decode_opt_box_autoadd_phone_controls_state(
       deserializer,
     );
+    var var_canMirror = sse_decode_bool(deserializer);
+    var var_canWebcam = sse_decode_bool(deserializer);
     return PairedPhone(
       id: var_id,
       shortId: var_shortId,
@@ -4618,6 +4622,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       battery: var_battery,
       charging: var_charging,
       controls: var_controls,
+      canMirror: var_canMirror,
+      canWebcam: var_canWebcam,
     );
   }
 
@@ -4639,8 +4645,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseDeserializer deserializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_ringer = sse_decode_String(deserializer);
-    var var_mediaVolume = sse_decode_u_8(deserializer);
+    var var_ringer = sse_decode_opt_String(deserializer);
+    var var_mediaVolume = sse_decode_opt_box_autoadd_u_8(deserializer);
     var var_torchAvailable = sse_decode_bool(deserializer);
     var var_torch = sse_decode_bool(deserializer);
     var var_brightness = sse_decode_opt_box_autoadd_u_8(deserializer);
@@ -5316,6 +5322,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_8(self.battery, serializer);
     sse_encode_bool(self.charging, serializer);
     sse_encode_opt_box_autoadd_phone_controls_state(self.controls, serializer);
+    sse_encode_bool(self.canMirror, serializer);
+    sse_encode_bool(self.canWebcam, serializer);
   }
 
   @protected
@@ -5332,8 +5340,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     SseSerializer serializer,
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_String(self.ringer, serializer);
-    sse_encode_u_8(self.mediaVolume, serializer);
+    sse_encode_opt_String(self.ringer, serializer);
+    sse_encode_opt_box_autoadd_u_8(self.mediaVolume, serializer);
     sse_encode_bool(self.torchAvailable, serializer);
     sse_encode_bool(self.torch, serializer);
     sse_encode_opt_box_autoadd_u_8(self.brightness, serializer);

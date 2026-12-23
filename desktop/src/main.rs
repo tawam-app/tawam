@@ -165,6 +165,8 @@ fn macos_main() -> ExitCode {
 }
 
 async fn async_main() -> Result<(), Exit> {
+    #[cfg(target_os = "macos")]
+    tawam_desktop::macos_gui::use_runtime();
     if std::env::args().nth(1).as_deref() == Some("send") {
         send(std::env::args().skip(2).collect())
             .await

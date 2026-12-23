@@ -148,6 +148,15 @@ impl Clipboard {
         }
     }
 
+    /// Whether copies are to go to `on_change`; off at first on macOS, where
+    /// reading them for nothing may bother the user. The other backends always
+    /// report, and the daemon drops what isn't wanted.
+    #[cfg(target_os = "macos")]
+    pub fn report(&self, on: bool) {
+        let Self::Macos(c) = self;
+        c.report(on);
+    }
+
     /// Which backend, for the log: "ext data-control", "X11"…
     pub fn kind(&self) -> &'static str {
         match self {

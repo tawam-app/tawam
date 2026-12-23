@@ -42,6 +42,8 @@ const noMedia = MirrorState(
 );
 
 const pixel = PairedPhone(
+  canMirror: true,
+  canWebcam: true,
   charging: false,
   id: 'aa',
   shortId: 'PHON-EIDA-BCDE-FGHI',
@@ -52,6 +54,8 @@ const pixel = PairedPhone(
 );
 
 final galaxy = PairedPhone(
+  canMirror: true,
+  canWebcam: true,
   charging: false,
   id: 'bb',
   shortId: 'GALA-XYAB-CDEF-GHIJ',
@@ -65,6 +69,8 @@ final galaxy = PairedPhone(
 );
 
 const newPhone = PairedPhone(
+  canMirror: true,
+  canWebcam: true,
   charging: false,
   id: 'cc',
   shortId: 'NEWP-HONE-ABCD-EFGH',
@@ -94,6 +100,8 @@ DesktopState desktopState({
 
 /// [pixel], with its controls: ringing to be found, or not.
 PairedPhone pixelWithControls({bool ringing = false}) => PairedPhone(
+  canMirror: true,
+  canWebcam: true,
   charging: false,
   id: 'aa',
   shortId: 'PHON-EIDA-BCDE-FGHI',

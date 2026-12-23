@@ -21,9 +21,9 @@ use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
     UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
     UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier,
-    UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSound, UNTextInputNotificationAction, UNTextInputNotificationResponse,
-    UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNNotificationInterruptionLevel, UNNotificationPresentationOptions, UNNotificationRequest,
+    UNNotificationResponse, UNNotificationSound, UNTextInputNotificationAction,
+    UNTextInputNotificationResponse, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use tawam_core::identity::DeviceId;
 use tawam_core::notifications::clamp;
@@ -40,6 +40,8 @@ const REPLY: &str = "reply";
 const BUTTON: &str = "button:";
 const LOCAL: &str = "local:";
 const MAX_SHOWN: usize = 300;
+/// Tawam's own notifications kept, the oldest going first.
+const MAX_LOCAL: usize = 50;
 
 /// What the user did with a phone's notification on this desktop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,17 +103,13 @@ struct Shown {
     peer: DeviceId,
     key: String,
     reply_action_id: String,
-    acted: bool,
-}
-
-struct LocalShown {
-    tag: u64,
 }
 
 #[derive(Default)]
 struct Board {
     shown: Vec<Shown>,
-    local: Vec<LocalShown>,
+    /// Tawam's own, by tag, oldest first.
+    local: Vec<u64>,
     next: u64,
 }
 
@@ -212,10 +210,17 @@ impl Notifier {
     }
 }
 
+fn local_id(tag: u64) -> String {
+    format!("local-{tag}")
+}
+
 fn setup_center() {
     let center = UNUserNotificationCenter::currentNotificationCenter();
     let delegate = DELEGATE.get_or_init(NotifyDelegate::new);
     center.setDelegate(Some(ProtocolObject::from_ref(&**delegate)));
+    // Ones an earlier run left behind: nothing ties them to a phone's any
+    // more, and their ids are about to be used again.
+    center.removeAllDeliveredNotifications();
     let options = UNAuthorizationOptions::Alert
         | UNAuthorizationOptions::Sound
         | UNAuthorizationOptions::Badge;
@@ -263,8 +268,10 @@ fn show_phone(
     if !clamp(&mut n) {
         return;
     }
+    // `gui::on_main` waits for the main thread, which takes this lock when the
+    // user clicks: never call it with the board locked.
     let id = {
-        let mut board = board.lock().expect("lock");
+        let board = &mut *board.lock().expect("lock");
         if let Some(shown) = board
             .shown
             .iter()
@@ -284,20 +291,21 @@ fn show_phone(
         .iter()
         .map(|a| (format!("{BUTTON}{}", a.id), a.title.clone()))
         .collect();
+    // Known before it's on screen, so a quick click finds it.
+    let old = {
+        let mut board = board.lock().expect("lock");
+        board.shown.retain(|s| s.id != id);
+        let old = (board.shown.len() >= MAX_SHOWN).then(|| board.shown.remove(0).id);
+        board.shown.push(Shown {
+            id: id.clone(),
+            peer,
+            key: n.key,
+            reply_action_id: n.reply_action_id,
+        });
+        old
+    };
+    remove_ids(old.as_slice());
     post(&id, &title, &subtitle, &text, &actions, reply, n.silent);
-    let mut board = board.lock().expect("lock");
-    board.shown.retain(|s| s.id != id);
-    if board.shown.len() >= MAX_SHOWN {
-        let old = board.shown.remove(0);
-        remove_ids(&[old.id]);
-    }
-    board.shown.push(Shown {
-        id,
-        peer,
-        key: n.key,
-        reply_action_id: n.reply_action_id,
-        acted: false,
-    });
 }
 
 fn show_local(
@@ -307,35 +315,42 @@ fn show_local(
     body: &str,
     actions: &[(String, String)],
 ) {
-    let id = format!("local-{tag}");
+    // "default" is clicking the notification itself, not a button.
     let mapped: Vec<(String, String)> = actions
         .iter()
+        .filter(|(k, _)| k != "default")
         .map(|(k, l)| (format!("{LOCAL}{k}"), l.clone()))
         .collect();
-    post(&id, summary, "Tawam", body, &mapped, false, false);
-    let mut board = board.lock().expect("lock");
-    board.local.retain(|s| s.tag != tag);
-    board.local.push(LocalShown { tag });
-    let _ = id;
+    let old = {
+        let mut board = board.lock().expect("lock");
+        board.local.retain(|t| *t != tag);
+        let old = (board.local.len() >= MAX_LOCAL).then(|| local_id(board.local.remove(0)));
+        board.local.push(tag);
+        old
+    };
+    remove_ids(old.as_slice());
+    post(&local_id(tag), summary, "", body, &mapped, false, false);
 }
 
 fn close_phone(board: &Arc<Mutex<Board>>, peer: DeviceId, key: &str) {
-    let mut board = board.lock().expect("lock");
-    if let Some(i) = board
-        .shown
-        .iter()
-        .position(|s| s.peer == peer && s.key == key)
-    {
-        let shown = board.shown.remove(i);
-        remove_ids(&[shown.id]);
-    }
+    let gone = {
+        let mut board = board.lock().expect("lock");
+        let i = board
+            .shown
+            .iter()
+            .position(|s| s.peer == peer && s.key == key);
+        i.map(|i| board.shown.remove(i).id)
+    };
+    remove_ids(gone.as_slice());
 }
 
 fn close_all(board: &Arc<Mutex<Board>>, peer: DeviceId) {
-    let mut board = board.lock().expect("lock");
-    let (gone, kept): (Vec<_>, Vec<_>) = board.shown.drain(..).partition(|s| s.peer == peer);
-    board.shown = kept;
-    let ids: Vec<String> = gone.into_iter().map(|s| s.id).collect();
+    let ids: Vec<String> = {
+        let mut board = board.lock().expect("lock");
+        let (gone, kept): (Vec<_>, Vec<_>) = board.shown.drain(..).partition(|s| s.peer == peer);
+        board.shown = kept;
+        gone.into_iter().map(|s| s.id).collect()
+    };
     remove_ids(&ids);
 }
 
@@ -370,7 +385,10 @@ fn post(
         content.setSubtitle(&NSString::from_str(&subtitle));
         content.setBody(&NSString::from_str(&body));
         content.setCategoryIdentifier(&NSString::from_str(&id));
-        if !silent {
+        if silent {
+            // Straight to Notification Center, as on the other desktops.
+            content.setInterruptionLevel(UNNotificationInterruptionLevel::Passive);
+        } else {
             content.setSound(Some(&UNNotificationSound::defaultSound()));
         }
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
@@ -473,63 +491,86 @@ fn remove_ids(ids: &[String]) {
 
 fn handle_response(response: &UNNotificationResponse) {
     let id = response.notification().request().identifier().to_string();
+    // SAFETY: UserNotifications constants, valid for the process.
+    let (default, dismiss) = unsafe {
+        (
+            UNNotificationDefaultActionIdentifier,
+            UNNotificationDismissActionIdentifier,
+        )
+    };
     let action = response.actionIdentifier().to_string();
+    let picked = if action == default.to_string() {
+        Picked::Itself
+    } else if action == dismiss.to_string() {
+        Picked::Dismissed
+    } else if action == REPLY {
+        let text = response
+            .downcast_ref::<UNTextInputNotificationResponse>()
+            .map(|r| r.userText().to_string());
+        Picked::Reply(text.unwrap_or_default())
+    } else {
+        Picked::Button(action)
+    };
     let Some(board) = BOARD.get() else {
         return;
     };
-    let Some(on_event) = ON_EVENT.get() else {
-        return;
-    };
+    let event = respond(&mut board.lock().expect("lock"), &id, picked);
+    if id.starts_with("local-") {
+        // Answered once, then gone.
+        forget_category(&id);
+    }
+    if let (Some(event), Some(on_event)) = (event, ON_EVENT.get()) {
+        gui::off_main(move || on_event(event));
+    }
+}
+
+/// What the user did with a notification. macOS takes it off the screen after
+/// any of these.
+enum Picked {
+    /// Clicked it, not one of its buttons.
+    Itself,
+    Dismissed,
+    Reply(String),
+    Button(String),
+}
+
+/// What `picked` on notification `id` means for the daemon, if anything.
+fn respond(board: &mut Board, id: &str, picked: Picked) -> Option<Event> {
     if let Some(tag) = id.strip_prefix("local-").and_then(|s| s.parse().ok()) {
-        let key = action.strip_prefix(LOCAL).unwrap_or("default");
-        on_event(Event::Local {
+        board.local.retain(|t| *t != tag);
+        let action = match &picked {
+            Picked::Itself => "default",
+            Picked::Button(button) => button.strip_prefix(LOCAL)?,
+            Picked::Dismissed | Picked::Reply(_) => return None,
+        };
+        return Some(Event::Local {
             tag,
-            action: key.to_string(),
+            action: action.to_string(),
         });
-        return;
     }
-    let mut board = board.lock().expect("lock");
-    let Some(i) = board.shown.iter().position(|s| s.id == id) else {
-        return;
-    };
-    if action == unsafe { UNNotificationDismissActionIdentifier }.to_string() {
-        let shown = board.shown.remove(i);
-        if !shown.acted {
-            on_event(Event::Dismissed {
-                peer: shown.peer,
-                key: shown.key,
-            });
+    let i = board.shown.iter().position(|s| s.id == id)?;
+    let shown = &board.shown[i];
+    let (peer, key) = (shown.peer, shown.key.clone());
+    match picked {
+        // Kept on the phone: it updates or removes its own.
+        Picked::Itself => None,
+        Picked::Dismissed => {
+            board.shown.remove(i);
+            Some(Event::Dismissed { peer, key })
         }
-        return;
-    }
-    if action == unsafe { UNNotificationDefaultActionIdentifier }.to_string() {
-        return;
-    }
-    if action == REPLY {
-        let text = response
-            .downcast_ref::<UNTextInputNotificationResponse>()
-            .map(|r| r.userText().to_string())
-            .unwrap_or_default();
-        let shown = &mut board.shown[i];
-        shown.acted = true;
-        if !shown.reply_action_id.is_empty() && !text.is_empty() {
-            on_event(Event::Replied {
-                peer: shown.peer,
-                key: shown.key.clone(),
+        Picked::Reply(text) => {
+            (!shown.reply_action_id.is_empty() && !text.trim().is_empty()).then(|| Event::Replied {
+                peer,
+                key,
                 action_id: shown.reply_action_id.clone(),
                 text,
-            });
+            })
         }
-        return;
-    }
-    if let Some(action_id) = action.strip_prefix(BUTTON) {
-        let shown = &mut board.shown[i];
-        shown.acted = true;
-        on_event(Event::Action {
-            peer: shown.peer,
-            key: shown.key.clone(),
-            action_id: action_id.to_string(),
-        });
+        Picked::Button(button) => Some(Event::Action {
+            peer,
+            key,
+            action_id: button.strip_prefix(BUTTON)?.to_string(),
+        }),
     }
 }
 
@@ -596,6 +637,68 @@ mod tests {
         assert_eq!(display_text(&n), ("Messages".into(), "Hello".into()));
         n.title = "Ada".into();
         assert_eq!(display_text(&n), ("Ada".into(), "Hello".into()));
+    }
+
+    fn board() -> Board {
+        Board {
+            shown: vec![Shown {
+                id: "n1".into(),
+                peer: DeviceId::from_spki(b"phone"),
+                key: "k".into(),
+                reply_action_id: "r".into(),
+            }],
+            local: vec![4],
+            next: 1,
+        }
+    }
+
+    #[test]
+    fn dismissing_our_own_is_not_a_click() {
+        assert_eq!(respond(&mut board(), "local-4", Picked::Dismissed), None);
+        let clicked = Event::Local {
+            tag: 4,
+            action: "default".into(),
+        };
+        assert_eq!(
+            respond(&mut board(), "local-4", Picked::Itself),
+            Some(clicked)
+        );
+        let open = Event::Local {
+            tag: 4,
+            action: "open".into(),
+        };
+        let button = Picked::Button("local:open".into());
+        assert_eq!(respond(&mut board(), "local-4", button), Some(open));
+    }
+
+    #[test]
+    fn a_phones_notification_is_answered_or_dismissed() {
+        let (peer, key) = (DeviceId::from_spki(b"phone"), "k".to_string());
+        let mut b = board();
+        assert_eq!(respond(&mut b, "n1", Picked::Itself), None);
+        assert_eq!(respond(&mut b, "n1", Picked::Reply(" ".into())), None);
+        assert_eq!(
+            respond(&mut b, "n1", Picked::Reply("hi".into())),
+            Some(Event::Replied {
+                peer,
+                key: key.clone(),
+                action_id: "r".into(),
+                text: "hi".into()
+            })
+        );
+        assert_eq!(
+            respond(&mut b, "n1", Picked::Button("button:2".into())),
+            Some(Event::Action {
+                peer,
+                key: key.clone(),
+                action_id: "2".into()
+            })
+        );
+        assert_eq!(
+            respond(&mut b, "n1", Picked::Dismissed),
+            Some(Event::Dismissed { peer, key })
+        );
+        assert_eq!(respond(&mut b, "n1", Picked::Dismissed), None);
     }
 
     #[test]

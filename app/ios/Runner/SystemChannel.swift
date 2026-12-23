@@ -32,6 +32,36 @@ enum SystemChannel {
       result(nil)
     case "shareText":
       share(call.arguments, result: result)
+    case "sendClipboard":
+      present(or: result, fallback: "Nothing to send") {
+        PhoneClipboard.shared.sendFromPasteboard(from: $0) { message in
+          result(message)
+        }
+      }
+    case "pickAndSendFiles":
+      present(or: result, fallback: "Nothing to send") {
+        PhoneFiles.shared.pickAndSend(from: $0) { message in
+          result(message)
+        }
+      }
+    case "sendLink":
+      if let text = call.arguments as? String {
+        result(Int(PhoneLinks.shared.send(text)))
+      } else {
+        result(2)
+      }
+    case "cancelTransfer":
+      if let id = call.arguments as? String {
+        PhoneFiles.shared.cancel(id)
+      }
+      result(nil)
+    case "receivedFiles":
+      result(PhoneFiles.shared.receivedFiles())
+    case "shareFile":
+      if let path = call.arguments as? String {
+        present { PhoneFiles.shared.shareOrOpen(path: path, from: $0) }
+      }
+      result(nil)
     // Not built on iPhone yet, or Android-only: succeed with nothing.
     case "requestNotificationPermission",
       "hasNotificationPermission",
@@ -52,12 +82,35 @@ enum SystemChannel {
       "openAccessibilitySettings",
       "mayRestrictSettings",
       "hasMakerSettings",
-      "openMakerSettings",
-      "sendClipboard",
-      "pickAndSendFiles":
+      "openMakerSettings":
       result(nil)
     default:
       result(nil)
+    }
+  }
+
+  private static func present(_ body: @escaping (UIViewController) -> Void) {
+    present(or: nil, fallback: nil, body)
+  }
+
+  /// Runs `body` with the root view controller. If there isn't one, answers
+  /// `result` with `fallback` so Dart isn't left waiting.
+  private static func present(
+    or result: FlutterResult?,
+    fallback: String?,
+    _ body: @escaping (UIViewController) -> Void
+  ) {
+    DispatchQueue.main.async {
+      let root = UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows)
+        .first { $0.isKeyWindow }?
+        .rootViewController?.topmost
+      if let root {
+        body(root)
+      } else {
+        result?(fallback)
+      }
     }
   }
 

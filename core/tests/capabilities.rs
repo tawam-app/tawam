@@ -193,7 +193,7 @@ async fn new_phone_and_old_desktop_keep_clipboard() {
 #[tokio::test]
 async fn marker_only_phone_is_not_legacy() {
     let mut pair = Pair::connect(
-        local("iPhone", Platform::Ios, Some(capabilities::ios())),
+        local("iPhone", Platform::Ios, Some(vec![MARKER.into()])),
         local("Desk", Platform::Linux, None),
     )
     .await;
@@ -203,6 +203,22 @@ async fn marker_only_phone_is_not_legacy() {
     let caps = pair.hub.peer_capabilities(&peer);
     assert_eq!(caps, [MARKER]);
     assert!(!pair.hub.supports(&peer, capabilities::NOTIFY));
+    assert!(!pair.hub.supports(&peer, capabilities::BATTERY));
+    assert!(!pair.hub.supports(&peer, capabilities::PHONE_RINGER));
+}
+
+#[tokio::test]
+async fn iphone_clipboard_and_files_reach_the_desktop() {
+    let mut pair = Pair::connect(
+        local("iPhone", Platform::Ios, Some(capabilities::ios())),
+        local("Desk", Platform::Linux, None),
+    )
+    .await;
+    assert!(pair.link.supports(capabilities::CLIPBOARD_TEXT));
+    assert!(pair.link.supports(capabilities::FILES));
+    assert!(pair.link.supports(capabilities::LINKS));
+    assert!(!pair.link.supports(capabilities::NOTIFY));
+    assert!(clipboard_reaches_desktop(&mut pair, "from iphone").await);
 }
 
 #[tokio::test]
@@ -240,7 +256,7 @@ async fn unknown_names_grant_nothing_but_known_ones_work() {
 #[tokio::test]
 async fn unsupported_clipboard_is_not_sent_from_the_desktop() {
     let mut pair = Pair::connect(
-        local("iPhone", Platform::Ios, Some(capabilities::ios())),
+        local("iPhone", Platform::Ios, Some(vec![MARKER.into()])),
         local("Desk", Platform::Linux, None),
     )
     .await;
@@ -257,7 +273,7 @@ async fn unsupported_clipboard_is_not_sent_from_the_desktop() {
 #[tokio::test]
 async fn a_phone_that_is_away_refuses_nothing() {
     let pair = Pair::connect(
-        local("iPhone", Platform::Ios, Some(capabilities::ios())),
+        local("iPhone", Platform::Ios, Some(vec![MARKER.into()])),
         local("Desk", Platform::Linux, None),
     )
     .await;

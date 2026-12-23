@@ -1,7 +1,7 @@
 //! The desktop's power, the phone's side: asks it to lock or sleep, and wakes
 //! it with a magic packet. `tawam_core::power` keeps the rules.
 
-#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 
 use std::net::{Ipv4Addr, UdpSocket};
 use std::sync::atomic::Ordering;
@@ -24,7 +24,7 @@ impl PhoneCore {
                 self.log(format!("couldn't keep the desktop's addresses: {e}"));
             }
         }
-        let can_wake = !self.settings().wake_macs.is_empty();
+        let can_wake = !self.settings().wake_macs.is_empty() && wake_broadcast_available();
         STATE.send_modify(|state| {
             state.desktop_power = msg.allowed;
             state.can_wake_desktop = can_wake;
@@ -56,21 +56,48 @@ impl PhoneCore {
         if macs.is_empty() {
             bail!("the desktop hasn't said how to wake it yet");
         }
-        let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).context("opening a socket")?;
-        socket.set_broadcast(true).context("allowing broadcast")?;
-        let mut sent = false;
-        for mac in macs.iter().filter_map(|m| power::parse_mac(m)) {
-            sent |= socket
-                .send_to(
-                    &power::magic_packet(mac),
-                    (Ipv4Addr::BROADCAST, power::WAKE_PORT),
-                )
-                .is_ok();
+        match send_magic_packets(&macs) {
+            Ok(()) => {
+                self.log("sent a wake-up to the desktop");
+                Ok(())
+            }
+            Err(e) => {
+                #[cfg(target_os = "ios")]
+                {
+                    bail!(
+                        "this iPhone can't send Wake-on-LAN yet: Apple's multicast entitlement isn't in this build ({e:#})"
+                    );
+                }
+                #[cfg(not(target_os = "ios"))]
+                {
+                    Err(e)
+                }
+            }
         }
-        if !sent {
-            bail!("couldn't reach the network; is Wi-Fi on?");
-        }
-        self.log("sent a wake-up to the desktop");
-        Ok(())
     }
+}
+
+/// Whether this phone can send a Wake-on-LAN broadcast. Android can. An
+/// iPhone needs Apple's multicast entitlement, which this build does not
+/// have: hide the button until it does.
+fn wake_broadcast_available() -> bool {
+    !cfg!(target_os = "ios")
+}
+
+fn send_magic_packets(macs: &[String]) -> anyhow::Result<()> {
+    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).context("opening a socket")?;
+    socket.set_broadcast(true).context("allowing broadcast")?;
+    let mut sent = false;
+    for mac in macs.iter().filter_map(|m| power::parse_mac(m)) {
+        sent |= socket
+            .send_to(
+                &power::magic_packet(mac),
+                (Ipv4Addr::BROADCAST, power::WAKE_PORT),
+            )
+            .is_ok();
+    }
+    if !sent {
+        bail!("couldn't reach the network; is Wi-Fi on?");
+    }
+    Ok(())
 }

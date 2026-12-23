@@ -873,3 +873,30 @@ async fn unconfirmed_phone_gets_no_bulk_streams() {
         "and the app never sees it"
     );
 }
+
+/// iOS can close the UDP socket while the app is suspended. Rebinding a
+/// fresh one, then nudging, brings the link back. Android never rebinds.
+#[tokio::test]
+async fn link_reconnects_after_the_endpoint_rebinds() {
+    let mut world = World::paired().await;
+    let link = world.link();
+    status_becomes(&link, connected).await;
+    assert!(matches!(
+        next(&mut world.events).await,
+        DesktopEvent::Connected { .. }
+    ));
+
+    world.phone.rebind().expect("fresh socket");
+    link.nudge();
+
+    // Quinn migrates a live connection onto the new socket; if the old one
+    // was already dead (iOS while suspended), the supervisor searches and
+    // the nudge brings it back. Either way the link is usable again.
+    status_becomes(&link, connected).await;
+    link.send(feature_message("after-rebind"));
+    let envelope = next_message(&mut world.events).await;
+    match envelope.body {
+        Some(Body::Hello(hello)) => assert_eq!(hello.device_name, "after-rebind"),
+        other => panic!("expected the message after rebind, got {other:?}"),
+    }
+}

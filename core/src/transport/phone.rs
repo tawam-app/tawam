@@ -1,7 +1,7 @@
 //! The phone side: dials desktops, pairs by QR invite or code, reconnects to
 //! paired desktops. The phone always dials (docs/protocol.md, "Roles").
 
-use std::net::SocketAddr;
+use std::net::{SocketAddr, UdpSocket};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -46,6 +46,15 @@ impl Phone {
             local,
             trust: Mutex::new(trust),
         })
+    }
+
+    /// Binds a fresh UDP socket and hands it to the QUIC endpoint. iOS can
+    /// close the socket while the app is suspended; the next dial would then
+    /// fail until this runs. Android keeps its socket and never calls this.
+    pub fn rebind(&self) -> Result<(), TransportError> {
+        let socket = client_socket()?;
+        self.endpoint.rebind(socket)?;
+        Ok(())
     }
 
     pub fn id(&self) -> DeviceId {
@@ -293,6 +302,13 @@ impl Phone {
     fn trust(&self) -> std::sync::MutexGuard<'_, TrustStore> {
         self.trust.lock().expect("phone trust lock poisoned")
     }
+}
+
+/// Dual-stack client socket, IPv4-only if the system has no IPv6.
+fn client_socket() -> Result<UdpSocket, TransportError> {
+    UdpSocket::bind("[::]:0")
+        .or_else(|_| UdpSocket::bind("0.0.0.0:0"))
+        .map_err(Into::into)
 }
 
 async fn expect_pair_result(recv: &mut quinn::RecvStream) -> Result<(), TransportError> {

@@ -157,8 +157,34 @@ abstract final class AndroidSystem {
 
   /// Sends what's on the clipboard to the desktop (Android lets Tawam read
   /// it now, while its window has focus). Android shows how it went.
-  static Future<void> sendClipboard() => _call<void>('sendClipboard');
+  /// The iPhone returns what to tell the user.
+  static Future<String?> sendClipboard() => _call<String>('sendClipboard');
 
-  /// Opens Android's file picker and sends what's picked to the desktop.
-  static Future<void> pickAndSendFiles() => _call<void>('pickAndSendFiles');
+  /// Opens the file picker and sends what's picked to the desktop.
+  static Future<String?> pickAndSendFiles() =>
+      _call<String>('pickAndSendFiles');
+
+  /// Sends a link (or text that holds one) to the desktop. iPhone only;
+  /// Android shares from the share sheet.
+  static Future<int?> sendLink(String text) => _call<int>('sendLink', text);
+
+  /// Cancels a transfer by id.
+  static Future<void> cancelTransfer(String id) =>
+      _call<void>('cancelTransfer', id);
+
+  /// Files received into Documents/Tawam, for share/open.
+  static Future<List<Map<Object?, Object?>>?> receivedFiles() =>
+      _call<List<Object?>>('receivedFiles')
+          .then((list) => list?.whereType<Map<Object?, Object?>>().toList());
+
+  /// Share or open a received file.
+  static Future<void> shareFile(String path) => _call<void>('shareFile', path);
+
+  /// Transfer progress from the iPhone platform (`app.tawam/transfers`).
+  static Stream<Map<Object?, Object?>> watchTransfers() {
+    const events = EventChannel('app.tawam/transfers');
+    return events.receiveBroadcastStream().map(
+      (event) => Map<Object?, Object?>.from(event as Map),
+    );
+  }
 }

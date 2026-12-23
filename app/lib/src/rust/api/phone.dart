@@ -401,7 +401,7 @@ class NotificationApp {
 
 /// Everything the UI shows about the connection.
 class PhoneState {
-  /// False until the Android side has started the core (and always on
+  /// False until the platform has started the core (and always on
   /// platforms that don't run a phone core).
   final bool started;
 

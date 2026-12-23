@@ -22,7 +22,9 @@ use crate::macos::gui;
 /// How often the tooltip's "last seen" times refresh with nothing else changing.
 const REFRESH: Duration = Duration::from_secs(60);
 
-const ICON: &[u8] = include_bytes!("../../../app/assets/brand/icon-256.png");
+/// One colour: macOS tints it to suit the menu bar, light or dark.
+const ICON: &[u8] =
+    include_bytes!("../../../packaging/flatpak/icons/symbolic/app.tawam.Desktop-symbolic.svg");
 
 /// What the user picked in the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,7 +85,7 @@ pub async fn show(daemon: Arc<Daemon>, quit: Arc<Notify>) -> Option<Handle> {
                 _ = tokio::time::sleep(REFRESH) => {}
             }
             let state = updates.state();
-            gui::on_main(move |mtm| rebuild(mtm, &state));
+            gui::later(move |mtm| rebuild(mtm, &state));
         }
     });
     Some(Handle)
@@ -99,6 +101,7 @@ fn install(mtm: MainThreadMarker, state: State) {
                 width: 18.0,
                 height: 18.0,
             });
+            image.setTemplate(true);
             button.setImage(Some(&image));
         }
         button.setToolTip(Some(&NSString::from_str("Tawam")));
@@ -252,10 +255,9 @@ define_class!(
                 .and_then(|s| s.downcast_ref::<NSMenuItem>())
                 .map(|i| i.tag())
                 .unwrap_or(0);
-            // Unlocked before acting: an action may rebuild the menu.
             let action = ACTIONS.lock().expect("lock").get(&tag).cloned();
             if let Some(action) = action {
-                run_action(action);
+                gui::off_main(move || run_action(action));
             }
         }
     }

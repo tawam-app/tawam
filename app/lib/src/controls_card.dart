@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'package:tawam/src/brand.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
@@ -77,9 +78,12 @@ class _PhoneControlsCardState extends State<PhoneControlsCard>
               title: const Text(
                 'Let your desktop control this phone’s settings',
               ),
-              subtitle: const Text(
-                'Ring it to find it, and set its ringer, volume, flashlight '
-                'and brightness',
+              subtitle: Text(
+                phoneHas(PhoneFeature.ringer)
+                    ? 'Ring it to find it, and set its ringer, volume, '
+                          'flashlight and brightness'
+                    : 'Ring it to find it, and set its flashlight and '
+                          'brightness, while Tawam is open',
               ),
               value: on,
               onChanged: _enabled == null ? null : _set,
@@ -143,6 +147,8 @@ class _DesktopPhoneControlsState extends State<DesktopPhoneControls> {
       title: c.ringing ? 'Ringing…' : 'Find my phone',
       detail: c.ringing
           ? 'Stops by itself after a minute'
+          : c.ringer == null
+          ? 'Rings for a minute, while Tawam is open on it'
           : 'Rings loudly, even on silent, for a minute',
       detailLines: 2,
       active: c.ringing,
@@ -171,17 +177,21 @@ class _DesktopPhoneControlsState extends State<DesktopPhoneControls> {
             toggle: true,
             onTap: () => _send('torch', c.torch ? 0 : 1),
           );
-    final volume = _Level(
-      sliderKey: Key('media-volume-${widget.id}'),
-      icon: Icons.music_note_rounded,
-      label: 'Media volume',
-      value: _volume ?? c.mediaVolume.toDouble(),
-      onChanged: (v) => setState(() => _volume = v),
-      onChangeEnd: (v) {
-        setState(() => _volume = null);
-        _send('media-volume', v.round());
-      },
-    );
+    final ringer = c.ringer;
+    final mediaVolume = c.mediaVolume;
+    final volume = mediaVolume == null
+        ? null
+        : _Level(
+            sliderKey: Key('media-volume-${widget.id}'),
+            icon: Icons.music_note_rounded,
+            label: 'Media volume',
+            value: _volume ?? mediaVolume.toDouble(),
+            onChanged: (v) => setState(() => _volume = v),
+            onChangeEnd: (v) {
+              setState(() => _volume = null);
+              _send('media-volume', v.round());
+            },
+          );
     final light = brightness == null
         ? null
         : _Level(
@@ -199,37 +209,50 @@ class _DesktopPhoneControlsState extends State<DesktopPhoneControls> {
       key: Key('controls-${widget.id}'),
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 560;
+        final first = volume ?? light;
+        final levels = first == null
+            ? null
+            : _pair(
+                wide,
+                first,
+                volume == null ? null : light,
+                gap: wide ? Space.xxl : Space.s,
+              );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SectionHeader('Phone controls'),
             // Two and one of the action tiles' three columns.
             _pair(wide, find, torch, gap: Space.m, flex: 2),
-            const SizedBox(height: Space.m),
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                // Less at the bottom: the sliders bring their own.
-                padding: const EdgeInsets.fromLTRB(
-                  Space.l,
-                  Space.l,
-                  Space.l,
-                  Space.xs,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _RingerPicker(
-                      key: Key('ringer-${widget.id}'),
-                      ringer: c.ringer,
-                      onPick: (mode) => _send('ringer', mode),
-                    ),
-                    const SizedBox(height: Space.l),
-                    _pair(wide, volume, light, gap: wide ? Space.xxl : Space.s),
-                  ],
+            if (levels != null || ringer != null) ...[
+              const SizedBox(height: Space.m),
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  // Less at the bottom: the sliders bring their own.
+                  padding: const EdgeInsets.fromLTRB(
+                    Space.l,
+                    Space.l,
+                    Space.l,
+                    Space.xs,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (ringer != null)
+                        _RingerPicker(
+                          key: Key('ringer-${widget.id}'),
+                          ringer: ringer,
+                          onPick: (mode) => _send('ringer', mode),
+                        ),
+                      if (ringer != null && levels != null)
+                        const SizedBox(height: Space.l),
+                      ?levels,
+                    ],
+                  ),
                 ),
               ),
-            ),
+            ],
             const SizedBox(height: Space.s),
           ],
         );

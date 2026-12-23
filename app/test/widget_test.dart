@@ -326,6 +326,8 @@ void main() {
     );
 
     const pixel = PairedPhone(
+      canMirror: true,
+      canWebcam: true,
       charging: false,
       id: 'aa',
       shortId: 'PHON-EIDA-BCDE-FGHI',
@@ -370,6 +372,8 @@ void main() {
     testWidgets('with several phones, a drop asks which one', (tester) async {
       await tester.pumpWidget(const TawamApp(role: DeviceRole.desktop));
       const tablet = PairedPhone(
+        canMirror: true,
+        canWebcam: true,
         charging: false,
         id: 'cc',
         shortId: 'TABL-ETID-ABCD-EFGH',
@@ -595,6 +599,8 @@ void main() {
         desktopState(
           phones: const [
             PairedPhone(
+              canMirror: true,
+              canWebcam: true,
               charging: false,
               id: 'bb',
               shortId: 'NEWP-HONE-ABCD-EFGH',
@@ -923,6 +929,8 @@ void main() {
           phones: const [
             pixel,
             PairedPhone(
+              canMirror: true,
+              canWebcam: true,
               charging: false,
               id: 'bb',
               shortId: 'GALA-XYAB-CDEF-GHIJ',
@@ -1029,6 +1037,8 @@ void main() {
       tester,
     ) async {
       const tablet = PairedPhone(
+        canMirror: true,
+        canWebcam: true,
         charging: false,
         id: 'cc',
         shortId: 'TABL-ETID-ABCD-EFGH',
@@ -2616,6 +2626,26 @@ void main() {
       expect(find.byKey(const Key('torch-aa')), findsNothing);
       expect(find.byKey(const Key('brightness-aa')), findsNothing);
       expect(find.byKey(const Key('media-volume-aa')), findsOneWidget);
+    });
+
+    testWidgets('an iPhone has no ringer or volume to set', (tester) async {
+      await pump(
+        tester,
+        const DesktopPhoneControls(
+          id: 'aa',
+          controls: PhoneControlsState(
+            torchAvailable: true,
+            torch: false,
+            brightness: 70,
+            ringing: false,
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('ringer-aa')), findsNothing);
+      expect(find.byKey(const Key('media-volume-aa')), findsNothing);
+      expect(find.byKey(const Key('brightness-aa')), findsOneWidget);
+      expect(find.byKey(const Key('ring-aa')), findsOneWidget);
+      expect(find.textContaining('even on silent'), findsNothing);
     });
 
     testWidgets('the ringer and flashlight say how they are', (tester) async {

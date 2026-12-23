@@ -87,5 +87,5 @@ EOF
 # Ad-hoc sign the helper so UserNotifications can see a bundle. A real
 # Developer ID comes later (phase 6).
 if command -v codesign >/dev/null; then
-  codesign --force --sign - --timestamp=none "${HELPER}" >/dev/null 2>&1 || true
+  codesign --force --sign - --timestamp=none "${HELPER}"
 fi

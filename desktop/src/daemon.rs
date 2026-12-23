@@ -413,6 +413,10 @@ impl Daemon {
             let release = desktop_dnd.release();
             tokio::spawn(release);
         }
+        #[cfg(target_os = "macos")]
+        if let Some(clipboard) = self.clipboard.get() {
+            clipboard.report(settings.clipboard_send);
+        }
         if !settings.notifications
             && let Some(notifier) = self.notifier.get()
         {
@@ -484,6 +488,8 @@ impl Daemon {
                 daemon.copied_here(clip);
             }
         })?;
+        #[cfg(target_os = "macos")]
+        clipboard.report(self.settings().clipboard_send);
         self.log(format!("clipboard sync through {}", clipboard.kind()));
         let _ = self.clipboard.set(clipboard);
         self.changed();
@@ -1107,10 +1113,10 @@ impl Daemon {
     }
 
     /// The bus for the file chooser: the portal's on Linux, none needed on
-    /// Windows.
+    /// Windows or macOS.
     fn chooser_bus(&self) -> Result<Option<zbus::Connection>, DaemonError> {
         let bus = self.files.get().and_then(|f| f.bus.clone());
-        if cfg!(not(windows)) && bus.is_none() {
+        if cfg!(target_os = "linux") && bus.is_none() {
             return Err(DaemonError::Failed(
                 "no session bus for the file chooser".into(),
             ));

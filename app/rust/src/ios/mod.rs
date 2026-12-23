@@ -1,5 +1,11 @@
 //! C ABI for the iOS app (`tawam_ios.h`). Calls never block: each one hands
 //! work to the core and returns. No panic crosses this boundary.
+//!
+//! Files, links, clipboard and socket rebind live in [`transfer`]; battery and
+//! phone controls in [`controls`].
+
+mod controls;
+mod transfer;
 
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
@@ -259,7 +265,7 @@ fn call_on_state(ctx: usize, cb: StateFn, state: &PhoneState) {
     unsafe { cb(ctx as *mut std::ffi::c_void, link, name_ptr) };
 }
 
-fn utf8(s: *const c_char) -> Option<String> {
+pub(crate) fn utf8(s: *const c_char) -> Option<String> {
     if s.is_null() {
         return None;
     }
@@ -269,7 +275,7 @@ fn utf8(s: *const c_char) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn error_string(text: &str) -> *mut c_char {
+pub(crate) fn error_string(text: &str) -> *mut c_char {
     CString::new(text.replace('\0', " "))
         .map(CString::into_raw)
         .unwrap_or(ptr::null_mut())
@@ -310,6 +316,6 @@ unsafe fn libc_free(ptr: *mut std::ffi::c_void) {
     unsafe { free(ptr) };
 }
 
-fn catch<T>(on_panic: T, f: impl FnOnce() -> T) -> T {
+pub(crate) fn catch<T>(on_panic: T, f: impl FnOnce() -> T) -> T {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(on_panic)
 }

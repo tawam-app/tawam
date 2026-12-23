@@ -98,14 +98,19 @@ pub struct PairedPhone {
     pub charging: bool,
     /// Its controls; none while away, or if its user turned them off.
     pub controls: Option<PhoneControlsState>,
+    /// Its screen can be shown here, and its camera used as a webcam: both it
+    /// and this desktop do that.
+    pub can_mirror: bool,
+    pub can_webcam: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PhoneControlsState {
-    /// "normal", "vibrate" or "silent".
-    pub ringer: String,
-    /// Percent.
-    pub media_volume: u8,
+    /// "normal", "vibrate" or "silent"; none if the phone gives no app its
+    /// ringer (iPhones).
+    pub ringer: Option<String>,
+    /// Percent; none if the phone gives no app its volume (iPhones).
+    pub media_volume: Option<u8>,
     pub torch_available: bool,
     pub torch: bool,
     /// Percent; none until Android lets Tawam set it.
@@ -1298,7 +1303,14 @@ mod daemon {
             };
             loop {
                 let state = match proxy.get_state().await {
-                    Ok(state) => desktop_state(state),
+                    Ok(state) => {
+                        let mut caps = Vec::new();
+                        for d in &state.devices {
+                            // None from a tawamd too old to say.
+                            caps.push(proxy.get_capabilities(&d.id).await.unwrap_or_default());
+                        }
+                        desktop_state(state, &caps)
+                    }
                     Err(_) => DesktopState::not_running(),
                 };
                 if sink.add(state).is_err() {
@@ -1360,7 +1372,20 @@ mod daemon {
         }
     }
 
-    fn desktop_state(state: State) -> DesktopState {
+    /// Whether a phone does `name`, going by its platform while it's away.
+    fn phone_does(caps: &[String], platform: &str, name: &str) -> bool {
+        if caps.is_empty() {
+            platform != "ios"
+        } else {
+            caps.iter().any(|c| c == name)
+        }
+    }
+
+    /// `caps` are the devices' capabilities, in order.
+    fn desktop_state(state: State, caps: &[Vec<String>]) -> DesktopState {
+        use tawam_core::capabilities as cap;
+        // Not on a Mac yet.
+        let video = !cfg!(target_os = "macos");
         DesktopState {
             running: true,
             short_id: state.short_id,
@@ -1370,11 +1395,13 @@ mod daemon {
             phones: state
                 .devices
                 .into_iter()
-                .map(|d| PairedPhone {
+                .zip(caps)
+                .map(|(d, caps)| PairedPhone {
+                    can_mirror: video && phone_does(caps, &d.platform, cap::MIRROR),
+                    can_webcam: video && phone_does(caps, &d.platform, cap::WEBCAM),
                     id: d.id,
                     short_id: d.short_id,
                     name: d.name,
-                    platform: d.platform,
                     confirmed: d.confirmed,
                     connected: d.connected,
                     last_seen_ms: (d.last_seen > 0).then(|| d.last_seen as i64 * 1000),
@@ -1382,14 +1409,17 @@ mod daemon {
                     charging: d.charging,
                     controls: d.controls.available.then(|| {
                         crate::api::desktop::PhoneControlsState {
-                            ringer: d.controls.ringer,
-                            media_volume: d.controls.media_volume.min(100) as u8,
+                            ringer: phone_does(caps, &d.platform, cap::PHONE_RINGER)
+                                .then_some(d.controls.ringer),
+                            media_volume: phone_does(caps, &d.platform, cap::PHONE_VOLUME)
+                                .then_some(d.controls.media_volume.min(100) as u8),
                             torch_available: d.controls.torch_available,
                             torch: d.controls.torch,
                             brightness: u8::try_from(d.controls.brightness).ok(),
                             ringing: d.controls.ringing,
                         }
                     }),
+                    platform: d.platform,
                 })
                 .collect(),
             pairing: state.pairing.open.then(|| pairing_window(state.pairing)),

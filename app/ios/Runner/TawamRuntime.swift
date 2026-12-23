@@ -11,6 +11,12 @@ final class TawamRuntime {
   private(set) var startError: String?
 
   private let deviceKey = DeviceKey()
+  /// Whether the desktop is there now. On the main thread.
+  fileprivate(set) var connected = false
+  /// `tawam_ios_heard` when the app last came to the front.
+  private var heardBefore: UInt64 = 0
+  /// Connected, and proven since the app came to the front.
+  var desktopAnswered: Bool { connected && tawam_ios_heard() > heardBefore }
   private var started = false
   private let paths = NWPathMonitor()
 
@@ -42,6 +48,10 @@ final class TawamRuntime {
     started = true
     startError = nil
     tawam_ios_set_state_callback(nil, tawamOnState)
+    FeatureBridge.start()
+    _ = PhoneFiles.shared.documentsTawam()
+    PhoneFiles.shared.moveLeftovers()
+    PhoneControls.shared.start()
     BonjourDiscovery.shared.start()
     paths.pathUpdateHandler = { path in
       guard path.status == .satisfied else { return }
@@ -53,10 +63,31 @@ final class TawamRuntime {
 
   /// The app came to the front. Starts the core if it couldn't before: the
   /// Keychain is closed until the phone is first unlocked after a restart.
+  /// Rebinds the UDP socket before the nudge: iOS can close it while the
+  /// app is suspended.
   func nudge() {
     start()
+    PhoneControls.shared.report()
     BonjourDiscovery.shared.refresh(now: true)
+    tawam_ios_rebind()
     tawam_ios_nudge()
+    heardBefore = tawam_ios_heard()
+    PhoneFiles.shared.drainShareQueue()
+    drainOnceAnswered(tries: 30)
+    PhoneClipboard.shared.applyPending()
+    PhoneLinks.shared.offerPending()
+  }
+
+  /// Heartbeats go every 3 s, so an answer comes soon if the link is alive.
+  /// If it isn't, connecting again drains the queue.
+  private func drainOnceAnswered(tries: Int) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+      if self.desktopAnswered {
+        PhoneFiles.shared.drainShareQueue()
+      } else if tries > 0, self.connected {
+        self.drainOnceAnswered(tries: tries - 1)
+      }
+    }
   }
 
   private func excludeFromBackup(_ url: URL) {
@@ -70,6 +101,11 @@ final class TawamRuntime {
 /// State changes from the core. While it's searching, the desktop may have a
 /// new address, so look again.
 func tawamOnState(ctx: UnsafeMutableRawPointer?, link: Int32, desktopName: UnsafePointer<CChar>?) {
+  DispatchQueue.main.async {
+    let was = TawamRuntime.shared.connected
+    TawamRuntime.shared.connected = link == 2
+    if link == 2, !was { PhoneFiles.shared.drainShareQueue() }
+  }
   if link == 1 {
     BonjourDiscovery.shared.refresh()
   }

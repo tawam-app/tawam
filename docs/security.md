@@ -84,6 +84,8 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
 - Exported Android components are minimal: the share target (requires the user to choose Tawam in
   the share sheet), the quick-settings tile, the notification listener (only the system can bind
   it) and the boot receiver. The service is not exported.
+- The iPhone share extension never gets the device key and never opens a connection. It streams
+  shared files, links and text into an App Group container; the app sends them when it is open.
 - Clipboard: copies marked as passwords are never synced automatically, on the desktop
   (`x-kde-passwordManagerHint`, set by KeePassXC and others) or on the phone (Android 13+
   `EXTRA_IS_SENSITIVE`); the user can still send one on purpose from the share sheet or the tile.

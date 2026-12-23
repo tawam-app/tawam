@@ -378,7 +378,7 @@ class DesktopNotificationSettings {
 
 /// What the desktop window shows.
 class DesktopState {
-  /// False when `tawamd` isn't running (or this isn't Linux or Windows).
+  /// False when `tawamd` isn't running (or this isn't a desktop).
   final bool running;
 
   /// This desktop's short ID, "ABCD-EFGH-IJKL-MNOP".
@@ -667,6 +667,11 @@ class PairedPhone {
   /// Its controls; none while away, or if its user turned them off.
   final PhoneControlsState? controls;
 
+  /// Its screen can be shown here, and its camera used as a webcam: both it
+  /// and this desktop do that.
+  final bool canMirror;
+  final bool canWebcam;
+
   const PairedPhone({
     required this.id,
     required this.shortId,
@@ -678,6 +683,8 @@ class PairedPhone {
     this.battery,
     required this.charging,
     this.controls,
+    required this.canMirror,
+    required this.canWebcam,
   });
 
   @override
@@ -691,7 +698,9 @@ class PairedPhone {
       lastSeenMs.hashCode ^
       battery.hashCode ^
       charging.hashCode ^
-      controls.hashCode;
+      controls.hashCode ^
+      canMirror.hashCode ^
+      canWebcam.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -707,7 +716,9 @@ class PairedPhone {
           lastSeenMs == other.lastSeenMs &&
           battery == other.battery &&
           charging == other.charging &&
-          controls == other.controls;
+          controls == other.controls &&
+          canMirror == other.canMirror &&
+          canWebcam == other.canWebcam;
 }
 
 class PairingWindow {
@@ -740,11 +751,12 @@ class PairingWindow {
 }
 
 class PhoneControlsState {
-  /// "normal", "vibrate" or "silent".
-  final String ringer;
+  /// "normal", "vibrate" or "silent"; none if the phone gives no app its
+  /// ringer (iPhones).
+  final String? ringer;
 
-  /// Percent.
-  final int mediaVolume;
+  /// Percent; none if the phone gives no app its volume (iPhones).
+  final int? mediaVolume;
   final bool torchAvailable;
   final bool torch;
 
@@ -755,8 +767,8 @@ class PhoneControlsState {
   final bool ringing;
 
   const PhoneControlsState({
-    required this.ringer,
-    required this.mediaVolume,
+    this.ringer,
+    this.mediaVolume,
     required this.torchAvailable,
     required this.torch,
     this.brightness,

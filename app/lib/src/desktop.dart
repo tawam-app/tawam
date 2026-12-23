@@ -1023,28 +1023,30 @@ class _PhoneActions extends StatelessWidget {
         tooltip: 'Send what you copied here$later',
         onPressed: connected ? () => _sendClipboard(context) : null,
       ),
-      _ActionTile(
-        key: Key('mirror-${phone.id}'),
-        icon: Icons.screen_share_rounded,
-        title: _live(mirror) ? 'Screen open' : 'Show screen',
-        detail: 'In a window',
-        tooltip: 'Show its screen in a window$later',
-        active: _live(mirror),
-        onPressed: connected
-            ? () => _run(context, () => openMirror(id: phone.id))
-            : null,
-      ),
-      _ActionTile(
-        key: Key('camera-${phone.id}'),
-        icon: Icons.videocam_rounded,
-        title: _live(camera) ? 'Camera on' : 'Webcam',
-        detail: 'For video calls',
-        tooltip: 'Use its camera as a webcam$later',
-        active: _live(camera),
-        onPressed: connected
-            ? () => _run(context, () => openCamera(id: phone.id))
-            : null,
-      ),
+      if (phone.canMirror)
+        _ActionTile(
+          key: Key('mirror-${phone.id}'),
+          icon: Icons.screen_share_rounded,
+          title: _live(mirror) ? 'Screen open' : 'Show screen',
+          detail: 'In a window',
+          tooltip: 'Show its screen in a window$later',
+          active: _live(mirror),
+          onPressed: connected
+              ? () => _run(context, () => openMirror(id: phone.id))
+              : null,
+        ),
+      if (phone.canWebcam)
+        _ActionTile(
+          key: Key('camera-${phone.id}'),
+          icon: Icons.videocam_rounded,
+          title: _live(camera) ? 'Camera on' : 'Webcam',
+          detail: 'For video calls',
+          tooltip: 'Use its camera as a webcam$later',
+          active: _live(camera),
+          onPressed: connected
+              ? () => _run(context, () => openCamera(id: phone.id))
+              : null,
+        ),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {

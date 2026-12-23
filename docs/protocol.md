@@ -214,8 +214,8 @@ Today's names (`core/src/capabilities.rs`):
 | `desktop.power/1` | Lock, sleep or wake the desktop |
 
 Android phones and Linux/Windows desktops send the full list above. A Mac sends what it does so
-far (`MACOS` in that file). An iPhone build for now
-sends only `capabilities/1`.
+far (`MACOS` in that file). An iPhone sends what an app can do there (`IOS` in that file): no
+ringer, media volume, Do Not Disturb, notifications or media.
 
 ### Keep-alive and dead-link detection
 
@@ -356,7 +356,9 @@ The source of truth is [`proto/tawam/v1/tawam.proto`](../proto/tawam/v1/tawam.pr
 **Phone controls** (implemented; Envelope fields 91–92)
 - `PhoneControls`, phone → desktop, state-like: the ringer, media volume, flashlight, brightness and
   whether it's ringing to be found. `allowed` false, with the rest empty, when the phone's user
-  turned them off (on by default).
+  turned them off (on by default). `ringer` unspecified means the phone has no ringer to set.
+  `media_volume_available` false means it has no media volume; unset means it has one (older
+  phones). The desktop shows only the controls the phone has.
 - `SetPhoneControl`, desktop → phone, only while connected: ring or stop, or set one of them.
   Percentages over 100 and unknown modes are dropped on both sides. Ringing stops by itself after a
   minute. Rules: `core/src/phone_controls.rs`.

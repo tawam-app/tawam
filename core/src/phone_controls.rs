@@ -1,7 +1,9 @@
 //! The phone's own controls, from the desktop: ring it to find it, its ringer,
-//! media volume, flashlight and brightness. Android does the work
-//! (`PhoneControls.kt`); these are the rules for what crosses the link, which
-//! is untrusted both ways, so percentages are clamped and unknown values go.
+//! media volume, flashlight and brightness. The platform does the work
+//! (`PhoneControls.kt` on Android, `PhoneControls.swift` on iPhone); these are
+//! the rules for what crosses the link, which is untrusted both ways, so
+//! percentages are clamped and unknown values go. A phone that has no ringer
+//! or media volume says so, and the desktop must not invent them.
 
 use crate::protocol::{Body, v1};
 use v1::set_phone_control::Control;
@@ -74,6 +76,21 @@ pub fn checked(mut msg: v1::PhoneControls) -> v1::PhoneControls {
         msg.ringer = v1::RingerMode::Unspecified as i32;
     }
     msg
+}
+
+/// Whether the phone named a ringer mode. Unspecified (or unknown) means it
+/// has none, not "normal".
+pub fn has_ringer(msg: &v1::PhoneControls) -> bool {
+    matches!(
+        v1::RingerMode::try_from(msg.ringer),
+        Ok(mode) if mode != v1::RingerMode::Unspecified
+    )
+}
+
+/// Whether the phone reported a media volume. Unset means yes: Android
+/// always had one, before this field.
+pub fn has_media_volume(msg: &v1::PhoneControls) -> bool {
+    msg.media_volume_available.unwrap_or(true)
 }
 
 /// What the phone sends: its controls, or only that they're turned off.
@@ -163,6 +180,31 @@ mod tests {
         assert_eq!(shown.ringer, v1::RingerMode::Unspecified as i32);
         assert_eq!(shown.media_volume, 100);
         assert_eq!(shown.brightness, Some(100));
+        assert!(!has_ringer(&shown));
+        assert!(has_media_volume(&shown));
+    }
+
+    #[test]
+    fn a_phone_without_ringer_or_volume_says_so() {
+        let android = v1::PhoneControls {
+            ringer: v1::RingerMode::Normal as i32,
+            media_volume: 40,
+            ..Default::default()
+        };
+        assert!(has_ringer(&android));
+        assert!(has_media_volume(&android));
+        let iphone = v1::PhoneControls {
+            ringer: v1::RingerMode::Unspecified as i32,
+            media_volume: 0,
+            media_volume_available: Some(false),
+            torch_available: true,
+            brightness: Some(50),
+            ringing: false,
+            ..Default::default()
+        };
+        assert!(!has_ringer(&iphone));
+        assert!(!has_media_volume(&iphone));
+        assert_eq!(iphone.brightness, Some(50));
     }
 
     #[test]

@@ -4390,6 +4390,8 @@ impl SseDecode for crate::api::desktop::PairedPhone {
         let mut var_charging = <bool>::sse_decode(deserializer);
         let mut var_controls =
             <Option<crate::api::desktop::PhoneControlsState>>::sse_decode(deserializer);
+        let mut var_canMirror = <bool>::sse_decode(deserializer);
+        let mut var_canWebcam = <bool>::sse_decode(deserializer);
         return crate::api::desktop::PairedPhone {
             id: var_id,
             short_id: var_shortId,
@@ -4401,6 +4403,8 @@ impl SseDecode for crate::api::desktop::PairedPhone {
             battery: var_battery,
             charging: var_charging,
             controls: var_controls,
+            can_mirror: var_canMirror,
+            can_webcam: var_canWebcam,
         };
     }
 }
@@ -4422,8 +4426,8 @@ impl SseDecode for crate::api::desktop::PairingWindow {
 impl SseDecode for crate::api::desktop::PhoneControlsState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_ringer = <String>::sse_decode(deserializer);
-        let mut var_mediaVolume = <u8>::sse_decode(deserializer);
+        let mut var_ringer = <Option<String>>::sse_decode(deserializer);
+        let mut var_mediaVolume = <Option<u8>>::sse_decode(deserializer);
         let mut var_torchAvailable = <bool>::sse_decode(deserializer);
         let mut var_torch = <bool>::sse_decode(deserializer);
         let mut var_brightness = <Option<u8>>::sse_decode(deserializer);
@@ -5228,6 +5232,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::desktop::PairedPhone {
             self.battery.into_into_dart().into_dart(),
             self.charging.into_into_dart().into_dart(),
             self.controls.into_into_dart().into_dart(),
+            self.can_mirror.into_into_dart().into_dart(),
+            self.can_webcam.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5840,6 +5846,8 @@ impl SseEncode for crate::api::desktop::PairedPhone {
         <Option<u8>>::sse_encode(self.battery, serializer);
         <bool>::sse_encode(self.charging, serializer);
         <Option<crate::api::desktop::PhoneControlsState>>::sse_encode(self.controls, serializer);
+        <bool>::sse_encode(self.can_mirror, serializer);
+        <bool>::sse_encode(self.can_webcam, serializer);
     }
 }
 
@@ -5855,8 +5863,8 @@ impl SseEncode for crate::api::desktop::PairingWindow {
 impl SseEncode for crate::api::desktop::PhoneControlsState {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.ringer, serializer);
-        <u8>::sse_encode(self.media_volume, serializer);
+        <Option<String>>::sse_encode(self.ringer, serializer);
+        <Option<u8>>::sse_encode(self.media_volume, serializer);
         <bool>::sse_encode(self.torch_available, serializer);
         <bool>::sse_encode(self.torch, serializer);
         <Option<u8>>::sse_encode(self.brightness, serializer);
