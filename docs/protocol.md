@@ -213,7 +213,8 @@ Today's names (`core/src/capabilities.rs`):
 | `phone.dial/1` | A number to call (`tel:` link) |
 | `desktop.power/1` | Lock, sleep or wake the desktop |
 
-Android phones and Linux/Windows desktops send the full list above. An iPhone build for now
+Android phones and Linux/Windows desktops send the full list above. A Mac sends what it does so
+far (`MACOS` in that file). An iPhone build for now
 sends only `capabilities/1`.
 
 ### Keep-alive and dead-link detection

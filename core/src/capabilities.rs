@@ -95,6 +95,25 @@ const ANDROID_LEGACY: &[&str] = &[
 /// Frozen: later builds must not add to this list.
 const DESKTOP_LEGACY: &[&str] = ANDROID_LEGACY;
 
+/// What the Mac desktop does so far: no notifications, media players, Do Not
+/// Disturb or video yet. Each is added here when it works.
+const MACOS: &[&str] = &[
+    CLIPBOARD_TEXT,
+    CLIPBOARD_IMAGE,
+    CLIPBOARD_SETTINGS,
+    FILES,
+    LINKS,
+    CALL,
+    BATTERY,
+    PHONE_RING,
+    PHONE_RINGER,
+    PHONE_VOLUME,
+    PHONE_FLASHLIGHT,
+    PHONE_BRIGHTNESS,
+    PHONE_DIAL,
+    DESKTOP_POWER,
+];
+
 /// Features this build lists for `platform`, including [`MARKER`].
 pub fn current(platform: Platform) -> Vec<String> {
     let mut names = vec![MARKER.to_string()];
@@ -112,7 +131,8 @@ pub fn ios() -> Vec<String> {
 fn features(platform: Platform) -> &'static [&'static str] {
     match platform {
         Platform::Android => ANDROID_LEGACY,
-        Platform::Linux | Platform::Windows | Platform::Macos => DESKTOP_LEGACY,
+        Platform::Linux | Platform::Windows => DESKTOP_LEGACY,
+        Platform::Macos => MACOS,
         Platform::Ios => &[],
     }
 }
@@ -378,6 +398,15 @@ mod tests {
             &phone,
             Role::Desktop,
         ));
+    }
+
+    #[test]
+    fn a_mac_offers_only_what_works_there() {
+        let phone = current(Platform::Android);
+        let mac = current(Platform::Macos);
+        assert!(both_support(&phone, &mac, FILES));
+        assert!(!both_support(&phone, &mac, NOTIFY));
+        assert!(!both_support(&phone, &mac, MIRROR));
     }
 
     #[test]
