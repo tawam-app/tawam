@@ -645,12 +645,18 @@ enum RingerMode {
 // them off.
 message PhoneControls {
   bool allowed = 1;
+  // Unspecified: this phone has no ringer to set (iPhone). Older phones
+  // always named a mode.
   RingerMode ringer = 2;
   uint32 media_volume = 3;      // percent
   bool torch_available = 4;     // false with no flash, or while a camera holds it
   bool torch = 5;
   optional uint32 brightness = 6;  // percent; unset until Android lets Tawam set it
   bool ringing = 7;             // ringing to be found
+  // Unset: this build always reported volume (Android). False: the phone
+  // has no media volume to set (iPhone). Older desktops ignore the field
+  // and may still show `media_volume`.
+  optional bool media_volume_available = 8;
 }
 
 // Desktop -> phone, only while connected (ringing an hour late is wrong).

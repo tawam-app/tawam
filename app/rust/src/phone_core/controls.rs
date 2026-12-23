@@ -1,22 +1,31 @@
 //! The phone's controls, the phone's side: tells the desktop what they are
-//! now, and hands what the desktop asks to Android (`PhoneControls.kt`).
-//! `tawam_core::phone_controls` keeps the rules.
+//! now, and hands what the desktop asks to the platform (`PhoneControls.kt`,
+//! `PhoneControls.swift`). `tawam_core::phone_controls` keeps the rules.
 
-#![cfg_attr(not(target_os = "android"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 
 use tawam_core::phone_controls::{self, Command};
 use tawam_core::protocol::v1;
+use tokio::sync::watch;
 
 use super::mirror::wake;
 use super::{CurrentLink, PhoneCore, MAX_COMMANDS};
 
 static CONTROL_COMMANDS: Mutex<VecDeque<Command>> = Mutex::new(VecDeque::new());
+/// Bumped when there are [`take_control_commands`] to run.
+static CONTROL_WAKE: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
 pub fn take_control_commands() -> Vec<Command> {
     CONTROL_COMMANDS.lock().expect("lock").drain(..).collect()
+}
+
+/// Bumped whenever there are [`take_control_commands`].
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn subscribe_control_commands() -> watch::Receiver<u64> {
+    CONTROL_WAKE.subscribe()
 }
 
 fn queue(command: Command) {
@@ -26,11 +35,12 @@ fn queue(command: Command) {
     }
     queue.push_back(command);
     drop(queue);
+    CONTROL_WAKE.send_modify(|n| *n += 1);
     wake();
 }
 
 impl PhoneCore {
-    /// Android's controls as read now: tell the desktop if they changed.
+    /// The phone's controls as read now: tell the desktop if they changed.
     pub fn phone_controls_changed(&self, read: v1::PhoneControls) {
         let link = self.lock_link();
         let mut controls = self.controls.lock().expect("lock");

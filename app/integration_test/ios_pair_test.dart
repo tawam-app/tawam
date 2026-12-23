@@ -37,7 +37,7 @@ void main() {
     expect(code, isNotEmpty, reason: 'TAWAM_CODE');
 
     if (phoneState().desktop == null) {
-      var addresses = ['$host:47120'];
+      var addresses = [host.contains(':') ? host : '$host:47120'];
       if (host.isEmpty) {
         // Late, as a user would be: Bonjour has long said what it found.
         await tester.pump(const Duration(seconds: 3));

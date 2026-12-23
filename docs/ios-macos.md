@@ -38,6 +38,11 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
 
 - Phase 0 done on the simulator: Bonjour, pairing and reconnecting. Not yet tried on an iPhone.
 - Phase 1 done in Rust; the Android and Linux/Windows screens don't use it yet.
+- Phase 2, controls: battery, find my phone, flashlight, brightness, calling a number and the
+  desktop's power. Ringing was tried from the Mac's `tawamd` to the simulator, which has no
+  battery or flashlight and ignores brightness: those need an iPhone. It rings only while Tawam is
+  on screen, at the volume the phone is set to. Desktops still show an iPhone a ringer and a
+  volume it doesn't have.
 - Phase 3: `tawamd` runs on macOS. Paired with the iPhone app in the simulator and with the
   headless Android dev phone, which also sent it a file. No window, notifications, menu bar icon,
   media or video yet.

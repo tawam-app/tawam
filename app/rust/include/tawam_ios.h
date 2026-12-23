@@ -1,4 +1,4 @@
-/* C ABI the iOS app calls (app/rust/src/ios.rs). Counterpart of the Android
+/* C ABI the iOS app calls (app/rust/src/ios/). Counterpart of the Android
  * JNI shim. Calls never block: they hand work to the core and return.
  *
  * Memory
@@ -72,6 +72,32 @@ void tawam_ios_feed_desktop(const char *short_id, const char *name,
 
 /* That desktop stopped announcing itself. */
 void tawam_ios_desktop_gone(const char *short_id);
+
+/* Battery, as UIDevice reads it. Percent over 100 is dropped. */
+void tawam_ios_battery_changed(uint32_t percent, bool charging);
+
+/* The phone's controls as read now. iPhone has no ringer or media volume.
+ * `brightness` is 0-100, or negative if it can't be read. */
+void tawam_ios_phone_controls_changed(bool torch_available, bool torch,
+                                      int32_t brightness, bool ringing);
+
+/* Whether `url` is a tel: link the core would let the phone open. */
+bool tawam_ios_tel_link_ok(const char *url);
+
+/* Commands from the core: a wake callback, then drain the queues.
+ * The callback runs on a core thread; hop to the main queue before UIKit. */
+typedef void (*tawam_ios_wake_fn)(void *ctx);
+
+/* Replaces the command wake callback. NULL `cb` removes it. */
+void tawam_ios_set_command_callback(void *ctx, tawam_ios_wake_fn cb);
+
+/* Next control: true if `kind` and `value` were filled. Kinds match Android:
+ * 0 ring, 1 ringer, 2 media volume, 3 torch, 4 brightness. */
+bool tawam_ios_take_control(int32_t *kind, int32_t *value);
+
+/* Next tel: link from the desktop, or NULL. Other links stay queued.
+ * Free with tawam_ios_free_string. */
+char *tawam_ios_take_tel(void);
 
 #ifdef __cplusplus
 }

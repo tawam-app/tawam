@@ -1,6 +1,8 @@
 //! C ABI for the iOS app (`tawam_ios.h`). Calls never block: each one hands
 //! work to the core and returns. No panic crosses this boundary.
 
+mod controls;
+
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;

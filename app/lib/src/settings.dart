@@ -62,85 +62,93 @@ class PhoneSettingsPage extends StatelessWidget {
                     ),
                 ],
               ),
-              if (desktop != null && phoneFeaturesReady) ...[
+              if (desktop != null &&
+                  (phoneFeaturesReady || phoneControlsReady)) ...[
                 const SectionHeader('Features'),
                 SettingsGroup(
                   children: [
-                    SettingsEntry(
-                      key: const Key('settings-notifications'),
-                      icon: Icons.notifications_rounded,
-                      title: 'Notifications',
-                      summary: 'Which apps, Do Not Disturb',
-                      page: () => const PhoneNotificationsCard(),
-                    ),
-                    SettingsEntry(
-                      key: const Key('settings-clipboard'),
-                      icon: Icons.content_paste_rounded,
-                      title: 'Clipboard',
-                      summary: 'Copy here, paste on your desktop',
-                      page: () => ClipboardCard(
-                        load: clipboardSettings,
-                        save: (s) => setClipboardSettings(settings: s),
-                        changes: watchClipboardSettings(),
-                        here: 'phone',
-                        there: 'desktop',
-                        hint:
-                            'Android lets Tawam read the clipboard only '
-                            'while it’s open. To send a copy anytime, share '
-                            'it to “Send to desktop”, or use the “Send '
-                            'clipboard” quick-settings tile or notification '
-                            'button.',
+                    if (phoneFeaturesReady) ...[
+                      SettingsEntry(
+                        key: const Key('settings-notifications'),
+                        icon: Icons.notifications_rounded,
+                        title: 'Notifications',
+                        summary: 'Which apps, Do Not Disturb',
+                        page: () => const PhoneNotificationsCard(),
                       ),
-                    ),
-                    SettingsEntry(
-                      key: const Key('settings-files'),
-                      icon: Icons.folder_rounded,
-                      title: 'Files',
-                      summary: 'Taking files your desktop sends',
-                      page: () => const PhoneFilesCard(),
-                    ),
-                    SettingsEntry(
-                      key: const Key('settings-links'),
-                      icon: Icons.link_rounded,
-                      title: 'Links',
-                      summary: 'Links your desktop sends',
-                      page: () => const PhoneLinksCard(),
-                    ),
-                    SettingsEntry(
-                      key: const Key('settings-media'),
-                      icon: Icons.music_note_rounded,
-                      title: 'Music and calls',
-                      summary: 'What’s playing, shown on your desktop',
-                      page: () => const PhoneMediaCard(),
-                    ),
-                    SettingsEntry(
-                      key: const Key('settings-mirror'),
-                      icon: Icons.screen_share_rounded,
-                      title: 'Screen and camera',
-                      summary: 'Mirroring, the camera as a webcam',
-                      page: () => const PhoneMirrorCard(),
-                    ),
-                    SettingsEntry(
-                      key: const Key('settings-controls'),
-                      icon: Icons.tune_rounded,
-                      title: 'Phone controls',
-                      summary: 'Ring, volume, flashlight',
-                      page: () => const PhoneControlsCard(),
-                    ),
+                      SettingsEntry(
+                        key: const Key('settings-clipboard'),
+                        icon: Icons.content_paste_rounded,
+                        title: 'Clipboard',
+                        summary: 'Copy here, paste on your desktop',
+                        page: () => ClipboardCard(
+                          load: clipboardSettings,
+                          save: (s) => setClipboardSettings(settings: s),
+                          changes: watchClipboardSettings(),
+                          here: 'phone',
+                          there: 'desktop',
+                          hint:
+                              'Android lets Tawam read the clipboard only '
+                              'while it’s open. To send a copy anytime, share '
+                              'it to “Send to desktop”, or use the “Send '
+                              'clipboard” quick-settings tile or notification '
+                              'button.',
+                        ),
+                      ),
+                      SettingsEntry(
+                        key: const Key('settings-files'),
+                        icon: Icons.folder_rounded,
+                        title: 'Files',
+                        summary: 'Taking files your desktop sends',
+                        page: () => const PhoneFilesCard(),
+                      ),
+                      SettingsEntry(
+                        key: const Key('settings-links'),
+                        icon: Icons.link_rounded,
+                        title: 'Links',
+                        summary: 'Links your desktop sends',
+                        page: () => const PhoneLinksCard(),
+                      ),
+                      SettingsEntry(
+                        key: const Key('settings-media'),
+                        icon: Icons.music_note_rounded,
+                        title: 'Music and calls',
+                        summary: 'What’s playing, shown on your desktop',
+                        page: () => const PhoneMediaCard(),
+                      ),
+                      SettingsEntry(
+                        key: const Key('settings-mirror'),
+                        icon: Icons.screen_share_rounded,
+                        title: 'Screen and camera',
+                        summary: 'Mirroring, the camera as a webcam',
+                        page: () => const PhoneMirrorCard(),
+                      ),
+                    ],
+                    if (phoneControlsReady)
+                      SettingsEntry(
+                        key: const Key('settings-controls'),
+                        icon: Icons.tune_rounded,
+                        title: 'Phone controls',
+                        summary: phoneRingerReady
+                            ? 'Ring, volume, flashlight'
+                            : 'Ring, flashlight, brightness',
+                        page: () => const PhoneControlsCard(),
+                      ),
                   ],
                 ),
-                const SectionHeader('System'),
-                SettingsGroup(
-                  children: [
-                    SettingsEntry(
-                      key: const Key('settings-background'),
-                      icon: Icons.battery_saver_rounded,
-                      title: 'Battery',
-                      summary: 'Running in the background',
-                      page: () => const _BatteryTile(),
-                    ),
-                  ],
-                ),
+                if (phoneFeaturesReady) ...[
+                  const SectionHeader('System'),
+                  SettingsGroup(
+                    children: [
+                      SettingsEntry(
+                        key: const Key('settings-background'),
+                        icon: Icons.battery_saver_rounded,
+                        title: 'Battery',
+                        summary: 'Running in the background',
+                        page: () => const _BatteryTile(),
+                      ),
+                    ],
+                  ),
+                ],
               ],
               const SizedBox(height: Space.l),
               SettingsGroup(

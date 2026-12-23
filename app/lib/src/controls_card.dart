@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'package:tawam/src/brand.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
@@ -77,9 +78,12 @@ class _PhoneControlsCardState extends State<PhoneControlsCard>
               title: const Text(
                 'Let your desktop control this phone’s settings',
               ),
-              subtitle: const Text(
-                'Ring it to find it, and set its ringer, volume, flashlight '
-                'and brightness',
+              subtitle: Text(
+                phoneRingerReady
+                    ? 'Ring it to find it, and set its ringer, volume, '
+                          'flashlight and brightness'
+                    : 'Ring it to find it, and set its flashlight and '
+                          'brightness, while Tawam is open',
               ),
               value: on,
               onChanged: _enabled == null ? null : _set,

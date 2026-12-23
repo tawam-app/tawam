@@ -6,8 +6,9 @@
 //! is running. Its state is published on a watch channel that exists before
 //! the core starts, so observers can subscribe in any order.
 
-// Only Android's JNI calls the platform event APIs; iOS has the phase 0 C ABI,
-// and other targets only run tests. staticlib/cdylib treat unused `pub` as dead.
+// Only Android's JNI calls most platform event APIs; iOS uses a few of them
+// from the C ABI, and other targets only run tests. staticlib/cdylib treat
+// unused `pub` as dead.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use std::collections::{BTreeMap, VecDeque};
@@ -53,10 +54,15 @@ mod controls;
 mod media;
 mod mirror;
 mod power;
-// Only the Android JNI shim pulls these commands; iOS has no such loop yet.
+// Only the phone shims pull these commands.
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
 pub use camera::{take_camera_commands, CameraCommand};
-#[cfg_attr(not(target_os = "android"), allow(unused_imports))]
+#[cfg(target_os = "ios")]
+pub use controls::subscribe_control_commands;
+#[cfg_attr(
+    not(any(target_os = "android", target_os = "ios")),
+    allow(unused_imports)
+)]
 pub use controls::take_control_commands;
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
 pub use media::{take_desktop_media, take_media_commands, DesktopMedia, MediaCommand};
@@ -311,6 +317,28 @@ pub fn subscribe_links() -> watch::Receiver<u64> {
 /// Links from the desktop not yet shown, oldest first.
 pub fn take_links() -> Vec<String> {
     LINKS_IN.lock().expect("lock").drain(..).collect()
+}
+
+/// Numbers to call (`tel:`), oldest first. Other links stay for whoever shows
+/// them. The URLs were already checked by [`tawam_core::links::for_phone`].
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+pub fn take_tel_links() -> Vec<String> {
+    let mut queue = LINKS_IN.lock().expect("lock");
+    let mut tel = Vec::new();
+    queue.retain(|url| {
+        if is_tel_link(url) {
+            tel.push(url.clone());
+            false
+        } else {
+            true
+        }
+    });
+    tel
+}
+
+fn is_tel_link(url: &str) -> bool {
+    url.get(..4)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("tel:"))
 }
 
 pub fn subscribe_file_events() -> watch::Receiver<u64> {
@@ -888,7 +916,7 @@ impl PhoneCore {
         }
     }
 
-    /// Android's battery, on every change it reports: tell the desktop if
+    /// The phone's battery, on every change it reports: tell the desktop if
     /// it's different.
     pub fn battery_changed(&self, percent: u32, charging: bool) {
         let body = self

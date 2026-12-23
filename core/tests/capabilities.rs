@@ -201,8 +201,11 @@ async fn marker_only_phone_is_not_legacy() {
     assert!(!clipboard_reaches_desktop(&mut pair, "should not arrive").await);
     let peer = pair.hub.connected().into_iter().next().unwrap();
     let caps = pair.hub.peer_capabilities(&peer);
-    assert_eq!(caps, [MARKER]);
+    assert_eq!(caps, capabilities::ios());
+    assert!(caps.iter().any(|c| c == MARKER));
     assert!(!pair.hub.supports(&peer, capabilities::NOTIFY));
+    assert!(pair.hub.supports(&peer, capabilities::BATTERY));
+    assert!(!pair.hub.supports(&peer, capabilities::PHONE_RINGER));
 }
 
 #[tokio::test]

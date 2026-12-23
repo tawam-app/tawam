@@ -42,6 +42,7 @@ final class TawamRuntime {
     started = true
     startError = nil
     tawam_ios_set_state_callback(nil, tawamOnState)
+    PhoneControls.shared.start()
     BonjourDiscovery.shared.start()
     paths.pathUpdateHandler = { path in
       guard path.status == .satisfied else { return }
@@ -55,6 +56,7 @@ final class TawamRuntime {
   /// Keychain is closed until the phone is first unlocked after a restart.
   func nudge() {
     start()
+    PhoneControls.shared.report()
     BonjourDiscovery.shared.refresh(now: true)
     tawam_ios_nudge()
   }

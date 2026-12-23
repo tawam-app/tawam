@@ -95,6 +95,19 @@ const ANDROID_LEGACY: &[&str] = &[
 /// Frozen: later builds must not add to this list.
 const DESKTOP_LEGACY: &[&str] = ANDROID_LEGACY;
 
+/// What an iPhone does so far: battery, ring, flashlight, brightness, a
+/// number to call, and lock or sleep the desktop. No ringer, media volume
+/// or Do Not Disturb. Clipboard, files and links are added here when they
+/// work.
+const IOS: &[&str] = &[
+    BATTERY,
+    PHONE_RING,
+    PHONE_FLASHLIGHT,
+    PHONE_BRIGHTNESS,
+    PHONE_DIAL,
+    DESKTOP_POWER,
+];
+
 /// What the Mac desktop does so far: no notifications, media players, Do Not
 /// Disturb or video yet. Each is added here when it works.
 const MACOS: &[&str] = &[
@@ -121,10 +134,10 @@ pub fn current(platform: Platform) -> Vec<String> {
     names
 }
 
-/// The iPhone's list for now: the marker only, so a new iPhone is not read
-/// as a legacy Android. Phase 0's phone core uses this when it speaks as iOS.
+/// The iPhone's list, including the marker. A new iPhone is not read as a
+/// legacy Android: it never shipped without capabilities.
 pub fn ios() -> Vec<String> {
-    vec![MARKER.to_string()]
+    current(Platform::Ios)
 }
 
 /// Features `platform` has today, without the marker.
@@ -133,7 +146,7 @@ fn features(platform: Platform) -> &'static [&'static str] {
         Platform::Android => ANDROID_LEGACY,
         Platform::Linux | Platform::Windows => DESKTOP_LEGACY,
         Platform::Macos => MACOS,
-        Platform::Ios => &[],
+        Platform::Ios => IOS,
     }
 }
 
@@ -344,8 +357,17 @@ mod tests {
         assert!(current(Platform::Android).iter().any(|c| c == MARKER));
         assert!(current(Platform::Linux).iter().any(|c| c == MARKER));
         assert!(current(Platform::Windows).iter().any(|c| c == MARKER));
-        assert_eq!(ios(), [MARKER]);
-        assert_eq!(current(Platform::Ios), [MARKER]);
+        assert_eq!(ios(), current(Platform::Ios));
+        assert!(ios().iter().any(|c| c == MARKER));
+        assert!(ios().iter().any(|c| c == BATTERY));
+        assert!(ios().iter().any(|c| c == PHONE_RING));
+        assert!(ios().iter().any(|c| c == PHONE_FLASHLIGHT));
+        assert!(ios().iter().any(|c| c == PHONE_BRIGHTNESS));
+        assert!(ios().iter().any(|c| c == PHONE_DIAL));
+        assert!(ios().iter().any(|c| c == DESKTOP_POWER));
+        assert!(!ios().iter().any(|c| c == PHONE_RINGER));
+        assert!(!ios().iter().any(|c| c == PHONE_VOLUME));
+        assert!(!ios().iter().any(|c| c == DND));
         assert!(!legacy(Platform::Android).iter().any(|c| c == MARKER));
     }
 
@@ -385,7 +407,7 @@ mod tests {
 
     #[test]
     fn marker_only_grants_nothing() {
-        let phone = ios();
+        let phone = names(&[MARKER]);
         let desktop = current(Platform::Linux);
         assert!(!both_support(&phone, &desktop, CLIPBOARD_TEXT));
         assert!(!both_support(&phone, &desktop, NOTIFY));
@@ -397,6 +419,42 @@ mod tests {
             &desktop,
             &phone,
             Role::Desktop,
+        ));
+    }
+
+    #[test]
+    fn an_iphone_offers_only_what_works_there() {
+        let phone = ios();
+        let desktop = current(Platform::Linux);
+        assert!(both_support(&phone, &desktop, BATTERY));
+        assert!(both_support(&phone, &desktop, PHONE_RING));
+        assert!(both_support(&phone, &desktop, PHONE_FLASHLIGHT));
+        assert!(both_support(&phone, &desktop, PHONE_BRIGHTNESS));
+        assert!(both_support(&phone, &desktop, PHONE_DIAL));
+        assert!(both_support(&phone, &desktop, DESKTOP_POWER));
+        assert!(!both_support(&phone, &desktop, PHONE_RINGER));
+        assert!(!both_support(&phone, &desktop, PHONE_VOLUME));
+        assert!(!both_support(&phone, &desktop, DND));
+        assert!(!both_support(&phone, &desktop, CLIPBOARD_TEXT));
+        let ringer = Body::SetPhoneControl(v1::SetPhoneControl {
+            control: Some(v1::set_phone_control::Control::Ringer(
+                v1::RingerMode::Silent as i32,
+            )),
+        });
+        let ring = Body::SetPhoneControl(v1::SetPhoneControl {
+            control: Some(v1::set_phone_control::Control::Ring(true)),
+        });
+        assert!(!may_send(&ringer, &desktop, &phone, Role::Desktop));
+        assert!(may_send(&ring, &desktop, &phone, Role::Desktop));
+        assert!(may_send(
+            &Body::PhoneControls(v1::PhoneControls {
+                allowed: true,
+                ringing: true,
+                ..Default::default()
+            }),
+            &phone,
+            &desktop,
+            Role::Phone,
         ));
     }
 
