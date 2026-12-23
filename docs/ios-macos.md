@@ -34,6 +34,17 @@ proposal is a Bluetooth LE side channel: the desktop is the peripheral, the app 
 `bluetooth-central` background mode, and the desktop wakes it for short work. Bluetooth only
 wakes; content keeps going over the existing pinned QUIC link. No push server and no silent-audio trick.
 
+## Progress
+
+- Phase 0 done on the simulator: Bonjour, pairing and reconnecting. Not yet tried on an iPhone.
+- Phase 1 done in Rust; the Android and Linux/Windows screens don't use it yet.
+- Phase 3: `tawamd` runs on macOS. Paired with the iPhone app in the simulator and with the
+  headless Android dev phone, which also sent it a file. No window, notifications, menu bar icon,
+  media or video yet.
+- Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
+  ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
+  for Keychain access again.
+
 ## Phases
 
 Each ends with a review and passing checks before the next starts.
