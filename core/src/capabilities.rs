@@ -95,9 +95,11 @@ const ANDROID_LEGACY: &[&str] = &[
 /// Frozen: later builds must not add to this list.
 const DESKTOP_LEGACY: &[&str] = ANDROID_LEGACY;
 
-/// What the Mac desktop does so far: no notifications, media players, Do Not
-/// Disturb or video yet. Each is added here when it works.
+/// What the Mac desktop does so far: no media players, Do Not Disturb or
+/// video yet. Each is added here when it works.
 const MACOS: &[&str] = &[
+    NOTIFY,
+    NOTIFY_REPLY,
     CLIPBOARD_TEXT,
     CLIPBOARD_IMAGE,
     CLIPBOARD_SETTINGS,
@@ -405,7 +407,7 @@ mod tests {
         let phone = current(Platform::Android);
         let mac = current(Platform::Macos);
         assert!(both_support(&phone, &mac, FILES));
-        assert!(!both_support(&phone, &mac, NOTIFY));
+        assert!(both_support(&phone, &mac, NOTIFY_REPLY));
         assert!(!both_support(&phone, &mac, MIRROR));
     }
 

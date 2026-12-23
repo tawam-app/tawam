@@ -1,6 +1,5 @@
 //! File drop on macOS: the Downloads folder, NSWorkspace for opening or
-//! showing what arrived. Picking files needs the Tawam window, which isn't
-//! here yet.
+//! showing what arrived, and NSOpenPanel for picking files or a folder.
 
 use std::path::{Path, PathBuf};
 
@@ -71,22 +70,58 @@ pub async fn show_in_folder(_bus: Option<&Connection>, paths: &[PathBuf]) {
     NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&array);
 }
 
-/// Picking files needs the Tawam window (a file dialog), which this daemon
-/// slice doesn't have.
-pub async fn pick_files(_bus: Option<&Connection>, _title: &str) -> zbus::Result<Vec<PathBuf>> {
-    Err(zbus::Error::Failure(
-        "the file chooser isn't available until the Tawam window ships".into(),
-    ))
+/// Asks the user to pick files with the system's file dialog. Empty if they
+/// cancelled.
+pub async fn pick_files(_bus: Option<&Connection>, title: &str) -> zbus::Result<Vec<PathBuf>> {
+    let title = title.to_string();
+    tokio::task::spawn_blocking(move || dialog(&title, false, None))
+        .await
+        .map_err(|e| zbus::Error::Failure(e.to_string()))?
+        .map_err(zbus::Error::Failure)
 }
 
-/// Picking a folder needs the Tawam window, which this daemon slice doesn't
-/// have.
+/// Asks the user to pick a folder. `None` if they cancelled.
 pub async fn pick_folder(
     _bus: Option<&Connection>,
-    _title: &str,
-    _current: Option<&Path>,
+    title: &str,
+    current: Option<&Path>,
 ) -> zbus::Result<Option<PathBuf>> {
-    Err(zbus::Error::Failure(
-        "the file chooser isn't available until the Tawam window ships".into(),
-    ))
+    let title = title.to_string();
+    let current = current.map(Path::to_path_buf);
+    tokio::task::spawn_blocking(move || {
+        dialog(&title, true, current.as_deref()).map(|paths| paths.into_iter().next())
+    })
+    .await
+    .map_err(|e| zbus::Error::Failure(e.to_string()))?
+    .map_err(zbus::Error::Failure)
+}
+
+fn dialog(title: &str, folder: bool, current: Option<&Path>) -> Result<Vec<PathBuf>, String> {
+    if !crate::macos::gui::running() {
+        return Err("the file chooser needs the Tawam app".into());
+    }
+    let title = title.to_string();
+    let current = current.map(Path::to_path_buf);
+    crate::macos::gui::on_main(move |mtm| {
+        use objc2_app_kit::{NSApplication, NSModalResponseOK, NSOpenPanel};
+        NSApplication::sharedApplication(mtm).activate();
+        let panel = NSOpenPanel::openPanel(mtm);
+        panel.setTitle(Some(&NSString::from_str(&title)));
+        panel.setCanChooseFiles(!folder);
+        panel.setCanChooseDirectories(folder);
+        panel.setAllowsMultipleSelection(!folder);
+        if let Some(dir) = current.as_deref().and_then(|p| p.to_str()) {
+            panel.setDirectoryURL(Some(&NSURL::fileURLWithPath(&NSString::from_str(dir))));
+        }
+        if panel.runModal() != NSModalResponseOK {
+            return Vec::new();
+        }
+        panel
+            .URLs()
+            .to_vec()
+            .into_iter()
+            .filter_map(|url| url.path().map(|p| PathBuf::from(p.to_string())))
+            .collect()
+    })
+    .ok_or_else(|| "the file chooser needs the Tawam app".into())
 }

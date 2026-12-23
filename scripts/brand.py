@@ -9,8 +9,8 @@ Edit this file, not the outputs, then run `just brand`. Writes:
   app/windows/runner/resources/toast_icon.png Windows toasts' app icon (shaded, see below)
   packaging/flatpak/icons/     hicolor icons named after the app ID
 
-PNG export needs ImageMagick (`convert`) or, for iOS icons, Pillow; SVG and
-XML output needs nothing.
+PNG export needs ImageMagick (`convert`) or, for iOS and Mac icons, Pillow;
+SVG and XML output needs nothing.
 """
 
 import shutil
@@ -336,6 +336,46 @@ def write_ios_icons():
     print("  Pillow or ImageMagick needed for iOS icons; skipping.")
 
 
+def write_macos_icons():
+    dest = ROOT / "app/macos/Runner/Assets.xcassets/AppIcon.appiconset"
+    if not dest.is_dir():
+        print("  (no Mac runner yet; skip)")
+        return
+    master = ROOT / "brand/png/icon-1024.png"
+    sizes = {
+        "app_icon_16.png": 16,
+        "app_icon_32.png": 32,
+        "app_icon_64.png": 64,
+        "app_icon_128.png": 128,
+        "app_icon_256.png": 256,
+        "app_icon_512.png": 512,
+        "app_icon_1024.png": 1024,
+    }
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    src_png = ROOT / "app/assets/brand/icon-256.png"
+    if Image is not None and master.is_file():
+        src = Image.open(master).convert("RGBA")
+        for name, size in sizes.items():
+            out = dest / name
+            src.resize((size, size), Image.Resampling.LANCZOS).save(out, "PNG")
+            print(f"  {out.relative_to(ROOT)}")
+        return
+    if shutil.which("convert") and (master.is_file() or src_png.is_file()):
+        src = master if master.is_file() else src_png
+        for name, size in sizes.items():
+            out = dest / name
+            subprocess.run(
+                ["convert", str(src), "-resize", f"{size}x{size}", str(out)],
+                check=True,
+            )
+            print(f"  {out.relative_to(ROOT)}")
+        return
+    print("  Pillow or ImageMagick needed for Mac icons; skipping.")
+
+
 def main():
     brand = ROOT / "brand"
     print("Master SVGs")
@@ -369,6 +409,8 @@ def main():
         print("ImageMagick `convert` not found; skipping PNG export.")
         print("iOS icons")
         write_ios_icons()
+        print("Mac icons")
+        write_macos_icons()
         return
     print("PNG exports")
     write(brand / "icon-small.svg", icon_svg(small=True))
@@ -383,6 +425,9 @@ def main():
 
     print("iOS icons")
     write_ios_icons()
+
+    print("Mac icons")
+    write_macos_icons()
 
     print("Windows icon")
     ico = ROOT / "app/windows/runner/resources/app_icon.ico"

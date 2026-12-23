@@ -634,6 +634,7 @@ class FakeSetup {
       return ProcessResult(0, 1, 'disabled\n', '');
     },
     flatpak: false,
+    macos: false,
   );
 
   /// Back to a fresh desktop: nothing set up, the card not put away.

@@ -5,7 +5,7 @@ import 'package:tawam/src/system.dart';
 
 /// Light, dark, or as the system is: the user's pick, kept in a small file
 /// of the app's own (Linux: ~/.config/tawam/appearance; Windows: in
-/// %APPDATA%; Android: the app's
+/// %APPDATA%; Mac: ~/Library/Application Support/Tawam; Android: the app's
 /// files folder). Every window reads it at start.
 class Appearance extends ValueNotifier<ThemeMode> {
   Appearance._() : super(ThemeMode.system);
@@ -49,6 +49,16 @@ class Appearance extends ValueNotifier<ThemeMode> {
       return dir == null ? null : File('$dir/appearance');
     }
     final env = Platform.environment;
+    if (Platform.isMacOS) {
+      // Test runs of the window pass TAWAM_STATE so nothing is written under
+      // the real Application Support folder.
+      final state = env['TAWAM_STATE'];
+      if (state != null && state.isNotEmpty) {
+        return File('$state/appearance');
+      }
+      final home = env['HOME'] ?? '';
+      return File('$home/Library/Application Support/Tawam/appearance');
+    }
     final config = Platform.isWindows
         ? env['APPDATA']
         : env['XDG_CONFIG_HOME'] ?? '${env['HOME']}/.config';

@@ -18,8 +18,8 @@ import 'package:tawam/src/time_ago.dart';
 import 'package:tawam/src/ui.dart';
 
 /// Files dragged onto the window arrive here from the Linux runner
-/// (my_application.cc): "enter" and "leave" while a drag hovers, "drop" with
-/// the local paths.
+/// (my_application.cc) and the Mac runner (DropChannel.swift): "enter" and
+/// "leave" while a drag hovers, "drop" with the local paths.
 const dropChannel = MethodChannel('tawam/drop');
 
 /// Port phones use unless the daemon was told otherwise; no need to show it then.
@@ -530,7 +530,11 @@ class _PairingCard extends StatelessWidget {
               style: muted,
             ),
             const SizedBox(height: Space.s),
-            _NotShowingUp(port: port, windows: Platform.isWindows),
+            _NotShowingUp(
+              port: port,
+              windows: Platform.isWindows,
+              macos: Platform.isMacOS,
+            ),
           ],
         ),
       ),
@@ -541,10 +545,15 @@ class _PairingCard extends StatelessWidget {
 /// Why a phone may not find this desktop, and the firewall commands to fix
 /// the usual cause. Folded until asked for.
 class _NotShowingUp extends StatelessWidget {
-  const _NotShowingUp({required this.port, required this.windows});
+  const _NotShowingUp({
+    required this.port,
+    required this.windows,
+    required this.macos,
+  });
 
   final int port;
   final bool windows;
+  final bool macos;
 
   @override
   Widget build(BuildContext context) {
@@ -578,12 +587,25 @@ class _NotShowingUp extends StatelessWidget {
               ),
             ),
             const SizedBox(height: Space.s),
-          ] else
+          ] else if (macos)
+            ..._macFirewall(theme)
+          else
             ..._linuxFirewall(theme),
         ],
       ),
     );
   }
+
+  List<Widget> _macFirewall(ThemeData theme) => [
+    Text(
+      'Both need to be on the same network, and not a guest one. If they '
+      'are, this Mac’s firewall is the usual cause: allow Tawam in System '
+      'Settings, Network, Firewall. UDP $port is Tawam; UDP 5353 is how '
+      'the phone finds this Mac.',
+      style: theme.textTheme.bodyMedium,
+    ),
+    const SizedBox(height: Space.s),
+  ];
 
   List<Widget> _linuxFirewall(ThemeData theme) => [
     Text(

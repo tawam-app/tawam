@@ -25,10 +25,10 @@ import 'package:tawam/src/system.dart';
 import 'package:tawam/src/tawam_mark.dart';
 import 'package:tawam/src/ui.dart';
 
-/// iOS links the Rust static library into the Runner, so FRB looks symbols up
-/// in this process. Other platforms open the shared library as usual.
+/// iOS and macOS link the Rust static library into the Runner, so FRB looks
+/// symbols up in this process. Other platforms open the shared library as usual.
 Future<void> initRustLib() {
-  if (Platform.isIOS) {
+  if (Platform.isIOS || Platform.isMacOS) {
     return RustLib.init(
       externalLibrary: ExternalLibrary.process(iKnowHowToUseIt: true),
     );

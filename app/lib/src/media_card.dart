@@ -82,6 +82,16 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const CardTitle(Icons.music_note_rounded, 'Music and calls'),
+            if (Platform.isMacOS)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'Music and calls aren’t on this Mac yet: Tawam can’t see '
+                  'what other apps play, or pause them.',
+                  key: const Key('desktop-media-macos'),
+                  style: textTheme.bodyMedium,
+                ),
+              ),
             Padding(
               padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 0),
               child: Text(

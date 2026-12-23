@@ -204,6 +204,26 @@ letterboxed. The window's pipeline is the mirror window's plus `videoflip` and `
 The release archive's `install.sh` installs them for one user, with the paths fixed for `~/.local`.
 A Flatpak build would use the Background portal instead.
 
+## macOS (in progress)
+
+`flutter build macos` (in `app/`) builds `Tawam.app` and, through `app/macos/embed_tawamd.sh`,
+puts `tawamd` inside it as `Contents/Helpers/TawamDaemon.app` (bundle ID
+`app.tawam.Desktop.Daemon`, no Dock icon). That bundle is what macOS knows Tawam's notifications
+by, and it runs AppKit on `tawamd`'s main thread for the menu bar icon (the tray's menu) and the
+file choosers, so all of them carry on when the window is closed or quit. The window starts it
+when it isn't running and reconnects after it restarts, as on Windows. Phones' notifications go
+through UserNotifications with the phone's buttons and a typed reply; removing one on either
+side removes it on the other. macOS asks once whether Tawam may show notifications; until it's
+allowed they reach Notification Center silently.
+
+State lives in `~/Library/Application Support/Tawam`; for a test, pass it elsewhere:
+`Tawam.app/Contents/MacOS/Tawam --state DIR --port N` (passed on to `tawamd`, and back to the
+window that the menu bar's Open Tawam opens). `get_state` stands in for the window's buttons:
+`cargo run -p tawam-desktop --example get_state -- --state DIR pair` prints a pairing code,
+`confirm` allows the phones waiting. Starting at login registers `Contents/Library/LaunchAgents`
+with SMAppService, which needs a signed app; an unsigned build says so and the window still starts
+`tawamd`. Media players, Do Not Disturb, mirroring and the webcam aren't on the Mac yet.
+
 ## Network
 
 Phones connect to **UDP 47120** and find the desktop by mDNS (**UDP 5353**). With a firewall,

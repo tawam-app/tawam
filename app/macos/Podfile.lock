@@ -1,0 +1,22 @@
+PODS:
+  - FlutterMacOS (1.0.0)
+  - tawam_bridge (0.0.1):
+    - FlutterMacOS
+
+DEPENDENCIES:
+  - FlutterMacOS (from `Flutter/ephemeral`)
+  - tawam_bridge (from `Flutter/ephemeral/.symlinks/plugins/tawam_bridge/macos`)
+
+EXTERNAL SOURCES:
+  FlutterMacOS:
+    :path: Flutter/ephemeral
+  tawam_bridge:
+    :path: Flutter/ephemeral/.symlinks/plugins/tawam_bridge/macos
+
+SPEC CHECKSUMS:
+  FlutterMacOS: c232990155153907050900a2e175c7773903ba4e
+  tawam_bridge: 0697ed3b89351c9048798383e5ec30362ab856c7
+
+PODFILE CHECKSUM: b0b8a7cc4c560d09b826e55c3b8f446d0c54e116
+
+COCOAPODS: 1.17.0

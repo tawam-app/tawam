@@ -90,7 +90,7 @@ fn parse_args() -> Result<Args, String> {
         state: None,
         port: DEFAULT_PORT,
         name: None,
-        app: vec![default_app()],
+        app: default_app(),
         tray: true,
     };
     let mut it = std::env::args().skip(1);
@@ -111,15 +111,70 @@ fn parse_args() -> Result<Args, String> {
     Ok(args)
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    let result = if std::env::args().nth(1).as_deref() == Some("send") {
+fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    {
+        macos_main()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        tokio_main()
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn tokio_main() -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .expect("tokio");
+    finish(runtime.block_on(async_main()))
+}
+
+/// AppKit owns the main thread when this process is the embedded agent.
+/// A plain `cargo run` has no bundle, so it stays a normal tokio process.
+#[cfg(target_os = "macos")]
+fn macos_main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("send") || !tawam_desktop::macos_gui::has_bundle()
+    {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("tokio");
+        return finish(runtime.block_on(async_main()));
+    }
+    tawam_desktop::macos_gui::mark_running();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("tawamd".into())
+        .spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .expect("tokio");
+            let result = runtime.block_on(async_main());
+            tawam_desktop::macos_gui::stop();
+            let _ = tx.send(result);
+        })
+        .expect("tawamd thread");
+    tawam_desktop::macos_gui::run();
+    finish(
+        rx.recv()
+            .unwrap_or_else(|_| Err(Exit::from("the run loop ended"))),
+    )
+}
+
+async fn async_main() -> Result<(), Exit> {
+    if std::env::args().nth(1).as_deref() == Some("send") {
         send(std::env::args().skip(2).collect())
             .await
             .map_err(Exit::from)
     } else {
         run().await
-    };
+    }
+}
+
+fn finish(result: Result<(), Exit>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -216,7 +271,11 @@ async fn run() -> Result<(), Exit> {
     if let Err(e) = daemon.watch_clipboard() {
         daemon.log(format!("clipboard sync unavailable: {e}"));
     }
-    daemon.set_app_command(args.app.clone());
+    #[cfg(target_os = "macos")]
+    let app = mac_app_command(args.app.clone(), &state, args.port);
+    #[cfg(not(target_os = "macos"))]
+    let app = args.app.clone();
+    daemon.set_app_command(app);
     if let Some(menus) = FileMenus::detect() {
         daemon.sync_file_menus(menus);
     }
@@ -422,14 +481,11 @@ impl Instance {
     /// Clipboard and files, honest logs for what this slice can't do, then
     /// the interface on the private Unix socket.
     async fn serve(&self, daemon: &Arc<Daemon>, state: &std::path::Path) -> Result<(), String> {
-        daemon.log("phones' notifications won't show: they need the signed Tawam app");
-        match tawam_desktop::mpris::Players::open().await {
-            Ok(players) => daemon.serve_media(&players, state),
-            Err(e) => daemon.log(format!("no media control: {e}")),
+        if let Err(e) = daemon.show_macos(state.join("icons")) {
+            daemon.log(format!("phones' notifications won't show: {e}"));
         }
-        if let Err(e) = daemon.mirror_dnd(None).await {
-            daemon.log(format!("Do Not Disturb won't be mirrored: {e}"));
-        }
+        daemon.log("no media control: media players aren't on this Mac yet");
+        daemon.log("Do Not Disturb won't be mirrored: it isn't on this Mac yet");
         daemon.serve_files(
             state.join("transfers"),
             tawam_desktop::files::receive_dir(),
@@ -487,18 +543,38 @@ fn event_log(state: &std::path::Path) -> EventLog {
 }
 
 /// What the tray's "Open Tawam" runs by default.
-#[cfg(not(windows))]
-fn default_app() -> String {
-    "tawam".into()
+#[cfg(target_os = "linux")]
+fn default_app() -> Vec<String> {
+    vec!["tawam".into()]
+}
+
+/// The window inside `Tawam.app`, opened with `open -a`. The helper lives at
+/// `Tawam.app/Contents/Helpers/TawamDaemon.app/Contents/MacOS/tawamd`.
+#[cfg(target_os = "macos")]
+fn default_app() -> Vec<String> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| tawam_desktop::macos_app_command(&exe))
+        .unwrap_or_else(|| vec!["tawam".into()])
+}
+
+/// `open` doesn't pass the environment on, so the window learns this
+/// tawamd's state folder and port from its arguments; otherwise a test
+/// tawamd's "Open Tawam" would start one on the real folder.
+#[cfg(target_os = "macos")]
+fn mac_app_command(app: Vec<String>, state: &std::path::Path, port: u16) -> Vec<String> {
+    tawam_desktop::macos_app_with_state(app, state, port, DEFAULT_PORT)
 }
 
 /// The window, `tawam.exe`, installed next to `tawamd.exe`.
 #[cfg(windows)]
-fn default_app() -> String {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join("tawam.exe")))
-        .map_or_else(|| "tawam.exe".into(), |p| p.display().to_string())
+fn default_app() -> Vec<String> {
+    vec![
+        std::env::current_exe()
+            .ok()
+            .and_then(|exe| Some(exe.parent()?.join("tawam.exe")))
+            .map_or_else(|| "tawam.exe".into(), |p| p.display().to_string()),
+    ]
 }
 
 #[cfg(not(windows))]

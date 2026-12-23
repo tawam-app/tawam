@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 /// Runs a program and waits for it, as [Process.run] does.
 typedef RunProgram = Future<ProcessResult> Function(
   String exe,
@@ -13,27 +15,40 @@ typedef RunProgram = Future<ProcessResult> Function(
 /// On Windows: the `Run` registry key starts tawamd at login, Explorer's Send
 /// to has the phones, and the `tel:` handler is Windows' to choose (Settings,
 /// Default apps), so it isn't offered.
+///
+/// On a Mac: SMAppService registers the embedded agent; Finder menus and a
+/// `tel:` handler need a signed app, so they aren't offered.
 class DesktopSetup {
   DesktopSetup({
     Map<String, String>? env,
     RunProgram? run,
     bool? flatpak,
     bool? windows,
+    bool? macos,
+    Future<Object?> Function(String method, [Object? arguments])? macChannel,
   }) : _env = env ?? Platform.environment,
        _run = run ?? Process.run,
        _windows = windows ?? Platform.isWindows,
+       _macos = macos ?? Platform.isMacOS,
+       _macChannel = macChannel, // ignore: prefer_initializing_formals
        _flatpak =
            flatpak ??
            (!(windows ?? Platform.isWindows) &&
+               !(macos ?? Platform.isMacOS) &&
                File('/.flatpak-info').existsSync());
 
   /// The one the window uses; tests put a fake in its place.
   static DesktopSetup instance = DesktopSetup();
 
+  static const _mac = MethodChannel('tawam/macos');
+
   final Map<String, String> _env;
   final RunProgram _run;
   final bool _flatpak;
   final bool _windows;
+  final bool _macos;
+  final Future<Object?> Function(String method, [Object? arguments])?
+  _macChannel;
 
   /// Where Windows starts programs at login, for this user.
   static const _runKey = r'HKCU\Software\Microsoft\Windows\CurrentVersion\Run';
@@ -44,6 +59,8 @@ class DesktopSetup {
 
   String get _configHome => _windows
       ? _env['APPDATA'] ?? ''
+      : _macos
+      ? '${_env['HOME']}/Library/Application Support/Tawam'
       : _env['XDG_CONFIG_HOME'] ?? '${_env['HOME']}/.config';
 
   List<String> get _configDirs {
@@ -58,6 +75,14 @@ class DesktopSetup {
   /// where Tawam can't change it (Flatpak, until the Background portal).
   Future<bool?> autostart() async {
     if (_flatpak) return null;
+    if (_macos) {
+      try {
+        final on = await _invokeMac('autostart');
+        return on is bool ? on : null;
+      } catch (_) {
+        return null;
+      }
+    }
     if (_windows) {
       try {
         final r = await _run('reg', ['query', _runKey, '/v', 'Tawam']);
@@ -78,6 +103,10 @@ class DesktopSetup {
   /// Starts tawamd at login, or stops doing so, through the user's own
   /// autostart entry, which wins over the system's.
   Future<void> setAutostart(bool on) async {
+    if (_macos) {
+      await _invokeMac('setAutostart', on);
+      return;
+    }
     if (_windows) {
       await _run(
         'reg',
@@ -162,7 +191,7 @@ class DesktopSetup {
   /// The launcher that opens `tel:` links ("app.tawam.Desktop.desktop"),
   /// "" when none does; null when `xdg-mime` can't say.
   Future<String?> telHandler() async {
-    if (_windows) return null;
+    if (_windows || _macos) return null;
     try {
       final r = await _run('xdg-mime', ['query', 'default', _tel]);
       if (r.exitCode != 0) return null;
@@ -223,14 +252,23 @@ class DesktopSetup {
   }
 
   /// The file managers tawamd adds "Send with Tawam" to, found on `PATH`.
-  List<String> fileManagers() => _windows
+  List<String> fileManagers() => _macos
+      ? const []
+      : _windows
       ? const ['Explorer']
       : [
           if (_onPath('dolphin') != null) 'Dolphin',
           if (_onPath('nautilus') != null) 'Files',
         ];
 
-  File get _doneFile => File('$_configHome/tawam/onboarded');
+  File get _doneFile =>
+      File(_macos ? '$_configHome/onboarded' : '$_configHome/tawam/onboarded');
+
+  Future<Object?> _invokeMac(String method, [Object? arguments]) {
+    final channel = _macChannel;
+    if (channel != null) return channel(method, arguments);
+    return _mac.invokeMethod(method, arguments);
+  }
 
   /// Whether this desktop's first run is done (or put off).
   bool get onboarded {

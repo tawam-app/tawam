@@ -36,7 +36,11 @@ void main() {
   });
 
   test('autostart is left to the Background portal in Flatpak', () async {
-    final flatpak = DesktopSetup(env: {'HOME': fake.home.path}, flatpak: true);
+    final flatpak = DesktopSetup(
+      env: {'HOME': fake.home.path},
+      flatpak: true,
+      macos: false,
+    );
     expect(await flatpak.autostart(), isNull);
   });
 
@@ -46,6 +50,7 @@ void main() {
     final windows = DesktopSetup(
       env: {'APPDATA': path('AppData/Roaming'), 'PATH': ''},
       windows: true,
+      macos: false,
       run: (exe, args) async {
         runs.add([exe, ...args]);
         if (args.first == 'add') registered = true;

@@ -157,7 +157,7 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
         key: const Key('onboarding-pair'),
         title: 'Pair with your desktop',
         body: const [
-          'Install Tawam on your Linux or Windows desktop and open it. It shows a QR '
+          'Install Tawam on your Linux, Windows or Mac desktop and open it. It shows a QR '
               'code and a 6-digit code.',
           'Scan the QR code, or choose the desktop here and type the code.',
         ],

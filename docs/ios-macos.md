@@ -39,8 +39,12 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
 - Phase 0 done on the simulator: Bonjour, pairing and reconnecting. Not yet tried on an iPhone.
 - Phase 1 done in Rust; the Android and Linux/Windows screens don't use it yet.
 - Phase 3: `tawamd` runs on macOS. Paired with the iPhone app in the simulator and with the
-  headless Android dev phone, which also sent it a file. No window, notifications, menu bar icon,
-  media or video yet.
+  headless Android dev phone, which also sent it a file. `app/macos` is the Flutter window
+  (macOS 13+, for SMAppService); it embeds `tawamd` as `Contents/Helpers/TawamDaemon.app`, which
+  owns the menu bar icon, UserNotifications and file choosers, so they outlive the window. Seen
+  with the headless phone on an unsigned build: pairing, files, phone notifications reaching
+  Notification Center and removed when the phone removes them, the window restarting `tawamd`.
+  Not yet: media, Do Not Disturb, video, and starting at login, which needs a signed app.
 - Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
   ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
   for Keychain access again.

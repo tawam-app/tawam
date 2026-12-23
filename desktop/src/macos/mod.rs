@@ -4,6 +4,7 @@
 use std::ffi::CStr;
 
 pub mod files;
+pub mod gui;
 pub mod power;
 
 /// The computer name from System Settings (`SCDynamicStoreCopyComputerName`),

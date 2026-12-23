@@ -516,7 +516,14 @@ void main() {
       await tester.tap(find.byKey(const Key('not-showing-up')));
       await tester.pumpAndSettle();
       expect(
-        find.text('sudo ufw allow 47120/udp && sudo ufw allow mdns'),
+        find.text(
+          Platform.isMacOS
+              ? 'Both need to be on the same network, and not a guest one. If they '
+                    'are, this Mac’s firewall is the usual cause: allow Tawam in System '
+                    'Settings, Network, Firewall. UDP 47120 is Tawam; UDP 5353 is how '
+                    'the phone finds this Mac.'
+              : 'sudo ufw allow 47120/udp && sudo ufw allow mdns',
+        ),
         findsOneWidget,
       );
     });

@@ -513,6 +513,30 @@ impl Daemon {
         Ok(())
     }
 
+    /// Starts showing phones' notifications through UserNotifications; app
+    /// icons would be kept in `icons`. Needs the embedded agent bundle.
+    #[cfg(target_os = "macos")]
+    pub fn show_macos(self: &Arc<Self>, icons: std::path::PathBuf) -> Result<(), String> {
+        let daemon: Weak<Self> = Arc::downgrade(self);
+        let logger: Weak<Self> = Arc::downgrade(self);
+        let notifier = Notifier::start_macos(
+            icons,
+            move |event| {
+                if let Some(daemon) = daemon.upgrade() {
+                    daemon.notification_event(event);
+                }
+            },
+            move |line| {
+                if let Some(daemon) = logger.upgrade() {
+                    daemon.log(line);
+                }
+            },
+        )?;
+        let _ = self.notifier.set(notifier);
+        self.changed();
+        Ok(())
+    }
+
     /// Starts showing phones' notifications as Windows toasts; app icons are
     /// kept in `icons`.
     #[cfg(windows)]
@@ -794,11 +818,22 @@ impl Daemon {
     /// notification the user clicked, lets its window take focus; without one
     /// GNOME may only say it's ready.
     fn run_app(&self, extra: &[&str], token: Option<&str>) {
-        let Some((program, args)) = self.app_command.get().and_then(|c| c.split_first()) else {
+        #[cfg(target_os = "macos")]
+        let full = self
+            .app_command
+            .get()
+            .map(|c| crate::macos_with_extras(c.clone(), extra));
+        #[cfg(not(target_os = "macos"))]
+        let full = self.app_command.get().map(|c| {
+            let mut c = c.clone();
+            c.extend(extra.iter().map(|s| (*s).to_string()));
+            c
+        });
+        let Some((program, args)) = full.as_deref().and_then(|c| c.split_first()) else {
             return;
         };
         let mut command = std::process::Command::new(program);
-        command.args(args).args(extra);
+        command.args(args);
         if let Some(token) = token {
             // Wayland, and X11's startup notification.
             command

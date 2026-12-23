@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/explain.dart';
@@ -334,6 +336,14 @@ class _DesktopNotificationsCardState extends State<DesktopNotificationsCard> {
                 ),
                 value: s.enabled,
                 onChanged: _change,
+              ),
+            if (_dnd case final dnd? when !dnd.available && Platform.isMacOS)
+              const ListTile(
+                key: Key('desktop-notifications-dnd-macos'),
+                title: Text('Do Not Disturb'),
+                subtitle: Text(
+                  'Mirroring Do Not Disturb isn’t on this Mac yet.',
+                ),
               ),
             if (_dnd case final dnd? when dnd.available)
               SwitchListTile(

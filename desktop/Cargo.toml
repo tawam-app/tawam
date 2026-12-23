@@ -42,23 +42,47 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "NSArray",
+  "NSBundle",
   "NSData",
   "NSDictionary",
   "NSError",
   "NSFileManager",
+  "NSGeometry",
   "NSObject",
+  "NSEnumerator",
   "NSPathUtilities",
+  "NSSet",
   "NSString",
   "NSURL",
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
   "std",
+  "objc2-core-foundation",
+  "NSApplication",
+  "NSRunningApplication",
   "NSBitmapImageRep",
+  "NSButton",
+  "NSControl",
+  "NSEvent",
+  "NSGraphicsContext",
   "NSImage",
   "NSImageRep",
+  "NSMenu",
+  "NSMenuItem",
+  "NSOpenPanel",
+  "NSPanel",
   "NSPasteboard",
+  "NSResponder",
+  "NSSavePanel",
+  "NSStatusBar",
+  "NSStatusBarButton",
+  "NSStatusItem",
+  "NSView",
+  "NSWindow",
   "NSWorkspace",
 ] }
+block2 = "0.6"
+dispatch2 = "0.3"
 objc2-core-foundation = { version = "0.3", default-features = false, features = [
   "std",
   "CFArray",
@@ -73,6 +97,7 @@ objc2-security = { version = "0.3", default-features = false, features = [
   "SecBase",
   "SecItem",
 ] }
+objc2-user-notifications = "0.3.2"
 
 # Windows: toasts, the clipboard, the tray, file dialogs, Explorer's Send to.
 [target.'cfg(windows)'.dependencies]

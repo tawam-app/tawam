@@ -1,10 +1,11 @@
 //! The desktop's side, exposed to Dart: the window is a client of `tawamd`
-//! over D-Bus (`app.tawam.Desktop.Daemon`), on the session bus on Linux and
-//! over a private loopback connection on Windows (`tawam_desktop::ipc`).
-//! Elsewhere there's no daemon, and the state just says so.
+//! over D-Bus (`app.tawam.Desktop.Daemon`), on the session bus on Linux,
+//! over a private loopback connection on Windows, and on a private Unix
+//! socket on macOS (`tawam_desktop::ipc`). Elsewhere there's no daemon, and
+//! the state just says so.
 
-// `#[frb(ignore)]` is only on the Linux/Windows daemon module.
-#[cfg(any(target_os = "linux", windows))]
+// `#[frb(ignore)]` is only on the Linux/Windows/macOS daemon module.
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 use flutter_rust_bridge::frb;
 
 use crate::api::phone::ClipboardSettings;
@@ -13,7 +14,7 @@ use crate::frb_generated::StreamSink;
 /// What the desktop window shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DesktopState {
-    /// False when `tawamd` isn't running (or this isn't Linux or Windows).
+    /// False when `tawamd` isn't running (or this isn't a desktop).
     pub running: bool,
     /// This desktop's short ID, "ABCD-EFGH-IJKL-MNOP".
     pub short_id: String,
@@ -143,34 +144,34 @@ impl DesktopState {
 /// The daemon's state, then every change. Starts the daemon if D-Bus
 /// activation is set up; reports `running: false` while it's away.
 pub async fn watch_desktop_state(sink: StreamSink<DesktopState>) {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     daemon::watch(sink).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     let _ = sink.add(DesktopState::not_running());
 }
 
 /// Opens a 2-minute window for a phone to pair.
 pub async fn start_pairing() -> anyhow::Result<PairingWindow> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.start_pairing().await })
         .await
         .map(daemon::pairing_window);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn cancel_pairing() -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.cancel_pairing().await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// Lets a newly paired phone exchange data.
 pub async fn confirm_phone(id: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.confirm(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("no desktop daemon on this platform")
@@ -179,15 +180,15 @@ pub async fn confirm_phone(id: String) -> anyhow::Result<()> {
 
 /// tawamd's connection log (no message contents), for a bug report.
 pub async fn desktop_log() -> anyhow::Result<String> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_log().await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// The desktop's clipboard switches, from tawamd.
 pub async fn desktop_clipboard_settings() -> anyhow::Result<ClipboardSettings> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| ClipboardSettings {
@@ -195,12 +196,12 @@ pub async fn desktop_clipboard_settings() -> anyhow::Result<ClipboardSettings> {
             receive: s.clipboard_receive,
             available: s.clipboard_available,
         });
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_clipboard_settings(settings: ClipboardSettings) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             clipboard_send: settings.send,
@@ -210,7 +211,7 @@ pub async fn set_desktop_clipboard_settings(settings: ClipboardSettings) -> anyh
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = settings;
         anyhow::bail!("no desktop daemon on this platform")
@@ -228,7 +229,7 @@ pub struct DesktopNotificationSettings {
 }
 
 pub async fn desktop_notification_settings() -> anyhow::Result<DesktopNotificationSettings> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| DesktopNotificationSettings {
@@ -236,12 +237,12 @@ pub async fn desktop_notification_settings() -> anyhow::Result<DesktopNotificati
             available: s.notifications_available,
             reply: s.notifications_reply,
         });
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_notifications(enabled: bool) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             notifications: enabled,
@@ -250,7 +251,7 @@ pub async fn set_desktop_notifications(enabled: bool) -> anyhow::Result<()> {
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = enabled;
         anyhow::bail!("no desktop daemon on this platform")
@@ -260,10 +261,10 @@ pub async fn set_desktop_notifications(enabled: bool) -> anyhow::Result<()> {
 /// Asks a connected phone to ring, or sets one of its controls: `control` as
 /// in `tawam_core::phone_controls::Command::parse`.
 pub async fn set_phone_control(id: String, control: String, value: u32) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.set_phone_control(&id, &control, value).await })
         .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (id, control, value);
         anyhow::bail!("no desktop daemon on this platform")
@@ -272,16 +273,16 @@ pub async fn set_phone_control(id: String, control: String, value: u32) -> anyho
 
 /// Whether phones may lock this desktop and put it to sleep.
 pub async fn desktop_power_control() -> anyhow::Result<bool> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| s.power_control);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_power_control(enabled: bool) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             power_control: enabled,
@@ -290,7 +291,7 @@ pub async fn set_desktop_power_control(enabled: bool) -> anyhow::Result<()> {
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = enabled;
         anyhow::bail!("no desktop daemon on this platform")
@@ -299,16 +300,16 @@ pub async fn set_desktop_power_control(enabled: bool) -> anyhow::Result<()> {
 
 /// Whether this desktop says when a phone's battery is low or full.
 pub async fn desktop_battery_alerts() -> anyhow::Result<bool> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| s.battery_alerts);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_battery_alerts(enabled: bool) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             battery_alerts: enabled,
@@ -317,7 +318,7 @@ pub async fn set_desktop_battery_alerts(enabled: bool) -> anyhow::Result<()> {
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = enabled;
         anyhow::bail!("no desktop daemon on this platform")
@@ -333,19 +334,19 @@ pub struct DesktopDndSettings {
 }
 
 pub async fn desktop_dnd_settings() -> anyhow::Result<DesktopDndSettings> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| DesktopDndSettings {
             enabled: s.dnd_mirror,
             available: s.dnd_available,
         });
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_dnd_mirror(enabled: bool) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             dnd_mirror: enabled,
@@ -354,7 +355,7 @@ pub async fn set_desktop_dnd_mirror(enabled: bool) -> anyhow::Result<()> {
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = enabled;
         anyhow::bail!("no desktop daemon on this platform")
@@ -381,7 +382,7 @@ pub struct DesktopMediaSettings {
 }
 
 pub async fn desktop_media_settings() -> anyhow::Result<DesktopMediaSettings> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| DesktopMediaSettings {
@@ -392,12 +393,12 @@ pub async fn desktop_media_settings() -> anyhow::Result<DesktopMediaSettings> {
             turn_down_available: s.media_call_lower_available,
             share: s.media_share,
         });
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_media_settings(settings: DesktopMediaSettings) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             media_pause_calls: settings.pause_for_calls,
@@ -410,7 +411,7 @@ pub async fn set_desktop_media_settings(settings: DesktopMediaSettings) -> anyho
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = settings;
         anyhow::bail!("no desktop daemon on this platform")
@@ -439,9 +440,9 @@ pub struct DesktopTransfer {
 
 /// The transfer list, newest first, then again on every change.
 pub async fn watch_desktop_transfers(sink: StreamSink<Vec<DesktopTransfer>>) {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     daemon::watch_transfers(sink).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     let _ = sink.add(Vec::new());
 }
 
@@ -450,9 +451,9 @@ pub async fn watch_desktop_transfers(sink: StreamSink<Vec<DesktopTransfer>>) {
 pub async fn pick_and_send_files(id: String) -> anyhow::Result<()> {
     #[cfg(windows)]
     tawam_desktop::ipc::let_daemon_take_focus();
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.pick_and_send(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("no desktop daemon on this platform")
@@ -461,9 +462,9 @@ pub async fn pick_and_send_files(id: String) -> anyhow::Result<()> {
 
 /// Sends files or folders (absolute paths) to the phone (`id`).
 pub async fn send_files_to_phone(id: String, paths: Vec<String>) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.send_files(&id, &paths).await.map(|_| ()) }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (id, paths);
         anyhow::bail!("no desktop daemon on this platform")
@@ -471,9 +472,9 @@ pub async fn send_files_to_phone(id: String, paths: Vec<String>) -> anyhow::Resu
 }
 
 pub async fn cancel_desktop_transfer(id: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.cancel_transfer(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("no desktop daemon on this platform")
@@ -482,9 +483,9 @@ pub async fn cancel_desktop_transfer(id: String) -> anyhow::Result<()> {
 
 /// Sends the reply asked for by `ReplyRequest` `id`.
 pub async fn send_desktop_reply(id: String, text: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.send_reply(&id, &text).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (id, text);
         anyhow::bail!("no desktop daemon on this platform")
@@ -493,9 +494,9 @@ pub async fn send_desktop_reply(id: String, text: String) -> anyhow::Result<()> 
 
 /// The user closed the reply without sending.
 pub async fn cancel_desktop_reply(id: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.cancel_reply(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("no desktop daemon on this platform")
@@ -504,9 +505,9 @@ pub async fn cancel_desktop_reply(id: String) -> anyhow::Result<()> {
 
 /// Shows a received transfer's files in the file manager.
 pub async fn show_desktop_transfer(id: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.show_transfer(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("no desktop daemon on this platform")
@@ -515,31 +516,31 @@ pub async fn show_desktop_transfer(id: String) -> anyhow::Result<()> {
 
 /// Whether this desktop takes files phones send.
 pub async fn desktop_files_receive() -> anyhow::Result<bool> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| s.files_receive);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// Where this desktop saves received files.
 pub async fn desktop_files_dir() -> anyhow::Result<String> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| s.files_dir);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// Whether received files go to the default folder (not one the user chose).
 pub async fn desktop_files_dir_is_default() -> anyhow::Result<bool> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| s.files_dir_default);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
@@ -549,32 +550,32 @@ pub async fn desktop_files_dir_is_default() -> anyhow::Result<bool> {
 pub async fn pick_desktop_files_dir() -> anyhow::Result<()> {
     #[cfg(windows)]
     tawam_desktop::ipc::let_daemon_take_focus();
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.pick_files_dir().await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// Received files go to the default folder again.
 pub async fn reset_desktop_files_dir() -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.reset_files_dir().await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// Whether file managers offer "Send with Tawam" (tawamd writes the menus).
 pub async fn desktop_file_menus() -> anyhow::Result<bool> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| s.file_menus);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_file_menus(enabled: bool) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             file_menus: enabled,
@@ -583,7 +584,7 @@ pub async fn set_desktop_file_menus(enabled: bool) -> anyhow::Result<()> {
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = enabled;
         anyhow::bail!("no desktop daemon on this platform")
@@ -591,7 +592,7 @@ pub async fn set_desktop_file_menus(enabled: bool) -> anyhow::Result<()> {
 }
 
 pub async fn set_desktop_files_receive(enabled: bool) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let s = tawam_desktop::dbus::Settings {
             files_receive: enabled,
@@ -600,7 +601,7 @@ pub async fn set_desktop_files_receive(enabled: bool) -> anyhow::Result<()> {
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = enabled;
         anyhow::bail!("no desktop daemon on this platform")
@@ -618,7 +619,7 @@ pub enum LinkChoice {
 }
 
 pub async fn desktop_links() -> anyhow::Result<LinkChoice> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.get_settings().await })
         .await
         .map(|s| match s.links.as_str() {
@@ -626,12 +627,12 @@ pub async fn desktop_links() -> anyhow::Result<LinkChoice> {
             "off" => LinkChoice::Off,
             _ => LinkChoice::Ask,
         });
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn set_desktop_links(choice: LinkChoice) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move {
         let links = match choice {
             LinkChoice::Ask => "ask",
@@ -645,7 +646,7 @@ pub async fn set_desktop_links(choice: LinkChoice) -> anyhow::Result<()> {
         p.set_settings(&s).await
     })
     .await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = choice;
         anyhow::bail!("no desktop daemon on this platform")
@@ -661,7 +662,11 @@ pub async fn open_mirror(id: String) -> anyhow::Result<()> {
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = id;
-        anyhow::bail!("no desktop daemon on this platform")
+        anyhow::bail!(if cfg!(target_os = "macos") {
+            "screen mirroring isn’t on this Mac yet"
+        } else {
+            "no desktop daemon on this platform"
+        })
     }
 }
 
@@ -775,7 +780,11 @@ pub async fn open_camera(id: String) -> anyhow::Result<()> {
     #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = id;
-        anyhow::bail!("no desktop daemon on this platform")
+        anyhow::bail!(if cfg!(target_os = "macos") {
+            "using a phone as a webcam isn’t on this Mac yet"
+        } else {
+            "no desktop daemon on this platform"
+        })
     }
 }
 
@@ -892,9 +901,9 @@ pub async fn mirror_key(name: String) -> anyhow::Result<()> {
 
 /// Sends a link to phone `id`, which shows it to tap (when it's back, if away).
 pub async fn send_link_to_phone(id: String, url: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.send_link(&id, &url).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (id, url);
         anyhow::bail!("no desktop daemon on this platform")
@@ -903,9 +912,9 @@ pub async fn send_link_to_phone(id: String, url: String) -> anyhow::Result<()> {
 
 /// Sends this desktop's clipboard to phone `id` now (it must be connected).
 pub async fn send_clipboard_to_phone(id: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.send_clipboard(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("no desktop daemon on this platform")
@@ -914,9 +923,9 @@ pub async fn send_clipboard_to_phone(id: String) -> anyhow::Result<()> {
 
 /// Gives a phone the name the user chose.
 pub async fn rename_phone(id: String, name: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.rename(&id, &name).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (id, name);
         anyhow::bail!("no desktop daemon on this platform")
@@ -925,9 +934,9 @@ pub async fn rename_phone(id: String, name: String) -> anyhow::Result<()> {
 
 /// Unpairs a phone, or rejects one waiting for confirmation.
 pub async fn unpair_phone(id: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.unpair(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("no desktop daemon on this platform")
@@ -935,7 +944,7 @@ pub async fn unpair_phone(id: String) -> anyhow::Result<()> {
 }
 
 #[frb(ignore)]
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 mod daemon {
     use std::future::Future;
     use std::sync::LazyLock;
@@ -1000,8 +1009,26 @@ mod daemon {
         Ok(connection)
     }
 
+    /// Same as Windows: reconnect after tawamd restarted, and start it if
+    /// the login agent isn't running (development, unsigned builds).
+    #[cfg(target_os = "macos")]
+    async fn connection() -> zbus::Result<Connection> {
+        static CONNECTION: tokio::sync::Mutex<Option<Connection>> =
+            tokio::sync::Mutex::const_new(None);
+        let mut held = CONNECTION.lock().await;
+        if let Some(connection) = held.as_ref() {
+            if macos::alive(connection).await {
+                return Ok(connection.clone());
+            }
+        }
+        *held = None;
+        let connection = macos::connect().await?;
+        *held = Some(connection.clone());
+        Ok(connection)
+    }
+
     /// Ends when tawamd may have come or gone: on Linux, its bus name changed
-    /// owner; on Windows, our connection to it stopped answering.
+    /// owner; on Windows and macOS, our connection to it stopped answering.
     #[cfg(target_os = "linux")]
     struct Presence(zbus::proxy::OwnerChangedStream<'static>);
 
@@ -1031,6 +1058,25 @@ mod daemon {
             loop {
                 tokio::time::sleep(windows::HEARTBEAT).await;
                 if !windows::alive(&self.0).await {
+                    return None;
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    struct Presence(Connection);
+
+    #[cfg(target_os = "macos")]
+    impl Presence {
+        async fn watch(proxy: &TawamProxy<'static>) -> zbus::Result<Self> {
+            Ok(Self(proxy.inner().connection().clone()))
+        }
+
+        async fn changed(&mut self) -> Option<()> {
+            loop {
+                tokio::time::sleep(macos::HEARTBEAT).await;
+                if !macos::alive(&self.0).await {
                     return None;
                 }
             }
@@ -1111,6 +1157,106 @@ mod daemon {
             spawn(detached | CREATE_BREAKAWAY_FROM_JOB)
                 .or_else(|_| spawn(detached))
                 .map_err(|e| zbus::Error::Failure(format!("can't start {}: {e}", exe.display())))
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    mod macos {
+        use std::os::unix::process::CommandExt;
+        use std::path::PathBuf;
+        use std::process::{Command, Stdio};
+        use std::time::Duration;
+
+        use tawam_desktop::dbus::OBJECT_PATH;
+        use zbus::Connection;
+
+        /// How often an idle connection is checked.
+        pub(super) const HEARTBEAT: Duration = Duration::from_secs(2);
+
+        /// How long a tawamd we started gets to start listening.
+        const STARTING: Duration = Duration::from_secs(5);
+
+        /// How long a ping may take before tawamd counts as gone.
+        const PING_TIMEOUT: Duration = Duration::from_secs(3);
+
+        /// Whether tawamd still answers on `connection` (an error reply is
+        /// an answer).
+        pub(super) async fn alive(connection: &Connection) -> bool {
+            let ping = connection.call_method(
+                None::<&str>,
+                OBJECT_PATH,
+                Some("org.freedesktop.DBus.Peer"),
+                "Ping",
+                &(),
+            );
+            matches!(
+                tokio::time::timeout(PING_TIMEOUT, ping).await,
+                Ok(Ok(_) | Err(zbus::Error::MethodError(..)))
+            )
+        }
+
+        /// Connects to tawamd, starting it if it isn't running.
+        pub(super) async fn connect() -> zbus::Result<Connection> {
+            let state = tawam_desktop::default_state_dir()
+                .ok_or_else(|| zbus::Error::Failure("no HOME".into()))?;
+            if let Ok(connection) = tawam_desktop::ipc::connect(&state).await {
+                return Ok(connection);
+            }
+            start_daemon(&state)?;
+            let deadline = tokio::time::Instant::now() + STARTING;
+            loop {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                match tawam_desktop::ipc::connect(&state).await {
+                    Ok(connection) => return Ok(connection),
+                    Err(e) if tokio::time::Instant::now() >= deadline => return Err(e),
+                    Err(_) => {}
+                }
+            }
+        }
+
+        /// Starts the embedded helper, or `tawamd` next to this executable,
+        /// on its own: it outlives the window.
+        fn start_daemon(state: &std::path::Path) -> zbus::Result<()> {
+            let exe = daemon_exe()?;
+            let mut command = Command::new(&exe);
+            command
+                .arg("--state")
+                .arg(state)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .process_group(0);
+            if let Ok(port) = std::env::var("TAWAM_PORT") {
+                if !port.is_empty() {
+                    command.arg("--port").arg(port);
+                }
+            }
+            command
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| zbus::Error::Failure(format!("can't start {}: {e}", exe.display())))
+        }
+
+        fn daemon_exe() -> zbus::Result<PathBuf> {
+            let exe = std::env::current_exe().map_err(|e| zbus::Error::Failure(e.to_string()))?;
+            let macos = exe
+                .parent()
+                .ok_or_else(|| zbus::Error::Failure("no MacOS folder".into()))?;
+            let contents = macos
+                .parent()
+                .ok_or_else(|| zbus::Error::Failure("no Contents folder".into()))?;
+            let helper = contents.join("Helpers/TawamDaemon.app/Contents/MacOS/tawamd");
+            if helper.is_file() {
+                return Ok(helper);
+            }
+            let beside = macos.join("tawamd");
+            if beside.is_file() {
+                return Ok(beside);
+            }
+            Err(zbus::Error::Failure(format!(
+                "can't find tawamd next to {}",
+                exe.display()
+            )))
         }
     }
 

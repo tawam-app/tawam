@@ -33,6 +33,9 @@ pub mod links;
 #[cfg(target_os = "macos")]
 #[path = "macos/mod.rs"]
 mod macos;
+/// AppKit on `tawamd`'s main thread, when this process is the embedded agent.
+#[cfg(target_os = "macos")]
+pub use macos::gui as macos_gui;
 #[cfg_attr(windows, path = "windows/media.rs")]
 #[cfg_attr(target_os = "macos", path = "macos/media.rs")]
 pub mod mpris;
@@ -75,10 +78,124 @@ pub fn default_state_dir() -> Option<PathBuf> {
 
 /// Where `tawamd` keeps its identity and paired devices:
 /// `~/Library/Application Support/Tawam`, which only this user can read.
+/// `TAWAM_STATE` overrides it, so a test run never touches the real folder.
 #[cfg(target_os = "macos")]
 pub fn default_state_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("TAWAM_STATE").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     let home = std::env::var_os("HOME").filter(|v| !v.is_empty())?;
     Some(PathBuf::from(home).join("Library/Application Support/Tawam"))
+}
+
+/// `open -a Tawam.app --args` for the `Tawam.app` that holds `exe` (the
+/// nested helper or the window's own executable); `None` outside a bundle.
+#[cfg(target_os = "macos")]
+pub fn macos_app_command(exe: &std::path::Path) -> Option<Vec<String>> {
+    let app = exe.ancestors().find(|a| {
+        a.extension().is_some_and(|e| e == "app") && a.file_name().is_some_and(|n| n == "Tawam.app")
+    })?;
+    Some(vec![
+        "open".into(),
+        "-a".into(),
+        app.display().to_string(),
+        "--args".into(),
+    ])
+}
+
+/// Adds `--state` (and `--port` unless it's `default_port`) to an
+/// `open … --args` command, so the window it opens talks to this tawamd.
+/// Other commands (`--app`) are left as given.
+#[cfg(target_os = "macos")]
+pub fn macos_app_with_state(
+    mut app: Vec<String>,
+    state: &std::path::Path,
+    port: u16,
+    default_port: u16,
+) -> Vec<String> {
+    if app.first().map(String::as_str) != Some("open")
+        || app.last().map(String::as_str) != Some("--args")
+    {
+        return app;
+    }
+    app.push("--state".into());
+    app.push(state.display().to_string());
+    if port != default_port {
+        app.push("--port".into());
+        app.push(port.to_string());
+    }
+    app
+}
+
+/// `open` brings a running app forward and drops new arguments, so a small
+/// window (`--send-link ID` and the like) needs a new instance: `open -n`.
+#[cfg(target_os = "macos")]
+pub fn macos_with_extras(mut command: Vec<String>, extra: &[&str]) -> Vec<String> {
+    if !extra.is_empty() && command.first().map(String::as_str) == Some("open") {
+        command.insert(1, "-n".into());
+    }
+    command.extend(extra.iter().map(|s| (*s).to_string()));
+    command
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_app_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn finds_the_bundle_from_the_nested_helper() {
+        let exe = Path::new(
+            "/Applications/Tawam.app/Contents/Helpers/TawamDaemon.app/Contents/MacOS/tawamd",
+        );
+        assert_eq!(
+            macos_app_command(exe).unwrap(),
+            ["open", "-a", "/Applications/Tawam.app", "--args"]
+        );
+        assert!(macos_app_command(Path::new("/usr/local/bin/tawamd")).is_none());
+    }
+
+    #[test]
+    fn passes_state_and_a_port_other_than_the_default() {
+        let open = vec![
+            "open".into(),
+            "-a".into(),
+            "/A/Tawam.app".into(),
+            "--args".into(),
+        ];
+        let state = Path::new("/tmp/state");
+        assert_eq!(
+            macos_app_with_state(open.clone(), state, 47120, 47120),
+            [
+                "open",
+                "-a",
+                "/A/Tawam.app",
+                "--args",
+                "--state",
+                "/tmp/state"
+            ]
+        );
+        assert_eq!(
+            macos_app_with_state(open, state, 47321, 47120)[6..],
+            ["--port", "47321"]
+        );
+        let custom = vec!["my-tawam".to_string()];
+        assert_eq!(macos_app_with_state(custom.clone(), state, 1, 2), custom);
+    }
+
+    #[test]
+    fn small_windows_open_a_new_instance() {
+        let open: Vec<String> = vec!["open".into(), "-a".into(), "T.app".into(), "--args".into()];
+        assert_eq!(macos_with_extras(open.clone(), &[]), open);
+        assert_eq!(
+            macos_with_extras(open, &["--send-link", "ID"]),
+            ["open", "-n", "-a", "T.app", "--args", "--send-link", "ID"]
+        );
+        assert_eq!(
+            macos_with_extras(vec!["tawam".into()], &["--call", "X"]),
+            ["tawam", "--call", "X"]
+        );
+    }
 }
 
 /// The name phones show for this desktop: the pretty hostname if set
