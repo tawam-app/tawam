@@ -20,5 +20,6 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     SystemChannel.register(messenger: engineBridge.applicationRegistrar.messenger())
+    TransferChannel.register(messenger: engineBridge.applicationRegistrar.messenger())
   }
 }

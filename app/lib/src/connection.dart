@@ -8,6 +8,7 @@ import 'package:tawam/src/diagnostics.dart';
 import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/pair_band.dart';
+import 'package:tawam/src/files_card.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/scan_screen.dart';
@@ -57,9 +58,11 @@ class ConnectionPanel extends StatelessWidget {
           MarkHero(
             state: TawamMarkState.idle,
             title: 'Not paired yet',
-            message: phoneFeaturesReady
+            message: phoneHas(PhoneFeature.notifications)
                 ? 'Pair with your desktop to share notifications, the '
                       'clipboard, files and links.'
+                : phoneFeaturesReady
+                ? 'Pair with your desktop to share the clipboard, files and links.'
                 : 'Pair with your desktop to connect them on this network.',
           ),
           const SizedBox(height: Space.xl),
@@ -94,37 +97,60 @@ class ConnectionPanel extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (phoneFeaturesReady) ...[
+                    if (phoneHas(PhoneFeature.clipboard) ||
+                        phoneHas(PhoneFeature.files)) ...[
                       IntrinsicHeight(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: _SendTile(
-                                key: const Key('send-clipboard'),
-                                icon: Icons.content_paste_go_rounded,
-                                title: 'Send clipboard',
-                                detail: 'What you copied last',
-                                onTap: AndroidSystem.sendClipboard,
+                            if (phoneHas(PhoneFeature.clipboard))
+                              Expanded(
+                                child: _SendTile(
+                                  key: const Key('send-clipboard'),
+                                  icon: Icons.content_paste_go_rounded,
+                                  title: 'Send clipboard',
+                                  detail: 'What you copied last',
+                                  onTap: () => _tellHow(
+                                    context,
+                                    AndroidSystem.sendClipboard(),
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: Space.m),
-                            Expanded(
-                              child: _SendTile(
-                                key: const Key('send-files'),
-                                icon: Icons.upload_file_rounded,
-                                title: 'Send files',
-                                detail: 'Photos, documents, anything',
-                                onTap: AndroidSystem.pickAndSendFiles,
+                            if (phoneHas(PhoneFeature.clipboard) &&
+                                phoneHas(PhoneFeature.files))
+                              const SizedBox(width: Space.m),
+                            if (phoneHas(PhoneFeature.files))
+                              Expanded(
+                                child: _SendTile(
+                                  key: const Key('send-files'),
+                                  icon: Icons.upload_file_rounded,
+                                  title: 'Send files',
+                                  detail: 'Photos, documents, anything',
+                                  onTap: () => _tellHow(
+                                    context,
+                                    AndroidSystem.pickAndSendFiles(),
+                                  ),
+                                ),
                               ),
-                            ),
                           ],
                         ),
                       ),
                     ],
-                    if (phoneDesktopPowerReady &&
+                    if (phoneHas(PhoneFeature.links) && phoneOnIos) ...[
+                      const SizedBox(height: Space.m),
+                      _SendTile(
+                        key: const Key('send-link'),
+                        icon: Icons.link_rounded,
+                        title: 'Send a link',
+                        detail: 'Open a page on your desktop',
+                        onTap: () => _sendLink(context),
+                      ),
+                    ],
+                    if (phoneHas(PhoneFeature.files) && phoneOnIos)
+                      const PhoneTransfersCard(),
+                    if (phoneHas(PhoneFeature.desktopPower) &&
                         (state.desktopPower ||
-                            (phoneWakeDesktopReady &&
+                            (phoneHas(PhoneFeature.wakeDesktop) &&
                                 state.canWakeDesktop &&
                                 state.link != LinkState.connected))) ...[
                       const SizedBox(height: Space.m),
@@ -132,14 +158,16 @@ class ConnectionPanel extends StatelessWidget {
                         desktop: desktop.name,
                         canControl: state.desktopPower,
                         canWake:
-                            phoneWakeDesktopReady &&
+                            phoneHas(PhoneFeature.wakeDesktop) &&
                             state.canWakeDesktop &&
                             state.link != LinkState.connected,
                       ),
                     ],
-                    if (phoneFeaturesReady) ...[
+                    if (phoneHas(PhoneFeature.notifications)) ...[
                       const SizedBox(height: Space.xs),
                       const NotificationsOffCard(),
+                    ],
+                    if (phoneFeaturesReady && !phoneOnIos) ...[
                       const BatteryCard(),
                       const SizedBox(height: Space.m),
                       Row(
@@ -161,6 +189,14 @@ class ConnectionPanel extends StatelessWidget {
                         ],
                       ),
                     ],
+                    if (phoneOnIos && phoneFeaturesReady) ...[
+                      const SizedBox(height: Space.m),
+                      Text(
+                        'Or share from any app to Tawam: files, links and '
+                        'text. They go when Tawam is open.',
+                        style: small,
+                      ),
+                    ],
                     const SizedBox(height: Space.xxl),
                     phoneId,
                   ],
@@ -176,6 +212,60 @@ class ConnectionPanel extends StatelessWidget {
 
 /// How far the send tiles reach up into the band.
 const _overlap = 36.0;
+
+/// Shows how a send went, if the phone says. Android shows it itself.
+Future<void> _tellHow(BuildContext context, Future<String?> sending) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final how = await sending;
+  if (how != null) messenger.showSnackBar(SnackBar(content: Text(how)));
+}
+
+Future<void> _sendLink(BuildContext context) async {
+  final url = TextEditingController();
+  final sent = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Send a link'),
+      content: TextField(
+        key: const Key('send-link-url'),
+        controller: url,
+        autofocus: true,
+        keyboardType: TextInputType.url,
+        decoration: const InputDecoration(hintText: 'https://…'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('send-link-submit'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Send'),
+        ),
+      ],
+    ),
+  );
+  if (sent == true) {
+    var text = url.text.trim();
+    if (text.isNotEmpty && !text.contains(':')) text = 'https://$text';
+    if (text.isNotEmpty && context.mounted) {
+      await _tellHow(
+        context,
+        AndroidSystem.sendLink(text).then(
+          (code) => switch (code) {
+            0 => 'Link sent',
+            1 => 'Will open when your desktop is back',
+            2 => 'That isn’t a web link',
+            3 => 'Pair Tawam with a desktop first',
+            _ => 'Couldn’t send that link',
+          },
+        ),
+      );
+    }
+  }
+  url.dispose();
+}
 
 /// The top of the phone's home: the twins' dots on the band, how far apart
 /// telling how the link is, and that said in a sentence.

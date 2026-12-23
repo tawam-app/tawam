@@ -2,30 +2,52 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-/// Features that exist on Android today. Hidden on iPhone until they are built,
-/// so Settings and the home screen don't show controls that do nothing.
+/// Features that exist on Android today. On iPhone each one shows only when
+/// it is built, so Settings and the home screen don't show controls that
+/// do nothing.
+enum PhoneFeature {
+  clipboard,
+  files,
+  links,
+  notifications,
+  media,
+  mirror,
+  controls,
+
+  /// Setting the ringer and media volume. No iPhone app may.
+  ringer,
+  desktopPower,
+
+  /// Wake-on-LAN. An iPhone needs Apple's multicast entitlement for it.
+  wakeDesktop,
+}
+
+/// When set, every feature is on (`true`) or off (`false`), for tests.
 @visibleForTesting
 bool? debugPhoneFeaturesReady;
 
+/// Pretend this host is an iPhone, for tests of the per-feature list.
 @visibleForTesting
-bool? debugPhoneControlsReady;
+bool? debugPhoneOnIos;
 
-@visibleForTesting
-bool? debugPhoneDesktopPowerReady;
+bool get phoneOnIos => debugPhoneOnIos ?? Platform.isIOS;
 
-bool get phoneFeaturesReady => debugPhoneFeaturesReady ?? !Platform.isIOS;
+/// Whether `feature` is built on this phone.
+bool phoneHas(PhoneFeature feature) {
+  if (debugPhoneFeaturesReady == false) return false;
+  if (debugPhoneFeaturesReady == true) return true;
+  if (!phoneOnIos) return true;
+  return switch (feature) {
+    PhoneFeature.clipboard ||
+    PhoneFeature.files ||
+    PhoneFeature.links ||
+    PhoneFeature.controls ||
+    PhoneFeature.desktopPower => true,
+    _ => false,
+  };
+}
 
-/// Ring, flashlight and brightness. iPhone has no ringer or media volume.
-bool get phoneControlsReady =>
-    debugPhoneControlsReady ?? debugPhoneFeaturesReady ?? true;
-
-/// Lock and sleep the desktop from the phone. Wake stays off on iPhone
-/// until the multicast entitlement exists.
-bool get phoneDesktopPowerReady =>
-    debugPhoneDesktopPowerReady ?? debugPhoneFeaturesReady ?? true;
-
-/// Wake-on-LAN. Hidden on iPhone: this build has no multicast entitlement.
-bool get phoneWakeDesktopReady => phoneDesktopPowerReady && !Platform.isIOS;
-
-/// Setting the ringer and media volume. No iPhone app may.
-bool get phoneRingerReady => phoneControlsReady && !Platform.isIOS;
+/// Whether any phone feature is built. Kept for screens that used to hide
+/// everything on iPhone at once.
+bool get phoneFeaturesReady =>
+    debugPhoneFeaturesReady ?? PhoneFeature.values.any(phoneHas);

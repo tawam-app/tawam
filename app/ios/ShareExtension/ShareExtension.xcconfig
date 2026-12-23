@@ -1,0 +1,3 @@
+// The app's version and build number (from pubspec, via Flutter), so the
+// extension's match. Not the Pods settings: the extension links no Flutter.
+#include "../Flutter/Generated.xcconfig"

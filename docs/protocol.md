@@ -214,9 +214,8 @@ Today's names (`core/src/capabilities.rs`):
 | `desktop.power/1` | Lock, sleep or wake the desktop |
 
 Android phones and Linux/Windows desktops send the full list above. A Mac sends what it does so
-far (`MACOS` in that file). An iPhone sends `capabilities/1`, `battery/1`,
-`phone.ring/1`, `phone.flashlight/1`, `phone.brightness/1`, `phone.dial/1`
-and `desktop.power/1`. It does not send ringer, media volume or Do Not Disturb.
+far (`MACOS` in that file). An iPhone sends what an app can do there (`IOS` in that file): no
+ringer, media volume, Do Not Disturb, notifications or media.
 
 ### Keep-alive and dead-link detection
 

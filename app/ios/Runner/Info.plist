@@ -34,6 +34,10 @@
 	<string>Tawam uses the camera to scan the pairing QR code on your desktop, and the flash when your desktop asks for the flashlight.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Tawam finds your desktop on this network and connects to it directly.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -8,7 +8,7 @@ import 'package:tawam/src/rust/api/phone.dart';
 
 /// Pairs the iOS simulator with `just dev-desktop --code --auto-confirm`.
 /// Pass `--dart-define=TAWAM_CODE=123456`. It finds the desktop over Bonjour;
-/// `--dart-define=TAWAM_HOST=IP` skips that.
+/// `--dart-define=TAWAM_HOST=IP` skips that (`TAWAM_PORT`, default 47120).
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initRustLib);
@@ -33,11 +33,12 @@ void main() {
     expect(phoneState().deviceId, isNotEmpty);
 
     const host = String.fromEnvironment('TAWAM_HOST');
+    const port = int.fromEnvironment('TAWAM_PORT', defaultValue: 47120);
     const code = String.fromEnvironment('TAWAM_CODE');
     expect(code, isNotEmpty, reason: 'TAWAM_CODE');
 
     if (phoneState().desktop == null) {
-      var addresses = [host.contains(':') ? host : '$host:47120'];
+      var addresses = ['$host:$port'];
       if (host.isEmpty) {
         // Late, as a user would be: Bonjour has long said what it found.
         await tester.pump(const Duration(seconds: 3));

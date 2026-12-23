@@ -73,6 +73,65 @@ void tawam_ios_feed_desktop(const char *short_id, const char *name,
 /* That desktop stopped announcing itself. */
 void tawam_ios_desktop_gone(const char *short_id);
 
+/* --- Files, links, clipboard, socket rebind (ios/transfer.rs) --- */
+
+/* iOS closed the UDP socket while suspended: bind a fresh one. Call on
+ * foreground, before tawam_ios_nudge. Android never calls this. */
+void tawam_ios_rebind(void);
+
+/* Goes up each time the desktop answers. After being suspended the link may
+ * be dead and not know it yet: a higher number proves it isn't. */
+uint64_t tawam_ios_heard(void);
+
+/* Sends files at `paths`, offered as `names` (`n` of each). Returns how
+ * many transfers that made, or -1. The core opens the files again on
+ * resume, so they must stay until the transfer ends. */
+int tawam_ios_send_files(const char *const *paths, const char *const *names,
+                         size_t n);
+
+void tawam_ios_cancel_transfer(const char *id);
+
+/* ClipboardSend: 0 sent, 1 queued, 2 skipped, 3 off, 4 not paired. */
+int tawam_ios_send_clipboard_text(const char *text);
+int tawam_ios_send_clipboard_image(const char *mime, const uint8_t *bytes,
+                                   size_t len);
+
+/* LinkSend: 0 sent, 1 queued, 2 not a link, 3 not paired, 4 failed. */
+int tawam_ios_send_link(const char *text);
+
+/* Cleaned relative path. Caller frees with tawam_ios_free_string. */
+char *tawam_ios_clean_name(const char *name);
+
+/* Moves a finished received file into dest_dir under a cleaned unique
+ * name (never overwriting). Returns the path written, or NULL. Caller
+ * frees with tawam_ios_free_string. */
+char *tawam_ios_place_received(const char *src, const char *name,
+                               const char *dest_dir);
+
+typedef void (*tawam_ios_transfer_fn)(void *ctx, const char *id, bool incoming,
+                                      const char *state, const char *name,
+                                      uint32_t files, uint64_t done,
+                                      uint64_t total, const char *detail);
+typedef void (*tawam_ios_saved_fn)(void *ctx, const char *id, const char *path,
+                                   const char *name);
+typedef void (*tawam_ios_clip_text_fn)(void *ctx, const char *text);
+typedef void (*tawam_ios_clip_image_fn)(void *ctx, const char *mime,
+                                        const uint8_t *bytes, size_t len);
+typedef void (*tawam_ios_link_fn)(void *ctx, const char *url);
+
+/* Replaces the feature callbacks. All NULL removes them. Invoked from a
+ * core thread; hop to the main queue before UIKit. Strings and bytes are
+ * borrowed for the call. */
+void tawam_ios_set_feature_callbacks(void *ctx,
+                                     tawam_ios_transfer_fn transfer,
+                                     tawam_ios_saved_fn saved,
+                                     tawam_ios_clip_text_fn clip_text,
+                                     tawam_ios_clip_image_fn clip_image,
+                                     tawam_ios_link_fn link);
+
+uint32_t tawam_ios_max_files(void);
+uint32_t tawam_ios_max_clipboard_text(void);
+uint32_t tawam_ios_max_clipboard_image(void);
 /* Battery, as UIDevice reads it. Percent over 100 is dropped. */
 void tawam_ios_battery_changed(uint32_t percent, bool charging);
 
@@ -80,9 +139,6 @@ void tawam_ios_battery_changed(uint32_t percent, bool charging);
  * `brightness` is 0-100, or negative if it can't be read. */
 void tawam_ios_phone_controls_changed(bool torch_available, bool torch,
                                       int32_t brightness, bool ringing);
-
-/* Whether `url` is a tel: link the core would let the phone open. */
-bool tawam_ios_tel_link_ok(const char *url);
 
 /* Commands from the core: a wake callback, then drain the queues.
  * The callback runs on a core thread; hop to the main queue before UIKit. */
@@ -94,10 +150,6 @@ void tawam_ios_set_command_callback(void *ctx, tawam_ios_wake_fn cb);
 /* Next control: true if `kind` and `value` were filled. Kinds match Android:
  * 0 ring, 1 ringer, 2 media volume, 3 torch, 4 brightness. */
 bool tawam_ios_take_control(int32_t *kind, int32_t *value);
-
-/* Next tel: link from the desktop, or NULL. Other links stay queued.
- * Free with tawam_ios_free_string. */
-char *tawam_ios_take_tel(void);
 
 #ifdef __cplusplus
 }

@@ -21,12 +21,6 @@ enum PhoneControlsLogic {
   static func brightnessValue(_ percent: Int32) -> CGFloat {
     CGFloat(min(100, max(0, percent))) / 100
   }
-
-  /// A `tel:` URL the core already accepted, as iOS should open it.
-  static func diallerURL(_ checked: String) -> URL? {
-    guard checked.lowercased().hasPrefix("tel:") else { return nil }
-    return URL(string: checked)
-  }
 }
 
 /// The phone's battery and controls, while the app is running. Commands
@@ -104,11 +98,6 @@ final class PhoneControls: NSObject {
     var value: Int32 = 0
     while tawam_ios_take_control(&kind, &value) {
       apply(kind: kind, value: value)
-    }
-    while let raw = tawam_ios_take_tel() {
-      let url = String(cString: raw)
-      tawam_ios_free_string(raw)
-      openDialler(url)
     }
     report()
   }
@@ -271,13 +260,6 @@ final class PhoneControls: NSObject {
 
   @objc private func stopFromButton() {
     stopRing()
-  }
-
-  /// Opens the dialler. iOS asks the user; the core already checked the link.
-  private func openDialler(_ url: String) {
-    guard tawam_ios_tel_link_ok(url), let parsed = PhoneControlsLogic.diallerURL(url)
-    else { return }
-    UIApplication.shared.open(parsed)
   }
 }
 

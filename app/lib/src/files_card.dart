@@ -6,6 +6,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/system.dart';
 import 'package:tawam/src/ui.dart';
 
@@ -468,7 +469,11 @@ class _PhoneFilesCardState extends State<PhoneFilesCard> {
             SwitchListTile(
               key: const Key('phone-files-receive'),
               title: const Text('Receive files from your desktop'),
-              subtitle: const Text('Saved in Download/Tawam'),
+              subtitle: Text(
+                phoneOnIos
+                    ? 'Saved in Files, in Tawam’s Tawam folder'
+                    : 'Saved in Download/Tawam',
+              ),
               value: _receive ?? true,
               onChanged: _receive == null ? null : _set,
             ),
@@ -490,13 +495,134 @@ class _PhoneFilesCardState extends State<PhoneFilesCard> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
-                'To send files, share them from any app to “Send to desktop”.',
+                phoneOnIos
+                    ? 'To send files, use Send files, or share them from any '
+                          'app to Tawam. They go while Tawam is open.'
+                    : 'To send files, share them from any app to “Send to desktop”.',
                 style: textTheme.bodySmall,
               ),
             ),
+            if (phoneOnIos) const _ReceivedFiles(),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Transfers in progress on the iPhone, with Cancel. Android shows these as
+/// notifications instead.
+class PhoneTransfersCard extends StatefulWidget {
+  const PhoneTransfersCard({super.key});
+
+  @override
+  State<PhoneTransfersCard> createState() => _PhoneTransfersCardState();
+}
+
+class _PhoneTransfersCardState extends State<PhoneTransfersCard> {
+  final _active = <String, Map<Object?, Object?>>{};
+  StreamSubscription<Map<Object?, Object?>>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = AndroidSystem.watchTransfers().listen((event) {
+      final id = event['id'] as String? ?? '';
+      if (id.isEmpty) return;
+      setState(() {
+        if (event['state'] == 'active') {
+          _active[id] = event;
+        } else {
+          _active.remove(id);
+        }
+      });
+      if (event['state'] != 'active') _tellEnd(event);
+    }, onError: (Object _) {});
+  }
+
+  void _tellEnd(Map<Object?, Object?> t) {
+    final detail = t['detail'] as String? ?? '';
+    final files = t['files'] as int? ?? 1;
+    final what = files > 1 ? '$files files' : '${t['name']}';
+    final text = detail.isNotEmpty
+        ? detail
+        : t['incoming'] == true
+        ? 'Received $what'
+        : 'Sent $what';
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_active.isEmpty) return const SizedBox.shrink();
+    return Card(
+      key: const Key('phone-transfers-card'),
+      child: Column(
+        children: [
+          for (final t in _active.values)
+            ListTile(
+              key: Key('phone-transfer-${t['id']}'),
+              title: Text('${t['name']}'),
+              subtitle: LinearProgressIndicator(
+                value: (t['total'] as int? ?? 0) == 0
+                    ? null
+                    : ((t['done'] as num?)?.toDouble() ?? 0) /
+                          ((t['total'] as num?)?.toDouble() ?? 1),
+              ),
+              trailing: IconButton(
+                key: Key('phone-cancel-${t['id']}'),
+                tooltip: 'Cancel',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () =>
+                    AndroidSystem.cancelTransfer(t['id'] as String? ?? ''),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReceivedFiles extends StatefulWidget {
+  const _ReceivedFiles();
+
+  @override
+  State<_ReceivedFiles> createState() => _ReceivedFilesState();
+}
+
+class _ReceivedFilesState extends State<_ReceivedFiles> {
+  var _files = <Map<Object?, Object?>>[];
+
+  @override
+  void initState() {
+    super.initState();
+    AndroidSystem.receivedFiles().then((files) {
+      if (mounted) setState(() => _files = files ?? []);
+    }, onError: (Object _) {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_files.isEmpty) return const SizedBox.shrink();
+    return Column(
+      children: [
+        for (final file in _files)
+          ListTile(
+            title: Text('${file['name']}'),
+            trailing: TextButton(
+              onPressed: () =>
+                  AndroidSystem.shareFile(file['path'] as String? ?? ''),
+              child: const Text('Share'),
+            ),
+          ),
+      ],
     );
   }
 }

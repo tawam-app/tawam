@@ -137,3 +137,10 @@ opening it: on Windows by its extension (`exe`, `msi`, `bat`, `cmd`, `scr`, `ps1
    moves each into `Download/Tawam` through MediaStore as soon as it's checked (so partial files
    never show in Downloads). Notifications: progress with Cancel, then "Received from …" with
    Open and Show in Downloads, or why it stopped.
+6. **iPhone** (while the app is open): pick from Files or Photos, or share to Tawam. The share
+   extension copies by streaming into an App Group queue and never gets the device key; the app
+   sends the queue when it is open, and says so ("Will be sent when Tawam is open"). Received
+   files land in the private incoming folder, then move into Documents/Tawam (visible in the
+   Files app) under a cleaned unique name, never overwriting. Progress and Cancel show in the
+   app. A background-task assertion gives a transfer in progress the time iOS allows. What's
+   left to send is kept for each desktop (`sending-*.json`) and survives iOS ending the app.

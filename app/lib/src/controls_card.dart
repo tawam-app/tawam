@@ -79,7 +79,7 @@ class _PhoneControlsCardState extends State<PhoneControlsCard>
                 'Let your desktop control this phone’s settings',
               ),
               subtitle: Text(
-                phoneRingerReady
+                phoneHas(PhoneFeature.ringer)
                     ? 'Ring it to find it, and set its ringer, volume, '
                           'flashlight and brightness'
                     : 'Ring it to find it, and set its flashlight and '

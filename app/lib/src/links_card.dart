@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
+import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/ui.dart';
 
 /// What the desktop does with links phones send. Asking first is the
@@ -149,9 +150,12 @@ class _PhoneLinksCardState extends State<PhoneLinksCard> {
             SwitchListTile(
               key: const Key('phone-links-receive'),
               title: const Text('Links from your desktop'),
-              subtitle: const Text(
-                'And numbers to call. Shown as a notification: tap to open, '
-                'or to fill in the dialer',
+              subtitle: Text(
+                phoneOnIos
+                    ? 'Opened while Tawam is in front; otherwise offered '
+                          'when you come back'
+                    : 'And numbers to call. Shown as a notification: tap to open, '
+                          'or to fill in the dialer',
               ),
               value: _receive ?? true,
               onChanged: _receive == null ? null : _set,
@@ -159,8 +163,11 @@ class _PhoneLinksCardState extends State<PhoneLinksCard> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
-                'To open a page on your desktop, share it from any app to '
-                '“Send to desktop”.',
+                phoneOnIos
+                    ? 'To open a page on your desktop, use Send a link, or '
+                          'share it from any app to Tawam.'
+                    : 'To open a page on your desktop, share it from any app to '
+                          '“Send to desktop”.',
                 style: textTheme.bodySmall,
               ),
             ),

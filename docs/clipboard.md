@@ -128,6 +128,14 @@ Mutter implements neither data-control protocol. The options, best first; Tawam 
 - Where neither backend works, `tawamd` logs it and the window says clipboard sync is off on this
   desktop.
 
+## iPhone
+
+iOS does not let an app read the pasteboard in the background, and a surprise read shows a
+banner. Tawam never reads it on its own. **Send clipboard** uses the system Paste control
+(`UIPasteControl` on iOS 16, a user-initiated paste on older iOS). Copies from the desktop are
+written while the app is open; the latest is kept and applied when the app comes to the front.
+Nothing is marked sent unless the core took it.
+
 Sources: [mutter#524](https://gitlab.gnome.org/GNOME/mutter/-/issues/524) (data-control request),
 [open-vm-tools#792](https://github.com/vmware/open-vm-tools/issues/792) (Xwayland clipboard on
 GNOME), [xdg-desktop-portal 1.18 notes](https://www.phoronix.com/news/Flatpak-1.18-Released)

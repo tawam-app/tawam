@@ -95,11 +95,14 @@ const ANDROID_LEGACY: &[&str] = &[
 /// Frozen: later builds must not add to this list.
 const DESKTOP_LEGACY: &[&str] = ANDROID_LEGACY;
 
-/// What an iPhone does so far: battery, ring, flashlight, brightness, a
-/// number to call, and lock or sleep the desktop. No ringer, media volume
-/// or Do Not Disturb. Clipboard, files and links are added here when they
-/// work.
+/// What an iPhone does so far, mostly while the app is open. No ringer,
+/// media volume or Do Not Disturb: iOS gives apps none of them.
 const IOS: &[&str] = &[
+    CLIPBOARD_TEXT,
+    CLIPBOARD_IMAGE,
+    CLIPBOARD_SETTINGS,
+    FILES,
+    LINKS,
     BATTERY,
     PHONE_RING,
     PHONE_FLASHLIGHT,
@@ -359,6 +362,10 @@ mod tests {
         assert!(current(Platform::Windows).iter().any(|c| c == MARKER));
         assert_eq!(ios(), current(Platform::Ios));
         assert!(ios().iter().any(|c| c == MARKER));
+        assert!(ios().iter().any(|c| c == FILES));
+        assert!(ios().iter().any(|c| c == LINKS));
+        assert!(ios().iter().any(|c| c == CLIPBOARD_TEXT));
+        assert!(!ios().iter().any(|c| c == NOTIFY));
         assert!(ios().iter().any(|c| c == BATTERY));
         assert!(ios().iter().any(|c| c == PHONE_RING));
         assert!(ios().iter().any(|c| c == PHONE_FLASHLIGHT));
@@ -435,7 +442,11 @@ mod tests {
         assert!(!both_support(&phone, &desktop, PHONE_RINGER));
         assert!(!both_support(&phone, &desktop, PHONE_VOLUME));
         assert!(!both_support(&phone, &desktop, DND));
-        assert!(!both_support(&phone, &desktop, CLIPBOARD_TEXT));
+        assert!(both_support(&phone, &desktop, FILES));
+        assert!(both_support(&phone, &desktop, LINKS));
+        assert!(both_support(&phone, &desktop, CLIPBOARD_TEXT));
+        assert!(both_support(&phone, &desktop, CLIPBOARD_IMAGE));
+        assert!(!both_support(&phone, &desktop, NOTIFY));
         let ringer = Body::SetPhoneControl(v1::SetPhoneControl {
             control: Some(v1::set_phone_control::Control::Ringer(
                 v1::RingerMode::Silent as i32,

@@ -38,6 +38,10 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
 
 - Phase 0 done on the simulator: Bonjour, pairing and reconnecting. Not yet tried on an iPhone.
 - Phase 1 done in Rust; the Android and Linux/Windows screens don't use it yet.
+- Phase 2, files, links, clipboard and the share extension, on the simulator: files both ways, and
+  a file, a link and text shared while the desktop was off, sent after the app was killed and
+  reopened. Not tried: the share sheet's own screen, the pickers, the Paste button, an iPhone.
+  Installing on one needs a team with the App Group; no team ID is committed.
 - Phase 2, controls: battery, find my phone, flashlight, brightness, calling a number and the
   desktop's power. Ringing was tried from the Mac's `tawamd` to the simulator, which has no
   battery or flashlight and ignores brightness: those need an iPhone. It rings only while Tawam is
@@ -92,7 +96,7 @@ including an Android phone on the released 1.1.1. The webcam needs phase 4's Mac
 
 Made by Claude and Codex, before phase 0. Nothing here has been tried on hardware yet.
 
-1. **Swift to Rust: a narrow C ABI** (`app/rust/src/ios.rs`), the counterpart of `android.rs`: calls
+1. **Swift to Rust: a narrow C ABI** (`app/rust/src/ios/`), the counterpart of `android.rs`: calls
    never block, commands come through queues with a wake callback. Dart keeps using FRB. Swift must
    not depend on the Flutter engine.
 2. **Extensions never get the device key.** The share extension queues files in an App Group for the

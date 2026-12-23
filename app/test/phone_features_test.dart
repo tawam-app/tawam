@@ -5,8 +5,7 @@ import 'package:tawam/src/phone_features.dart';
 void main() {
   tearDown(() {
     debugPhoneFeaturesReady = null;
-    debugPhoneControlsReady = null;
-    debugPhoneDesktopPowerReady = null;
+    debugPhoneOnIos = null;
   });
 
   test('this host is not a phone, so the desktop role is current', () {
@@ -17,19 +16,21 @@ void main() {
     expect(phoneFeaturesReady, isTrue);
     debugPhoneFeaturesReady = false;
     expect(phoneFeaturesReady, isFalse);
+    expect(phoneHas(PhoneFeature.files), isFalse);
   });
 
-  test('controls and desktop power can be switched on their own', () {
-    expect(phoneControlsReady, isTrue);
-    expect(phoneDesktopPowerReady, isTrue);
-    expect(phoneWakeDesktopReady, isTrue);
-    debugPhoneFeaturesReady = false;
-    expect(phoneControlsReady, isFalse);
-    expect(phoneDesktopPowerReady, isFalse);
-    debugPhoneControlsReady = true;
-    debugPhoneDesktopPowerReady = true;
-    expect(phoneControlsReady, isTrue);
-    expect(phoneDesktopPowerReady, isTrue);
-    expect(phoneWakeDesktopReady, isTrue);
+  test('an iPhone shows only what works there', () {
+    debugPhoneOnIos = true;
+    expect(phoneHas(PhoneFeature.files), isTrue);
+    expect(phoneHas(PhoneFeature.links), isTrue);
+    expect(phoneHas(PhoneFeature.clipboard), isTrue);
+    expect(phoneHas(PhoneFeature.notifications), isFalse);
+    expect(phoneHas(PhoneFeature.media), isFalse);
+    expect(phoneHas(PhoneFeature.mirror), isFalse);
+    expect(phoneHas(PhoneFeature.controls), isTrue);
+    expect(phoneHas(PhoneFeature.ringer), isFalse);
+    expect(phoneHas(PhoneFeature.desktopPower), isTrue);
+    expect(phoneHas(PhoneFeature.wakeDesktop), isFalse);
+    expect(phoneFeaturesReady, isTrue);
   });
 }

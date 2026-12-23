@@ -141,9 +141,12 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
         key: const Key('onboarding-welcome'),
         title: 'Your phone and your computer, as one',
         body: [
-          if (phoneFeaturesReady)
+          if (phoneHas(PhoneFeature.notifications))
             'Copy on one, paste on the other. Send files and links, see your '
                 'notifications, call from your desktop.'
+          else if (phoneFeaturesReady)
+            'Copy on one, paste on the other. Send files and links while '
+                'Tawam is open.'
           else
             'Pair this iPhone with Tawam on your desktop. They talk directly '
                 'on your own network.',
@@ -241,7 +244,10 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
         key: const Key('onboarding-done'),
         title: 'You’re set',
         body: [
-          if (phoneFeaturesReady)
+          if (phoneOnIos && phoneFeaturesReady)
+            'Share files, links or text from any app to Tawam. They go when '
+                'Tawam is open.'
+          else if (phoneFeaturesReady)
             'Share files, links or text from any app to “Send to desktop”.',
           'Anything you put off is in Settings, ready when you are.',
         ],
@@ -619,38 +625,40 @@ class _FeaturesState extends State<_Features> {
                   (x) => setLinksEnabled(enabled: x),
                 ),
         ),
-        SwitchListTile(
-          key: const Key('onboarding-screen'),
-          title: const Text('Let your desktop show this screen'),
-          subtitle: const Text(
-            'Android asks you each time your desktop wants it',
+        if (phoneHas(PhoneFeature.mirror))
+          SwitchListTile(
+            key: const Key('onboarding-screen'),
+            title: const Text('Let your desktop show this screen'),
+            subtitle: const Text(
+              'Android asks you each time your desktop wants it',
+            ),
+            value: _screen ?? false,
+            onChanged: _screen == null
+                ? null
+                : (v) => _set(
+                    v,
+                    _screen,
+                    (x) => _screen = x,
+                    (x) => setScreenMirrorEnabled(enabled: x),
+                  ),
           ),
-          value: _screen ?? false,
-          onChanged: _screen == null
-              ? null
-              : (v) => _set(
-                  v,
-                  _screen,
-                  (x) => _screen = x,
-                  (x) => setScreenMirrorEnabled(enabled: x),
-                ),
-        ),
-        SwitchListTile(
-          key: const Key('onboarding-camera'),
-          title: const Text('Let your desktop use this camera'),
-          subtitle: const Text(
-            'As a webcam; Android asks for the camera the first time',
+        if (phoneHas(PhoneFeature.mirror))
+          SwitchListTile(
+            key: const Key('onboarding-camera'),
+            title: const Text('Let your desktop use this camera'),
+            subtitle: const Text(
+              'As a webcam; Android asks for the camera the first time',
+            ),
+            value: _camera ?? false,
+            onChanged: _camera == null
+                ? null
+                : (v) => _set(
+                    v,
+                    _camera,
+                    (x) => _camera = x,
+                    (x) => setCameraEnabled(enabled: x),
+                  ),
           ),
-          value: _camera ?? false,
-          onChanged: _camera == null
-              ? null
-              : (v) => _set(
-                  v,
-                  _camera,
-                  (x) => _camera = x,
-                  (x) => setCameraEnabled(enabled: x),
-                ),
-        ),
       ],
     );
   }

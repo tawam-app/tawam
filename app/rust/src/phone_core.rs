@@ -6,8 +6,8 @@
 //! is running. Its state is published on a watch channel that exists before
 //! the core starts, so observers can subscribe in any order.
 
-// Only Android's JNI calls most platform event APIs; iOS uses a few of them
-// from the C ABI, and other targets only run tests. staticlib/cdylib treat
+// Only the Android JNI shim calls every platform API; iOS uses some of them,
+// other targets run tests. staticlib/cdylib treat
 // unused `pub` as dead.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
@@ -26,7 +26,7 @@ use tawam_core::diagnose::Facts;
 use tawam_core::discovery::{canonical_addr, format_addr, parse_manual_address, Browser};
 use tawam_core::dnd;
 use tawam_core::eventlog::EventLog;
-use tawam_core::identity::{load_or_create, KeySealer, SealedKeyStore};
+use tawam_core::identity::{load_or_create, DeviceId, KeySealer, SealedKeyStore};
 use tawam_core::link::phone::{LinkStatus, PhoneLink};
 use tawam_core::link::LinkConfig;
 use tawam_core::links;
@@ -57,7 +57,7 @@ mod power;
 // Only the phone shims pull these commands.
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
 pub use camera::{take_camera_commands, CameraCommand};
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", test))]
 pub use controls::subscribe_control_commands;
 #[cfg_attr(
     not(any(target_os = "android", target_os = "ios")),
@@ -319,26 +319,13 @@ pub fn take_links() -> Vec<String> {
     LINKS_IN.lock().expect("lock").drain(..).collect()
 }
 
-/// Numbers to call (`tel:`), oldest first. Other links stay for whoever shows
-/// them. The URLs were already checked by [`tawam_core::links::for_phone`].
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-pub fn take_tel_links() -> Vec<String> {
-    let mut queue = LINKS_IN.lock().expect("lock");
-    let mut tel = Vec::new();
-    queue.retain(|url| {
-        if is_tel_link(url) {
-            tel.push(url.clone());
-            false
-        } else {
-            true
-        }
-    });
-    tel
-}
+/// Goes up each time the desktop answers: on connecting, then every heartbeat.
+static HEARD: AtomicU64 = AtomicU64::new(0);
 
-fn is_tel_link(url: &str) -> bool {
-    url.get(..4)
-        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("tel:"))
+/// Counts the desktop's answers. An app back from being suspended may still
+/// be told it's connected over a dead link; a higher count proves it is.
+pub fn heard() -> u64 {
+    HEARD.load(Ordering::Relaxed)
 }
 
 pub fn subscribe_file_events() -> watch::Receiver<u64> {
@@ -455,6 +442,26 @@ impl PhoneCore {
         Ok(ids.len())
     }
 
+    /// Files still to send to `desktop`. One for each, so another desktop
+    /// paired later can't get them.
+    fn sending_file(&self, desktop: &DeviceId) -> PathBuf {
+        self.transfers_state
+            .with_file_name(format!("sending-{}.json", desktop.to_hex()))
+    }
+
+    /// Unpaired: nothing still waiting goes anywhere.
+    fn forget_sends(&self) {
+        self.transfers.lock().expect("lock").clear();
+        let Some(dir) = self.transfers_state.parent() else {
+            return;
+        };
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("sending-") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
     pub fn cancel_transfer(&self, id: &str) {
         let Some(id) = parse_transfer_id(id) else {
             return;
@@ -464,14 +471,20 @@ impl PhoneCore {
         }
     }
 
-    fn transfer_engine(&'static self, link: &PhoneLink) -> Transfers {
+    fn transfer_engine(&'static self, link: &PhoneLink, desktop: &DeviceId) -> Transfers {
         let receive = ReceiveConfig {
             dir: self.incoming_dir.clone(),
             state: self.transfers_state.clone(),
             enabled: Arc::new(|| get().is_ok_and(|core| core.settings().files_receive)),
             free_space: Arc::new(free_space),
         };
-        let (engine, mut events) = Transfers::spawn(link.wire(), receive);
+        // iOS often ends the app in the background, so keep what's left to send.
+        // Android's shared files are open handles, which can't be kept.
+        let (engine, mut events) = if cfg!(target_os = "ios") {
+            Transfers::spawn_keeping_sends(link.wire(), receive, self.sending_file(desktop))
+        } else {
+            Transfers::spawn(link.wire(), receive)
+        };
         self.runtime.spawn(async move {
             while let Some(event) = events.recv().await {
                 self.transfer_event(event);
@@ -968,6 +981,16 @@ impl PhoneCore {
         self.lock_link().is_some()
     }
 
+    /// iOS closed the UDP socket while suspended: bind a fresh one on the
+    /// same QUIC endpoint, before the next dial. Android never calls this.
+    pub fn rebind_endpoint(&self) -> anyhow::Result<()> {
+        self.phone
+            .rebind()
+            .context("rebinding the network socket")?;
+        self.log("rebound the network socket");
+        Ok(())
+    }
+
     /// Network or app state changed (`why`, for the log): retry now rather
     /// than after the backoff.
     pub fn nudge(&self, why: &str) {
@@ -1259,7 +1282,7 @@ impl PhoneCore {
         }
         let files = {
             let _entered = self.runtime.enter();
-            self.transfer_engine(&link)
+            self.transfer_engine(&link, &peer.id)
         };
         // These end with the link.
         if let Some(mut incoming) = link.take_incoming() {
@@ -1400,6 +1423,7 @@ impl PhoneCore {
                 }
             }
             LinkStatus::Connected { addr, rtt } => {
+                HEARD.fetch_add(1, Ordering::Relaxed);
                 state.link = LinkState::Connected;
                 // The dual-stack socket reports IPv4 peers as ::ffff:a.b.c.d.
                 let addr = canonical_addr(*addr);
@@ -1433,6 +1457,7 @@ impl PhoneCore {
                 self.mirror_link_lost();
                 self.media_disconnected();
                 link.take();
+                self.forget_sends();
                 state.desktop = None;
                 *last_connected = None;
             }

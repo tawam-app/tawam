@@ -62,12 +62,11 @@ class PhoneSettingsPage extends StatelessWidget {
                     ),
                 ],
               ),
-              if (desktop != null &&
-                  (phoneFeaturesReady || phoneControlsReady)) ...[
+              if (desktop != null && phoneFeaturesReady) ...[
                 const SectionHeader('Features'),
                 SettingsGroup(
                   children: [
-                    if (phoneFeaturesReady) ...[
+                    if (phoneHas(PhoneFeature.notifications))
                       SettingsEntry(
                         key: const Key('settings-notifications'),
                         icon: Icons.notifications_rounded,
@@ -75,6 +74,7 @@ class PhoneSettingsPage extends StatelessWidget {
                         summary: 'Which apps, Do Not Disturb',
                         page: () => const PhoneNotificationsCard(),
                       ),
+                    if (phoneHas(PhoneFeature.clipboard))
                       SettingsEntry(
                         key: const Key('settings-clipboard'),
                         icon: Icons.content_paste_rounded,
@@ -86,14 +86,18 @@ class PhoneSettingsPage extends StatelessWidget {
                           changes: watchClipboardSettings(),
                           here: 'phone',
                           there: 'desktop',
-                          hint:
-                              'Android lets Tawam read the clipboard only '
-                              'while it’s open. To send a copy anytime, share '
-                              'it to “Send to desktop”, or use the “Send '
-                              'clipboard” quick-settings tile or notification '
-                              'button.',
+                          hint: phoneOnIos
+                              ? 'iPhone lets Tawam read the clipboard only '
+                                    'when you tap Paste. Copies from your '
+                                    'desktop land here while Tawam is open.'
+                              : 'Android lets Tawam read the clipboard only '
+                                    'while it’s open. To send a copy anytime, share '
+                                    'it to “Send to desktop”, or use the “Send '
+                                    'clipboard” quick-settings tile or notification '
+                                    'button.',
                         ),
                       ),
+                    if (phoneHas(PhoneFeature.files))
                       SettingsEntry(
                         key: const Key('settings-files'),
                         icon: Icons.folder_rounded,
@@ -101,6 +105,7 @@ class PhoneSettingsPage extends StatelessWidget {
                         summary: 'Taking files your desktop sends',
                         page: () => const PhoneFilesCard(),
                       ),
+                    if (phoneHas(PhoneFeature.links))
                       SettingsEntry(
                         key: const Key('settings-links'),
                         icon: Icons.link_rounded,
@@ -108,6 +113,7 @@ class PhoneSettingsPage extends StatelessWidget {
                         summary: 'Links your desktop sends',
                         page: () => const PhoneLinksCard(),
                       ),
+                    if (phoneHas(PhoneFeature.media))
                       SettingsEntry(
                         key: const Key('settings-media'),
                         icon: Icons.music_note_rounded,
@@ -115,6 +121,7 @@ class PhoneSettingsPage extends StatelessWidget {
                         summary: 'What’s playing, shown on your desktop',
                         page: () => const PhoneMediaCard(),
                       ),
+                    if (phoneHas(PhoneFeature.mirror))
                       SettingsEntry(
                         key: const Key('settings-mirror'),
                         icon: Icons.screen_share_rounded,
@@ -122,20 +129,19 @@ class PhoneSettingsPage extends StatelessWidget {
                         summary: 'Mirroring, the camera as a webcam',
                         page: () => const PhoneMirrorCard(),
                       ),
-                    ],
-                    if (phoneControlsReady)
+                    if (phoneHas(PhoneFeature.controls))
                       SettingsEntry(
                         key: const Key('settings-controls'),
                         icon: Icons.tune_rounded,
                         title: 'Phone controls',
-                        summary: phoneRingerReady
+                        summary: phoneHas(PhoneFeature.ringer)
                             ? 'Ring, volume, flashlight'
                             : 'Ring, flashlight, brightness',
                         page: () => const PhoneControlsCard(),
                       ),
                   ],
                 ),
-                if (phoneFeaturesReady) ...[
+                if (!phoneOnIos) ...[
                   const SectionHeader('System'),
                   SettingsGroup(
                     children: [
