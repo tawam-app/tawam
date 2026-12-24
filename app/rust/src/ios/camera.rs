@@ -18,26 +18,37 @@ const STOP: i32 = 1;
 const SWITCH: i32 = 2;
 
 /// The next camera command: true if the out-parameters were filled. For an
-/// ask, `*desktop` is the desktop's name, which the caller frees with
-/// `tawam_ios_free_string`; otherwise it's null.
+/// ask, `*desktop` is the desktop's name and `*desktop_id` its ID, which the
+/// caller frees with `tawam_ios_free_string`; otherwise they're null.
 #[no_mangle]
 pub unsafe extern "C" fn tawam_ios_take_camera(
     kind: *mut i32,
     desktop: *mut *mut c_char,
+    desktop_id: *mut *mut c_char,
     max_size: *mut u32,
     facing: *mut i32,
 ) -> bool {
     catch(false, || {
-        if kind.is_null() || desktop.is_null() || max_size.is_null() || facing.is_null() {
+        if kind.is_null()
+            || desktop.is_null()
+            || desktop_id.is_null()
+            || max_size.is_null()
+            || facing.is_null()
+        {
             return false;
         }
         let Some(command) = next_command() else {
             return false;
         };
         let (k, name, size, f) = fields(&command);
+        let id = match &command {
+            CameraCommand::Ask { desktop_id, .. } => Some(desktop_id.as_str()),
+            _ => None,
+        };
         unsafe {
             *kind = k;
             *desktop = name.map_or(std::ptr::null_mut(), error_string);
+            *desktop_id = id.map_or(std::ptr::null_mut(), error_string);
             *max_size = size;
             *facing = f;
         }
@@ -123,6 +134,7 @@ fn fields(command: &CameraCommand) -> (i32, Option<&str>, u32, i32) {
             desktop,
             max_size,
             facing,
+            ..
         } => (ASK, Some(desktop.as_str()), *max_size, *facing as i32),
         CameraCommand::Stop => (STOP, None, 0, 0),
         CameraCommand::Switch(facing) => (SWITCH, None, 0, *facing as i32),
@@ -140,6 +152,7 @@ mod tests {
     #[test]
     fn commands_map_to_the_header_kinds() {
         let ask = CameraCommand::Ask {
+            desktop_id: "ab".into(),
             desktop: "Workstation".into(),
             max_size: 1280,
             facing: v1::CameraFacing::Front,
@@ -176,6 +189,7 @@ mod tests {
         assert!(answer == 0 || answer == 2);
         assert!(!unsafe {
             tawam_ios_take_camera(
+                std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),

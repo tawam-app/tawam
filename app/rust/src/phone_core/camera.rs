@@ -10,19 +10,22 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use tawam_core::identity::DeviceId;
 use tawam_core::media::{self, FrameQueue, QUEUE_LIMIT};
 use tawam_core::protocol::{v1, Body};
 
-use super::mirror::{push_frame, wake, Rate};
-use super::{FrameAnswer, PhoneCore, MAX_COMMANDS};
+use super::mirror::{push_frame, stop_body, wake, Rate};
+use super::{send_to, FrameAnswer, Links, PhoneCore, MAX_COMMANDS};
 
 /// What the core asks of the Android side for the camera.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CameraCommand {
-    /// The desktop asks for the camera: ask the user, then open camera
+    /// A desktop asks for the camera: ask the user, then open camera
     /// `facing` and call [`PhoneCore::camera_started`]. If it's sending
     /// already, the new session takes over.
     Ask {
+        desktop_id: String,
+        /// Its name, to show.
         desktop: String,
         /// The longest side to encode at, in pixels.
         max_size: u32,
@@ -54,6 +57,8 @@ fn command(command: CameraCommand) {
 
 /// The one camera session there can be.
 pub(super) struct CameraSession {
+    /// The desktop that asked: only it is sent to and listened to.
+    desktop: DeviceId,
     id: Vec<u8>,
     /// Frames for the stream; `None` until Android started the camera.
     queue: Option<Arc<FrameQueue>>,
@@ -65,20 +70,20 @@ pub(super) struct CameraSession {
 }
 
 impl PhoneCore {
-    /// Handles `body` if it's for the camera; false if it's for the screen
-    /// (or nobody).
-    pub(super) fn camera_message(&'static self, body: &Body) -> bool {
+    /// Handles `body` from `desktop` if it's for the camera; false if it's
+    /// for the screen (or nobody).
+    pub(super) fn camera_message(&self, links: &Links, desktop: DeviceId, body: &Body) -> bool {
         let ours = |id: &[u8]| {
             self.camera
                 .lock()
                 .expect("lock")
                 .as_ref()
-                .is_some_and(|s| s.id == id)
+                .is_some_and(|s| s.desktop == desktop && s.id == id)
         };
         match body {
             Body::MediaStart(start) if start.kind() == v1::MediaKind::Camera => {
                 if start.session_id.len() == media::SESSION_ID_LEN {
-                    self.camera_asked(start);
+                    self.camera_asked(links, desktop, start);
                 }
                 true
             }
@@ -107,38 +112,43 @@ impl PhoneCore {
         }
     }
 
-    pub(super) fn camera_asked(&'static self, start: &v1::MediaStart) {
-        if !self.settings().camera {
+    fn camera_asked(&self, links: &Links, desktop: DeviceId, start: &v1::MediaStart) {
+        let Some(current) = links.get(&desktop) else {
+            return;
+        };
+        let refuse = |reason: v1::MediaStopReason| {
+            current.link.send(stop_body(&start.session_id, reason));
+        };
+        if !current.settings.camera {
             self.log("the camera asked for, but it's off");
-            let mut stop = v1::MediaStop {
-                session_id: start.session_id.clone(),
-                ..Default::default()
-            };
-            stop.set_reason(v1::MediaStopReason::Off);
-            return self.send(Body::MediaStop(stop));
+            return refuse(v1::MediaStopReason::Off);
         }
         let max_size = match start.max_size {
             0 => media::CAMERA_MAX_SIZE,
             n => n.clamp(320, 4096),
         };
-        let old = self.camera.lock().expect("lock").replace(CameraSession {
+        let mut camera = self.camera.lock().expect("lock");
+        if camera.as_ref().is_some_and(|s| s.desktop != desktop) {
+            drop(camera);
+            self.log("the camera asked for while another desktop has it");
+            return refuse(v1::MediaStopReason::Failed);
+        }
+        let old = camera.replace(CameraSession {
+            desktop,
             id: start.session_id.clone(),
             queue: None,
             want_key: Arc::new(AtomicBool::new(false)),
             rate: Arc::default(),
             info_sent: None,
         });
+        drop(camera);
         if let Some(queue) = old.and_then(|s| s.queue) {
             queue.close();
         }
-        let desktop = self
-            .lock_link()
-            .as_ref()
-            .map(|c| c.desktop.name.clone())
-            .unwrap_or_default();
         self.log("the camera asked for by the desktop");
         command(CameraCommand::Ask {
-            desktop,
+            desktop_id: desktop.to_hex(),
+            desktop: current.name().to_owned(),
             max_size,
             facing: start.facing(),
         });
@@ -148,6 +158,7 @@ impl PhoneCore {
     /// stream for the session, the first time. False if there's no session
     /// (or it ended): stop the camera.
     pub fn camera_started(&'static self, width: u32, height: u32) -> bool {
+        let links = self.lock_links();
         let mut camera = self.camera.lock().expect("lock");
         let Some(session) = camera.as_mut() else {
             return false;
@@ -158,6 +169,11 @@ impl PhoneCore {
             session.want_key.store(true, Ordering::Relaxed);
             return true;
         }
+        // The stream goes to the desktop that asked, on the link it asked on.
+        let Some(current) = links.get(&session.desktop) else {
+            return false;
+        };
+        let wire = current.link.wire();
         let queue = Arc::new(FrameQueue::new(QUEUE_LIMIT));
         session.queue = Some(queue.clone());
         let id = session.id.clone();
@@ -172,11 +188,7 @@ impl PhoneCore {
         header.set_codec(v1::MediaCodec::H264);
         self.log(format!("the camera started ({width}×{height})"));
         self.runtime.spawn(async move {
-            let opened = match self.lock_link().as_ref() {
-                Some(current) => current.link.wire(),
-                None => return,
-            };
-            let result = match tawam_core::transfer::Wire::open_bulk(&opened).await {
+            let result = match tawam_core::transfer::Wire::open_bulk(&wire).await {
                 Ok(stream) => media::send(stream, header, &queue)
                     .await
                     .map_err(|e| e.to_string()),
@@ -197,6 +209,7 @@ impl PhoneCore {
     /// picture (clockwise degrees): tells the desktop if that changed.
     pub fn camera_info(&self, facing: v1::CameraFacing, can_switch: bool, rotation: u32) {
         let sent = Some((facing, can_switch, rotation));
+        let links = self.lock_links();
         let mut camera = self.camera.lock().expect("lock");
         let Some(s) = camera
             .as_mut()
@@ -212,8 +225,7 @@ impl PhoneCore {
             ..Default::default()
         };
         info.set_facing(facing);
-        drop(camera);
-        self.send(Body::MediaInfo(info));
+        send_to(&links, &s.desktop, Body::MediaInfo(info));
     }
 
     /// One encoded unit from the camera's encoder, as
@@ -241,22 +253,18 @@ impl PhoneCore {
     /// The phone stopped the camera (the user stopped it, said no, it
     /// failed, or the app left the screen on iOS).
     pub fn camera_stopped(&self, reason: v1::MediaStopReason) {
-        let Some(id) = self
+        let links = self.lock_links();
+        let Some((desktop, id)) = self
             .camera
             .lock()
             .expect("lock")
             .as_ref()
-            .map(|s| s.id.clone())
+            .map(|s| (s.desktop, s.id.clone()))
         else {
             return;
         };
         self.end_camera(&id);
-        let mut stop = v1::MediaStop {
-            session_id: id,
-            ..Default::default()
-        };
-        stop.set_reason(reason);
-        self.send(Body::MediaStop(stop));
+        send_to(&links, &desktop, stop_body(&id, reason));
         self.log(match reason {
             v1::MediaStopReason::Denied => "the camera refused on the phone",
             v1::MediaStopReason::Failed => "the camera failed on the phone",
@@ -265,13 +273,15 @@ impl PhoneCore {
         });
     }
 
-    /// The connection dropped or the pairing ended: any session is over.
-    pub(super) fn camera_link_lost(&self) {
+    /// The connection to `desktop` dropped or the pairing ended: its session
+    /// is over.
+    pub(super) fn camera_link_lost(&self, desktop: DeviceId) {
         let id = self
             .camera
             .lock()
             .expect("lock")
             .as_ref()
+            .filter(|s| s.desktop == desktop)
             .map(|s| s.id.clone());
         if let Some(id) = id {
             self.end_camera(&id);

@@ -60,9 +60,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClipboardSettings dco_decode_box_autoadd_clipboard_settings(dynamic raw);
 
   @protected
-  DesktopInfo dco_decode_box_autoadd_desktop_info(dynamic raw);
-
-  @protected
   DesktopMediaSettings dco_decode_box_autoadd_desktop_media_settings(
     dynamic raw,
   );
@@ -148,6 +145,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<NotificationApp> dco_decode_list_notification_app(dynamic raw);
 
   @protected
+  List<PairedDesktop> dco_decode_list_paired_desktop(dynamic raw);
+
+  @protected
   List<PairedPhone> dco_decode_list_paired_phone(dynamic raw);
 
   @protected
@@ -181,9 +181,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
 
   @protected
-  DesktopInfo? dco_decode_opt_box_autoadd_desktop_info(dynamic raw);
-
-  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
 
   @protected
@@ -199,6 +196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw);
+
+  @protected
+  PairedDesktop dco_decode_paired_desktop(dynamic raw);
 
   @protected
   PairedPhone dco_decode_paired_phone(dynamic raw);
@@ -268,9 +268,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   ClipboardSettings sse_decode_box_autoadd_clipboard_settings(
     SseDeserializer deserializer,
   );
-
-  @protected
-  DesktopInfo sse_decode_box_autoadd_desktop_info(SseDeserializer deserializer);
 
   @protected
   DesktopMediaSettings sse_decode_box_autoadd_desktop_media_settings(
@@ -372,6 +369,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<PairedDesktop> sse_decode_list_paired_desktop(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<PairedPhone> sse_decode_list_paired_phone(SseDeserializer deserializer);
 
   @protected
@@ -407,11 +409,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
-  DesktopInfo? sse_decode_opt_box_autoadd_desktop_info(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
 
   @protected
@@ -429,6 +426,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_8(SseDeserializer deserializer);
+
+  @protected
+  PairedDesktop sse_decode_paired_desktop(SseDeserializer deserializer);
 
   @protected
   PairedPhone sse_decode_paired_phone(SseDeserializer deserializer);
@@ -510,12 +510,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_clipboard_settings(
     ClipboardSettings self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_desktop_info(
-    DesktopInfo self,
     SseSerializer serializer,
   );
 
@@ -640,6 +634,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_paired_desktop(
+    List<PairedDesktop> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_paired_phone(
     List<PairedPhone> self,
     SseSerializer serializer,
@@ -685,12 +685,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_desktop_info(
-    DesktopInfo? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -713,6 +707,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_8(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_paired_desktop(PairedDesktop self, SseSerializer serializer);
 
   @protected
   void sse_encode_paired_phone(PairedPhone self, SseSerializer serializer);

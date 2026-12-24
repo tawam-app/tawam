@@ -40,43 +40,43 @@ fn queue(command: Command) {
 }
 
 impl PhoneCore {
-    /// The phone's controls as read now: tell the desktop if they changed.
+    /// The phone's controls as read now: tell the desktops if they changed.
     pub fn phone_controls_changed(&self, read: v1::PhoneControls) {
-        let link = self.lock_link();
+        let links = self.lock_links();
         let mut controls = self.controls.lock().expect("lock");
         if controls.as_ref() == Some(&read) {
             return;
         }
         *controls = Some(read);
-        if let Some(current) = link.as_ref().filter(|c| c.connected) {
-            self.send_controls(current, controls.as_ref());
+        drop(controls);
+        for current in links.values().filter(|c| c.connected) {
+            self.controls_connected(current);
         }
     }
 
+    /// Tells `current` what the controls are.
     pub(super) fn controls_connected(&self, current: &CurrentLink) {
-        self.send_controls(current, self.controls.lock().expect("lock").as_ref());
-    }
-
-    /// The switch may have changed: tell the desktop, and stop any ringing it
-    /// started if it's now off.
-    pub(super) fn controls_settings_changed(&self) {
-        let link = self.lock_link();
-        if let Some(current) = link.as_ref().filter(|c| c.connected) {
-            self.send_controls(current, self.controls.lock().expect("lock").as_ref());
-        }
-        if !self.settings().phone_controls {
-            queue(Command::Ring(false));
-        }
-    }
-
-    fn send_controls(&self, current: &CurrentLink, read: Option<&v1::PhoneControls>) {
-        if let Some(body) = phone_controls::to_send(read, self.settings().phone_controls) {
+        let controls = self.controls.lock().expect("lock");
+        if let Some(body) =
+            phone_controls::to_send(controls.as_ref(), current.settings.phone_controls)
+        {
             current.link.send(body);
         }
     }
 
-    pub(super) fn control_received(&self, msg: &v1::SetPhoneControl) {
-        if !self.settings().phone_controls {
+    /// The desktop's switches changed: tell it, and stop any ringing it may
+    /// have started if controls just went off.
+    pub(super) fn controls_settings_changed(&self, current: &CurrentLink, was_on: bool) {
+        if current.connected {
+            self.controls_connected(current);
+        }
+        if was_on && !current.settings.phone_controls {
+            queue(Command::Ring(false));
+        }
+    }
+
+    pub(super) fn control_received(&self, current: &CurrentLink, msg: &v1::SetPhoneControl) {
+        if !current.settings.phone_controls {
             return;
         }
         if let Some(command) = Command::from_message(msg) {

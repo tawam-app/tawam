@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'package:tawam/src/brand.dart';
+import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
@@ -19,6 +20,9 @@ class PhoneControlsCard extends StatefulWidget {
 
 class _PhoneControlsCardState extends State<PhoneControlsCard>
     with WidgetsBindingObserver {
+  /// The desktop these switches are about.
+  final _desktop = firstDesktopId;
+
   bool? _enabled;
   bool? _brightness;
 
@@ -26,7 +30,7 @@ class _PhoneControlsCardState extends State<PhoneControlsCard>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    phoneControlsEnabled().then(
+    phoneControlsEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _enabled = v) : null,
       onError: (Object _) {},
     );
@@ -53,7 +57,7 @@ class _PhoneControlsCardState extends State<PhoneControlsCard>
   Future<void> _set(bool v) async {
     setState(() => _enabled = v);
     try {
-      await setPhoneControlsEnabled(enabled: v);
+      await setPhoneControlsEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _enabled = !v);
@@ -636,10 +640,13 @@ class _DesktopPowerCardState extends State<DesktopPowerCard> {
 class DesktopPowerActions extends StatelessWidget {
   const DesktopPowerActions({
     super.key,
+    required this.desktopId,
     required this.desktop,
     required this.canControl,
     required this.canWake,
   });
+
+  final String desktopId;
 
   /// The desktop's name.
   final String desktop;
@@ -669,7 +676,11 @@ class DesktopPowerActions extends StatelessWidget {
         icon: Icons.power_settings_new_rounded,
         title: 'Wake $desktop',
         detail: 'If it’s asleep on this network',
-        onTap: () => _run(context, 'Sent a wake-up', wakeDesktop),
+        onTap: () => _run(
+          context,
+          'Sent a wake-up',
+          () => wakeDesktop(desktopId: desktopId),
+        ),
       );
     }
     return Row(
@@ -680,7 +691,11 @@ class DesktopPowerActions extends StatelessWidget {
             icon: Icons.lock_rounded,
             title: 'Lock',
             detail: desktop,
-            onTap: () => _run(context, 'Asked it to lock', lockDesktop),
+            onTap: () => _run(
+              context,
+              'Asked it to lock',
+              () => lockDesktop(desktopId: desktopId),
+            ),
           ),
         ),
         const SizedBox(width: Space.m),
@@ -690,7 +705,11 @@ class DesktopPowerActions extends StatelessWidget {
             icon: Icons.bedtime_rounded,
             title: 'Sleep',
             detail: desktop,
-            onTap: () => _run(context, 'Asked it to sleep', sleepDesktop),
+            onTap: () => _run(
+              context,
+              'Asked it to sleep',
+              () => sleepDesktop(desktopId: desktopId),
+            ),
           ),
         ),
       ],

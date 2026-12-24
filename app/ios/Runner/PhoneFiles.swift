@@ -64,7 +64,12 @@ final class PhoneFiles: NSObject, UIDocumentPickerDelegate, PHPickerViewControll
       guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue
       else { continue }
       // By depth: the paths may differ in /private.
-      found.append((url.path, url.pathComponents.suffix(walker.level).joined(separator: "/")))
+      var parts = Array(url.pathComponents.suffix(walker.level))
+      // Each desktop's files come into a folder named by its ID.
+      if parts.count > 1, parts[0].count == 64, parts[0].allSatisfy(\.isHexDigit) {
+        parts.removeFirst()
+      }
+      found.append((url.path, parts.joined(separator: "/")))
     }
     for file in found { place(path: file.path, name: file.name) }
   }
@@ -95,13 +100,16 @@ final class PhoneFiles: NSObject, UIDocumentPickerDelegate, PHPickerViewControll
       cPaths.forEach { free($0) }
       cNames.forEach { free($0) }
     }
+    let desktop = PairedDesktop.firstID
     let sent = cPaths.withUnsafeBufferPointer { pBuf in
       cNames.withUnsafeBufferPointer { nBuf in
         let paths = pBuf.map { $0.map { UnsafePointer($0) } }
         let names = nBuf.map { $0.map { UnsafePointer($0) } }
         return paths.withUnsafeBufferPointer { p in
           names.withUnsafeBufferPointer { n in
-            tawam_ios_send_files(p.baseAddress, n.baseAddress, files.count)
+            desktop.withCString { id in
+              tawam_ios_send_files(id, p.baseAddress, n.baseAddress, files.count)
+            }
           }
         }
       }

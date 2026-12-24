@@ -212,7 +212,7 @@ class _HomePageState extends State<HomePage> {
               ),
             );
           }
-          final paired = state.desktop != null;
+          final paired = state.desktops.isNotEmpty;
           return _page(
             paired ? const _Title() : null,
             () => const PhoneSettingsPage(),

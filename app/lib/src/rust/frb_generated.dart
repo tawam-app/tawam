@@ -84,7 +84,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
 }
 
 abstract class RustLibApi extends BaseApi {
-  Future<bool> crateApiPhoneCameraEnabled();
+  Future<bool> crateApiPhoneCameraEnabled({required String desktopId});
 
   Future<void> crateApiDesktopCameraFacing({required String facing});
 
@@ -94,7 +94,9 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiDesktopCancelPairing();
 
-  Future<ClipboardSettings> crateApiPhoneClipboardSettings();
+  Future<ClipboardSettings> crateApiPhoneClipboardSettings({
+    required String desktopId,
+  });
 
   Future<void> crateApiDesktopConfirmPhone({required String id});
 
@@ -132,23 +134,26 @@ abstract class RustLibApi extends BaseApi {
 
   Future<bool> crateApiDesktopDesktopPowerControl();
 
-  Future<Diagnosis> crateApiPhoneDiagnose({required NetworkInfo network});
+  Future<Diagnosis> crateApiPhoneDiagnose({
+    required String desktopId,
+    required NetworkInfo network,
+  });
 
-  Future<bool> crateApiPhoneDndMirrorEnabled();
+  Future<bool> crateApiPhoneDndMirrorEnabled({required String desktopId});
 
   Future<String> crateApiPhoneExportLog();
 
-  Future<bool> crateApiPhoneFilesReceiveEnabled();
+  Future<bool> crateApiPhoneFilesReceiveEnabled({required String desktopId});
 
   Future<void> crateApiPhoneFinishOnboarding();
 
   Future<void> crateApiInfoInitApp();
 
-  Future<bool> crateApiPhoneLinksEnabled();
+  Future<bool> crateApiPhoneLinksEnabled({required String desktopId});
 
-  Future<void> crateApiPhoneLockDesktop();
+  Future<void> crateApiPhoneLockDesktop({required String desktopId});
 
-  Future<bool> crateApiPhoneMediaShareEnabled();
+  Future<bool> crateApiPhoneMediaShareEnabled({required String desktopId});
 
   Future<void> crateApiDesktopMirrorButton({required String name});
 
@@ -181,7 +186,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<bool> crateApiPhoneNotificationHideCodes();
 
-  Future<bool> crateApiPhoneNotificationsEnabled();
+  Future<bool> crateApiPhoneNotificationsEnabled({required String desktopId});
 
   void crateApiPhoneNudge();
 
@@ -198,7 +203,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<DesktopInfo> crateApiPhonePairWithLink({required String link});
 
-  Future<bool> crateApiPhonePhoneControlsEnabled();
+  Future<bool> crateApiPhonePhoneControlsEnabled({required String desktopId});
 
   PhoneState crateApiPhonePhoneState();
 
@@ -217,11 +222,11 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiDesktopResetDesktopFilesDir();
 
-  Future<bool> crateApiPhoneScreenControlEnabled();
+  Future<bool> crateApiPhoneScreenControlEnabled({required String desktopId});
 
-  Future<bool> crateApiPhoneScreenMirrorEnabled();
+  Future<bool> crateApiPhoneScreenMirrorEnabled({required String desktopId});
 
-  Future<bool> crateApiPhoneScreenSoundEnabled();
+  Future<bool> crateApiPhoneScreenSoundEnabled({required String desktopId});
 
   Future<void> crateApiDesktopSendClipboardToPhone({required String id});
 
@@ -240,13 +245,20 @@ abstract class RustLibApi extends BaseApi {
     required String url,
   });
 
-  Future<void> crateApiPhoneSetCameraEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetCameraEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
   Future<void> crateApiPhoneSetClipboardSettings({
+    required String desktopId,
     required ClipboardSettings settings,
   });
 
-  Future<void> crateApiPhoneSetDesktopAddress({required String address});
+  Future<void> crateApiPhoneSetDesktopAddress({
+    required String desktopId,
+    required String address,
+  });
 
   Future<void> crateApiDesktopSetDesktopBatteryAlerts({required bool enabled});
 
@@ -270,13 +282,25 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiDesktopSetDesktopPowerControl({required bool enabled});
 
-  Future<void> crateApiPhoneSetDndMirrorEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetDndMirrorEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
-  Future<void> crateApiPhoneSetFilesReceiveEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetFilesReceiveEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
-  Future<void> crateApiPhoneSetLinksEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetLinksEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
-  Future<void> crateApiPhoneSetMediaShareEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetMediaShareEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
   Future<void> crateApiPhoneSetNotificationAppEnabled({
     required String package,
@@ -285,7 +309,10 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiPhoneSetNotificationHideCodes({required bool enabled});
 
-  Future<void> crateApiPhoneSetNotificationsEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetNotificationsEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
   Future<void> crateApiDesktopSetPhoneControl({
     required String id,
@@ -293,17 +320,29 @@ abstract class RustLibApi extends BaseApi {
     required int value,
   });
 
-  Future<void> crateApiPhoneSetPhoneControlsEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetPhoneControlsEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
-  Future<void> crateApiPhoneSetScreenControlEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetScreenControlEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
-  Future<void> crateApiPhoneSetScreenMirrorEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetScreenMirrorEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
-  Future<void> crateApiPhoneSetScreenSoundEnabled({required bool enabled});
+  Future<void> crateApiPhoneSetScreenSoundEnabled({
+    required String desktopId,
+    required bool enabled,
+  });
 
   Future<void> crateApiDesktopShowDesktopTransfer({required String id});
 
-  Future<void> crateApiPhoneSleepDesktop();
+  Future<void> crateApiPhoneSleepDesktop({required String desktopId});
 
   Future<int> crateApiDesktopStartCamera({
     required String id,
@@ -324,13 +363,15 @@ abstract class RustLibApi extends BaseApi {
 
   Future<String> crateApiDesktopStopMirrorRecording();
 
-  Future<void> crateApiPhoneUnpair();
+  Future<void> crateApiPhoneUnpair({required String desktopId});
 
   Future<void> crateApiDesktopUnpairPhone({required String id});
 
-  Future<void> crateApiPhoneWakeDesktop();
+  Future<void> crateApiPhoneWakeDesktop({required String desktopId});
 
-  Stream<ClipboardSettings> crateApiPhoneWatchClipboardSettings();
+  Stream<ClipboardSettings> crateApiPhoneWatchClipboardSettings({
+    required String desktopId,
+  });
 
   Stream<DesktopState> crateApiDesktopWatchDesktopState();
 
@@ -350,11 +391,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   });
 
   @override
-  Future<bool> crateApiPhoneCameraEnabled() {
+  Future<bool> crateApiPhoneCameraEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -367,14 +409,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneCameraEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneCameraEnabledConstMeta =>
-      const TaskConstMeta(debugName: "camera_enabled", argNames: []);
+      const TaskConstMeta(debugName: "camera_enabled", argNames: ["desktopId"]);
 
   @override
   Future<void> crateApiDesktopCameraFacing({required String facing}) {
@@ -491,11 +533,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "cancel_pairing", argNames: []);
 
   @override
-  Future<ClipboardSettings> crateApiPhoneClipboardSettings() {
+  Future<ClipboardSettings> crateApiPhoneClipboardSettings({
+    required String desktopId,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -508,14 +553,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneClipboardSettingsConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneClipboardSettingsConstMeta =>
-      const TaskConstMeta(debugName: "clipboard_settings", argNames: []);
+      const TaskConstMeta(
+        debugName: "clipboard_settings",
+        argNames: ["desktopId"],
+      );
 
   @override
   Future<void> crateApiDesktopConfirmPhone({required String id}) {
@@ -940,11 +988,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "desktop_power_control", argNames: []);
 
   @override
-  Future<Diagnosis> crateApiPhoneDiagnose({required NetworkInfo network}) {
+  Future<Diagnosis> crateApiPhoneDiagnose({
+    required String desktopId,
+    required NetworkInfo network,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_box_autoadd_network_info(network, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -958,21 +1010,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneDiagnoseConstMeta,
-        argValues: [network],
+        argValues: [desktopId, network],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiPhoneDiagnoseConstMeta =>
-      const TaskConstMeta(debugName: "diagnose", argNames: ["network"]);
+  TaskConstMeta get kCrateApiPhoneDiagnoseConstMeta => const TaskConstMeta(
+    debugName: "diagnose",
+    argNames: ["desktopId", "network"],
+  );
 
   @override
-  Future<bool> crateApiPhoneDndMirrorEnabled() {
+  Future<bool> crateApiPhoneDndMirrorEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -985,14 +1040,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneDndMirrorEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneDndMirrorEnabledConstMeta =>
-      const TaskConstMeta(debugName: "dnd_mirror_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "dnd_mirror_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
   Future<String> crateApiPhoneExportLog() {
@@ -1022,11 +1080,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "export_log", argNames: []);
 
   @override
-  Future<bool> crateApiPhoneFilesReceiveEnabled() {
+  Future<bool> crateApiPhoneFilesReceiveEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1039,14 +1098,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneFilesReceiveEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneFilesReceiveEnabledConstMeta =>
-      const TaskConstMeta(debugName: "files_receive_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "files_receive_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
   Future<void> crateApiPhoneFinishOnboarding() {
@@ -1103,11 +1165,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "init_app", argNames: []);
 
   @override
-  Future<bool> crateApiPhoneLinksEnabled() {
+  Future<bool> crateApiPhoneLinksEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1120,21 +1183,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneLinksEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneLinksEnabledConstMeta =>
-      const TaskConstMeta(debugName: "links_enabled", argNames: []);
+      const TaskConstMeta(debugName: "links_enabled", argNames: ["desktopId"]);
 
   @override
-  Future<void> crateApiPhoneLockDesktop() {
+  Future<void> crateApiPhoneLockDesktop({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1147,21 +1211,22 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneLockDesktopConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneLockDesktopConstMeta =>
-      const TaskConstMeta(debugName: "lock_desktop", argNames: []);
+      const TaskConstMeta(debugName: "lock_desktop", argNames: ["desktopId"]);
 
   @override
-  Future<bool> crateApiPhoneMediaShareEnabled() {
+  Future<bool> crateApiPhoneMediaShareEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1174,14 +1239,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneMediaShareEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneMediaShareEnabledConstMeta =>
-      const TaskConstMeta(debugName: "media_share_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "media_share_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
   Future<void> crateApiDesktopMirrorButton({required String name}) {
@@ -1507,11 +1575,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "notification_hide_codes", argNames: []);
 
   @override
-  Future<bool> crateApiPhoneNotificationsEnabled() {
+  Future<bool> crateApiPhoneNotificationsEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1524,14 +1593,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneNotificationsEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneNotificationsEnabledConstMeta =>
-      const TaskConstMeta(debugName: "notifications_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "notifications_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
   void crateApiPhoneNudge() {
@@ -1696,11 +1768,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "pair_with_link", argNames: ["link"]);
 
   @override
-  Future<bool> crateApiPhonePhoneControlsEnabled() {
+  Future<bool> crateApiPhonePhoneControlsEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1713,14 +1786,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhonePhoneControlsEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhonePhoneControlsEnabledConstMeta =>
-      const TaskConstMeta(debugName: "phone_controls_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "phone_controls_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
   PhoneState crateApiPhonePhoneState() {
@@ -1904,11 +1980,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "reset_desktop_files_dir", argNames: []);
 
   @override
-  Future<bool> crateApiPhoneScreenControlEnabled() {
+  Future<bool> crateApiPhoneScreenControlEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1921,21 +1998,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneScreenControlEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneScreenControlEnabledConstMeta =>
-      const TaskConstMeta(debugName: "screen_control_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "screen_control_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
-  Future<bool> crateApiPhoneScreenMirrorEnabled() {
+  Future<bool> crateApiPhoneScreenMirrorEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1948,21 +2029,25 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneScreenMirrorEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneScreenMirrorEnabledConstMeta =>
-      const TaskConstMeta(debugName: "screen_mirror_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "screen_mirror_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
-  Future<bool> crateApiPhoneScreenSoundEnabled() {
+  Future<bool> crateApiPhoneScreenSoundEnabled({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1975,14 +2060,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneScreenSoundEnabledConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneScreenSoundEnabledConstMeta =>
-      const TaskConstMeta(debugName: "screen_sound_enabled", argNames: []);
+      const TaskConstMeta(
+        debugName: "screen_sound_enabled",
+        argNames: ["desktopId"],
+      );
 
   @override
   Future<void> crateApiDesktopSendClipboardToPhone({required String id}) {
@@ -2121,11 +2209,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiPhoneSetCameraEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetCameraEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2139,7 +2231,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetCameraEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2148,17 +2240,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetCameraEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_camera_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
   Future<void> crateApiPhoneSetClipboardSettings({
+    required String desktopId,
     required ClipboardSettings settings,
   }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_box_autoadd_clipboard_settings(settings, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2172,7 +2266,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetClipboardSettingsConstMeta,
-        argValues: [settings],
+        argValues: [desktopId, settings],
         apiImpl: this,
       ),
     );
@@ -2181,15 +2275,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetClipboardSettingsConstMeta =>
       const TaskConstMeta(
         debugName: "set_clipboard_settings",
-        argNames: ["settings"],
+        argNames: ["desktopId", "settings"],
       );
 
   @override
-  Future<void> crateApiPhoneSetDesktopAddress({required String address}) {
+  Future<void> crateApiPhoneSetDesktopAddress({
+    required String desktopId,
+    required String address,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_String(address, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2203,7 +2301,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetDesktopAddressConstMeta,
-        argValues: [address],
+        argValues: [desktopId, address],
         apiImpl: this,
       ),
     );
@@ -2212,7 +2310,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetDesktopAddressConstMeta =>
       const TaskConstMeta(
         debugName: "set_desktop_address",
-        argNames: ["address"],
+        argNames: ["desktopId", "address"],
       );
 
   @override
@@ -2496,11 +2594,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiPhoneSetDndMirrorEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetDndMirrorEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2514,7 +2616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetDndMirrorEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2523,15 +2625,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetDndMirrorEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_dnd_mirror_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
-  Future<void> crateApiPhoneSetFilesReceiveEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetFilesReceiveEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2545,7 +2651,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetFilesReceiveEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2554,15 +2660,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetFilesReceiveEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_files_receive_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
-  Future<void> crateApiPhoneSetLinksEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetLinksEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2576,7 +2686,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetLinksEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2585,15 +2695,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetLinksEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_links_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
-  Future<void> crateApiPhoneSetMediaShareEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetMediaShareEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2607,7 +2721,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetMediaShareEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2616,7 +2730,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetMediaShareEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_media_share_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
@@ -2686,11 +2800,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiPhoneSetNotificationsEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetNotificationsEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2704,7 +2822,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetNotificationsEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2713,7 +2831,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetNotificationsEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_notifications_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
@@ -2754,11 +2872,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiPhoneSetPhoneControlsEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetPhoneControlsEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2772,7 +2894,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetPhoneControlsEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2781,15 +2903,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetPhoneControlsEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_phone_controls_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
-  Future<void> crateApiPhoneSetScreenControlEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetScreenControlEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2803,7 +2929,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetScreenControlEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2812,15 +2938,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetScreenControlEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_screen_control_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
-  Future<void> crateApiPhoneSetScreenMirrorEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetScreenMirrorEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2834,7 +2964,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetScreenMirrorEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2843,15 +2973,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetScreenMirrorEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_screen_mirror_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
-  Future<void> crateApiPhoneSetScreenSoundEnabled({required bool enabled}) {
+  Future<void> crateApiPhoneSetScreenSoundEnabled({
+    required String desktopId,
+    required bool enabled,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           sse_encode_bool(enabled, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
@@ -2865,7 +2999,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSetScreenSoundEnabledConstMeta,
-        argValues: [enabled],
+        argValues: [desktopId, enabled],
         apiImpl: this,
       ),
     );
@@ -2874,7 +3008,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneSetScreenSoundEnabledConstMeta =>
       const TaskConstMeta(
         debugName: "set_screen_sound_enabled",
-        argNames: ["enabled"],
+        argNames: ["desktopId", "enabled"],
       );
 
   @override
@@ -2906,11 +3040,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "show_desktop_transfer", argNames: ["id"]);
 
   @override
-  Future<void> crateApiPhoneSleepDesktop() {
+  Future<void> crateApiPhoneSleepDesktop({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -2923,14 +3058,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneSleepDesktopConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneSleepDesktopConstMeta =>
-      const TaskConstMeta(debugName: "sleep_desktop", argNames: []);
+      const TaskConstMeta(debugName: "sleep_desktop", argNames: ["desktopId"]);
 
   @override
   Future<int> crateApiDesktopStartCamera({
@@ -3161,11 +3296,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "stop_mirror_recording", argNames: []);
 
   @override
-  Future<void> crateApiPhoneUnpair() {
+  Future<void> crateApiPhoneUnpair({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -3178,14 +3314,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneUnpairConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneUnpairConstMeta =>
-      const TaskConstMeta(debugName: "unpair", argNames: []);
+      const TaskConstMeta(debugName: "unpair", argNames: ["desktopId"]);
 
   @override
   Future<void> crateApiDesktopUnpairPhone({required String id}) {
@@ -3216,11 +3352,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "unpair_phone", argNames: ["id"]);
 
   @override
-  Future<void> crateApiPhoneWakeDesktop() {
+  Future<void> crateApiPhoneWakeDesktop({required String desktopId}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(desktopId, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -3233,23 +3370,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiPhoneWakeDesktopConstMeta,
-        argValues: [],
+        argValues: [desktopId],
         apiImpl: this,
       ),
     );
   }
 
   TaskConstMeta get kCrateApiPhoneWakeDesktopConstMeta =>
-      const TaskConstMeta(debugName: "wake_desktop", argNames: []);
+      const TaskConstMeta(debugName: "wake_desktop", argNames: ["desktopId"]);
 
   @override
-  Stream<ClipboardSettings> crateApiPhoneWatchClipboardSettings() {
+  Stream<ClipboardSettings> crateApiPhoneWatchClipboardSettings({
+    required String desktopId,
+  }) {
     final sink = RustStreamSink<ClipboardSettings>();
     unawaited(
       handler.executeNormal(
         NormalTask(
           callFfi: (port_) {
             final serializer = SseSerializer(generalizedFrbRustBinding);
+            sse_encode_String(desktopId, serializer);
             sse_encode_StreamSink_clipboard_settings_Sse(sink, serializer);
             pdeCallFfi(
               generalizedFrbRustBinding,
@@ -3263,7 +3403,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             decodeErrorData: null,
           ),
           constMeta: kCrateApiPhoneWatchClipboardSettingsConstMeta,
-          argValues: [sink],
+          argValues: [desktopId, sink],
           apiImpl: this,
         ),
       ),
@@ -3274,7 +3414,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiPhoneWatchClipboardSettingsConstMeta =>
       const TaskConstMeta(
         debugName: "watch_clipboard_settings",
-        argNames: ["sink"],
+        argNames: ["desktopId", "sink"],
       );
 
   @override
@@ -3476,12 +3616,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ClipboardSettings dco_decode_box_autoadd_clipboard_settings(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_clipboard_settings(raw);
-  }
-
-  @protected
-  DesktopInfo dco_decode_box_autoadd_desktop_info(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_desktop_info(raw);
   }
 
   @protected
@@ -3724,6 +3858,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PairedDesktop> dco_decode_list_paired_desktop(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_paired_desktop).toList();
+  }
+
+  @protected
   List<PairedPhone> dco_decode_list_paired_phone(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_paired_phone).toList();
@@ -3835,12 +3975,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  DesktopInfo? dco_decode_opt_box_autoadd_desktop_info(dynamic raw) {
-    // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_desktop_info(raw);
-  }
-
-  @protected
   PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_i_64(raw);
@@ -3872,6 +4006,24 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   int? dco_decode_opt_box_autoadd_u_8(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_8(raw);
+  }
+
+  @protected
+  PairedDesktop dco_decode_paired_desktop(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return PairedDesktop(
+      info: dco_decode_desktop_info(arr[0]),
+      link: dco_decode_link_state(arr[1]),
+      attempt: dco_decode_u_32(arr[2]),
+      address: dco_decode_opt_String(arr[3]),
+      rttMs: dco_decode_opt_box_autoadd_u_32(arr[4]),
+      lastConnectedMs: dco_decode_opt_box_autoadd_i_64(arr[5]),
+      power: dco_decode_bool(arr[6]),
+      canWake: dco_decode_bool(arr[7]),
+    );
   }
 
   @protected
@@ -3929,19 +4081,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PhoneState dco_decode_phone_state(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 10)
-      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
     return PhoneState(
       started: dco_decode_bool(arr[0]),
       deviceId: dco_decode_String(arr[1]),
-      desktop: dco_decode_opt_box_autoadd_desktop_info(arr[2]),
-      link: dco_decode_link_state(arr[3]),
-      attempt: dco_decode_u_32(arr[4]),
-      address: dco_decode_opt_String(arr[5]),
-      rttMs: dco_decode_opt_box_autoadd_u_32(arr[6]),
-      lastConnectedMs: dco_decode_opt_box_autoadd_i_64(arr[7]),
-      desktopPower: dco_decode_bool(arr[8]),
-      canWakeDesktop: dco_decode_bool(arr[9]),
+      desktops: dco_decode_list_paired_desktop(arr[2]),
     );
   }
 
@@ -4067,14 +4212,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_clipboard_settings(deserializer));
-  }
-
-  @protected
-  DesktopInfo sse_decode_box_autoadd_desktop_info(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_desktop_info(deserializer));
   }
 
   @protected
@@ -4384,6 +4521,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PairedDesktop> sse_decode_list_paired_desktop(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <PairedDesktop>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_paired_desktop(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<PairedPhone> sse_decode_list_paired_phone(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4523,19 +4674,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  DesktopInfo? sse_decode_opt_box_autoadd_desktop_info(
-    SseDeserializer deserializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_desktop_info(deserializer));
-    } else {
-      return null;
-    }
-  }
-
-  @protected
   PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -4592,6 +4730,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     } else {
       return null;
     }
+  }
+
+  @protected
+  PairedDesktop sse_decode_paired_desktop(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_info = sse_decode_desktop_info(deserializer);
+    var var_link = sse_decode_link_state(deserializer);
+    var var_attempt = sse_decode_u_32(deserializer);
+    var var_address = sse_decode_opt_String(deserializer);
+    var var_rttMs = sse_decode_opt_box_autoadd_u_32(deserializer);
+    var var_lastConnectedMs = sse_decode_opt_box_autoadd_i_64(deserializer);
+    var var_power = sse_decode_bool(deserializer);
+    var var_canWake = sse_decode_bool(deserializer);
+    return PairedDesktop(
+      info: var_info,
+      link: var_link,
+      attempt: var_attempt,
+      address: var_address,
+      rttMs: var_rttMs,
+      lastConnectedMs: var_lastConnectedMs,
+      power: var_power,
+      canWake: var_canWake,
+    );
   }
 
   @protected
@@ -4666,25 +4827,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_started = sse_decode_bool(deserializer);
     var var_deviceId = sse_decode_String(deserializer);
-    var var_desktop = sse_decode_opt_box_autoadd_desktop_info(deserializer);
-    var var_link = sse_decode_link_state(deserializer);
-    var var_attempt = sse_decode_u_32(deserializer);
-    var var_address = sse_decode_opt_String(deserializer);
-    var var_rttMs = sse_decode_opt_box_autoadd_u_32(deserializer);
-    var var_lastConnectedMs = sse_decode_opt_box_autoadd_i_64(deserializer);
-    var var_desktopPower = sse_decode_bool(deserializer);
-    var var_canWakeDesktop = sse_decode_bool(deserializer);
+    var var_desktops = sse_decode_list_paired_desktop(deserializer);
     return PhoneState(
       started: var_started,
       deviceId: var_deviceId,
-      desktop: var_desktop,
-      link: var_link,
-      attempt: var_attempt,
-      address: var_address,
-      rttMs: var_rttMs,
-      lastConnectedMs: var_lastConnectedMs,
-      desktopPower: var_desktopPower,
-      canWakeDesktop: var_canWakeDesktop,
+      desktops: var_desktops,
     );
   }
 
@@ -4855,15 +5002,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_clipboard_settings(self, serializer);
-  }
-
-  @protected
-  void sse_encode_box_autoadd_desktop_info(
-    DesktopInfo self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_desktop_info(self, serializer);
   }
 
   @protected
@@ -5119,6 +5257,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_paired_desktop(
+    List<PairedDesktop> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_paired_desktop(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_paired_phone(
     List<PairedPhone> self,
     SseSerializer serializer,
@@ -5238,19 +5388,6 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_desktop_info(
-    DesktopInfo? self,
-    SseSerializer serializer,
-  ) {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-
-    sse_encode_bool(self != null, serializer);
-    if (self != null) {
-      sse_encode_box_autoadd_desktop_info(self, serializer);
-    }
-  }
-
-  @protected
   void sse_encode_opt_box_autoadd_i_64(
     PlatformInt64? self,
     SseSerializer serializer,
@@ -5310,6 +5447,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_paired_desktop(PairedDesktop self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_desktop_info(self.info, serializer);
+    sse_encode_link_state(self.link, serializer);
+    sse_encode_u_32(self.attempt, serializer);
+    sse_encode_opt_String(self.address, serializer);
+    sse_encode_opt_box_autoadd_u_32(self.rttMs, serializer);
+    sse_encode_opt_box_autoadd_i_64(self.lastConnectedMs, serializer);
+    sse_encode_bool(self.power, serializer);
+    sse_encode_bool(self.canWake, serializer);
+  }
+
+  @protected
   void sse_encode_paired_phone(PairedPhone self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_String(self.id, serializer);
@@ -5353,14 +5503,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bool(self.started, serializer);
     sse_encode_String(self.deviceId, serializer);
-    sse_encode_opt_box_autoadd_desktop_info(self.desktop, serializer);
-    sse_encode_link_state(self.link, serializer);
-    sse_encode_u_32(self.attempt, serializer);
-    sse_encode_opt_String(self.address, serializer);
-    sse_encode_opt_box_autoadd_u_32(self.rttMs, serializer);
-    sse_encode_opt_box_autoadd_i_64(self.lastConnectedMs, serializer);
-    sse_encode_bool(self.desktopPower, serializer);
-    sse_encode_bool(self.canWakeDesktop, serializer);
+    sse_encode_list_paired_desktop(self.desktops, serializer);
   }
 
   @protected

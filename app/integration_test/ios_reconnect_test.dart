@@ -25,18 +25,18 @@ void main() {
     }
     expect(phoneState().started, isTrue);
     expect(
-      phoneState().desktop,
+      phoneState().desktops.firstOrNull,
       isNotNull,
       reason: 'pairing should survive relaunch',
     );
 
     final connected = DateTime.now();
-    while (phoneState().link != LinkState.connected &&
+    while (phoneState().desktops.firstOrNull?.link != LinkState.connected &&
         DateTime.now().difference(connected) < const Duration(seconds: 25)) {
       nudge();
       await tester.pump(const Duration(milliseconds: 300));
     }
-    expect(phoneState().link, LinkState.connected);
+    expect(phoneState().desktops.firstOrNull?.link, LinkState.connected);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

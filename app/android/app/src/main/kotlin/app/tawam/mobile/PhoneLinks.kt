@@ -35,8 +35,10 @@ object PhoneLinks {
             PhoneClipboard.sendNow(context, text)
             return
         }
-        val desktop = TawamService.currentDesktopName ?: context.getString(R.string.your_desktop)
-        val message = when (TawamCore.sendLink(text)) {
+        val first = TawamCore.pairedDesktops().firstOrNull()
+        val desktop = first?.name ?: context.getString(R.string.your_desktop)
+        // With none paired the core answers so, having looked for a link first.
+        val message = when (TawamCore.sendLink(first?.id.orEmpty(), text)) {
             NOT_A_LINK -> return PhoneClipboard.sendNow(context, text)
             SENT -> context.getString(R.string.link_sent, desktop)
             QUEUED -> context.getString(R.string.link_queued, desktop)
@@ -46,8 +48,8 @@ object PhoneLinks {
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
-    /** The desktop sent [url] (already checked: http, https, mailto, tel or geo). */
-    fun onLink(context: Context, url: String) {
+    /** [desktop] sent [url] (already checked: http, https, mailto, tel or geo). */
+    fun onLink(context: Context, url: String, desktop: String) {
         makeChannel(context)
         val uri = Uri.parse(url)
         val call = uri.scheme == "tel"
@@ -57,7 +59,6 @@ object PhoneLinks {
         val pending = PendingIntent.getActivity(
             context, id, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val desktop = TawamService.currentDesktopName ?: context.getString(R.string.your_desktop)
         val shown = if (call) uri.schemeSpecificPart else url
         val notification = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_tawam)

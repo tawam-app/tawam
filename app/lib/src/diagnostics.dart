@@ -7,11 +7,12 @@ import 'package:tawam/src/system.dart';
 import 'package:tawam/src/ui.dart';
 
 /// Opens the connection check for the paired desktop `desktop`.
-Future<void> openDiagnostics(BuildContext context, String desktop) =>
+Future<void> openDiagnostics(BuildContext context, DesktopInfo desktop) =>
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => DiagnosticsPage(desktop: desktop),
+        builder: (_) =>
+            DiagnosticsPage(desktopId: desktop.id, desktop: desktop.name),
       ),
     );
 
@@ -27,8 +28,15 @@ const _addressHelps = {
 /// few seconds, then lists the likely causes, most likely first, each with
 /// what to do about it.
 class DiagnosticsPage extends StatefulWidget {
-  const DiagnosticsPage({super.key, required this.desktop});
+  const DiagnosticsPage({
+    super.key,
+    required this.desktopId,
+    required this.desktop,
+  });
 
+  final String desktopId;
+
+  /// The desktop's name.
   final String desktop;
 
   @override
@@ -63,6 +71,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
     try {
       final network = await AndroidSystem.networkInfo();
       final result = await diagnose(
+        desktopId: widget.desktopId,
         network: NetworkInfo(
           onLan: network?['lan'] as bool?,
           vpn: network?['vpn'] == true,
@@ -84,7 +93,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
     final address = _address.text.trim();
     if (address.isEmpty) return;
     try {
-      await setDesktopAddress(address: address);
+      await setDesktopAddress(desktopId: widget.desktopId, address: address);
     } on AnyhowException {
       setState(() => _addressError = 'That’s not an IP address');
       return;

@@ -4,39 +4,41 @@
 #![cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))]
 
 use std::net::{Ipv4Addr, UdpSocket};
-use std::sync::atomic::Ordering;
 
 use anyhow::{bail, Context};
 use tawam_core::power;
 use tawam_core::protocol::{v1, Body};
 
-use super::{PhoneCore, STATE};
+use super::{paired_with, CurrentLink, PhoneCore};
 
 impl PhoneCore {
-    /// What the desktop says about its power: whether it takes requests, and
+    /// What a desktop says about its power: whether it takes requests, and
     /// its network cards, kept for when it's asleep.
-    pub(super) fn power_info_received(&self, msg: &v1::DesktopPowerInfo) {
-        self.desktop_power.store(msg.allowed, Ordering::Relaxed);
+    pub(super) fn power_info_received(
+        &self,
+        current: &mut CurrentLink,
+        msg: &v1::DesktopPowerInfo,
+    ) {
+        current.state.power = current.connected && msg.allowed;
         let macs = power::clean_macs(msg.macs.iter().map(String::as_str));
-        if self.settings().wake_macs != macs {
-            // Only the addresses: the rest is whatever the user has set now.
-            if let Err(e) = self.update_settings(|s| s.wake_macs = macs) {
+        if current.settings.wake_macs != macs {
+            if let Err(e) = current.change_settings(|s| s.wake_macs = macs) {
                 self.log(format!("couldn't keep the desktop's addresses: {e}"));
             }
         }
-        let can_wake = !self.settings().wake_macs.is_empty() && wake_broadcast_available();
-        STATE.send_modify(|state| {
-            state.desktop_power = msg.allowed;
-            state.can_wake_desktop = can_wake;
-        });
     }
 
-    /// Asks the desktop to lock or sleep.
-    pub fn desktop_power(&self, action: v1::DesktopPowerAction) -> anyhow::Result<()> {
-        let link = self.lock_link();
-        let Some(current) = link.as_ref().filter(|c| c.connected) else {
+    /// Asks the desktop `desktop_id` to lock or sleep.
+    pub fn desktop_power(
+        &self,
+        desktop_id: &str,
+        action: v1::DesktopPowerAction,
+    ) -> anyhow::Result<()> {
+        let links = self.lock_links();
+        let current = paired_with(&links, desktop_id)?;
+        if !current.connected {
             bail!("the desktop isn't connected");
-        };
+        }
         if current
             .link
             .refuses(tawam_core::capabilities::DESKTOP_POWER)
@@ -49,10 +51,10 @@ impl PhoneCore {
         Ok(())
     }
 
-    /// Sends a magic packet to each of the desktop's network cards, over the
-    /// network this phone is on.
-    pub fn wake_desktop(&self) -> anyhow::Result<()> {
-        let macs = self.settings().wake_macs;
+    /// Sends a magic packet to each network card of the desktop `desktop_id`,
+    /// over the network this phone is on.
+    pub fn wake_desktop(&self, desktop_id: &str) -> anyhow::Result<()> {
+        let macs = self.desktop_settings(desktop_id)?.wake_macs;
         if macs.is_empty() {
             bail!("the desktop hasn't said how to wake it yet");
         }
@@ -80,7 +82,7 @@ impl PhoneCore {
 /// Whether this phone can send a Wake-on-LAN broadcast. Android can. An
 /// iPhone needs Apple's multicast entitlement, which this build does not
 /// have: hide the button until it does.
-fn wake_broadcast_available() -> bool {
+pub(super) fn wake_broadcast_available() -> bool {
     !cfg!(target_os = "ios")
 }
 

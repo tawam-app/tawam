@@ -22,8 +22,8 @@ use tawam_core::phone_controls::Command as ControlCommand;
 use tawam_core::protocol::v1;
 
 use crate::phone_core::{
-    self, CameraCommand, ClipboardSend, DesktopMedia, FileEvent, LinkSend, MediaCommand,
-    MirrorCommand, MirrorInput, NotificationCommand, TransferUpdate,
+    self, CameraCommand, ClipboardSend, DesktopMedia, DesktopRef, FileEvent, IncomingLink,
+    LinkSend, MediaCommand, MirrorCommand, MirrorInput, NotificationCommand, TransferUpdate,
 };
 use tawam_core::transfer::LocalFile;
 
@@ -225,20 +225,56 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_sendClipboardImage(
     }
 }
 
-/// The user shared `text`: if it's a web link, the desktop opens it.
+/// The paired desktops, in the order they were paired, as `[id, name,
+/// connected ("1" or "0")]` for each, one after the other.
+#[no_mangle]
+pub extern "system" fn Java_app_tawam_mobile_TawamCore_desktops(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jni::sys::jobjectArray {
+    let fields: Vec<String> = phone_core::state()
+        .desktops
+        .into_iter()
+        .flat_map(|d| {
+            let connected = if d.link == LinkState::Connected {
+                "1"
+            } else {
+                "0"
+            };
+            [d.info.id, d.info.name, connected.to_string()]
+        })
+        .collect();
+    let result = (|| {
+        let array =
+            env.new_object_array(fields.len() as jint, "java/lang/String", JObject::null())?;
+        for (i, field) in fields.iter().enumerate() {
+            let field = env.new_string(field)?;
+            env.set_object_array_element(&array, i as jint, &field)?;
+            env.delete_local_ref(field)?;
+        }
+        anyhow::Ok(array.into_raw())
+    })();
+    result.unwrap_or(std::ptr::null_mut())
+}
+
+/// The user shared `text`: if it's a web link, the desktop `desktop_id` opens it.
 /// Returns a `phone_core::LinkSend` as an int; `NotALink` means share it as
 /// text instead.
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_sendLink(
     mut env: JNIEnv,
     _class: JClass,
+    desktop_id: JString,
     text: JString,
 ) -> jint {
     let Ok(text) = env.get_string(&text).map(String::from) else {
         return LinkSend::NotALink as jint;
     };
+    let Ok(desktop_id) = string(&mut env, &desktop_id) else {
+        return LinkSend::NotPaired as jint;
+    };
     match phone_core::get() {
-        Ok(core) => core.send_link(&text) as jint,
+        Ok(core) => core.send_link(&desktop_id, &text) as jint,
         Err(_) => LinkSend::NotPaired as jint,
     }
 }
@@ -400,6 +436,7 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_phoneControlsChanged(
             torch: torch != 0,
             brightness: u32::try_from(brightness).ok(),
             ringing: ringing != 0,
+            media_volume_available: None,
         });
     }
 }
@@ -774,6 +811,7 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_removeNotification(
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_sendFiles(
     mut env: JNIEnv,
     _class: JClass,
+    desktop_id: JString,
     names: JObjectArray,
     sizes: JLongArray,
     fds: JIntArray,
@@ -818,7 +856,7 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_sendFiles(
                 }
             })
             .collect();
-        phone_core::get()?.send_files(files)
+        phone_core::get()?.send_files(&string(&mut env, &desktop_id)?, files)
     })();
     match result {
         Ok(n) => n as jint,
@@ -861,13 +899,13 @@ fn strings(env: &mut JNIEnv, array: &JObjectArray) -> anyhow::Result<Vec<String>
         .collect()
 }
 
-/// Calls `listener.onState(int link, String desktopName)` with the current
-/// state and on every change, `listener.onClipboard(String text)` for each
+/// Calls `listener.onState(int link, String desktopName)` with the first
+/// paired desktop's state, and on every change to any of them, `listener.onClipboard(String text)` for each
 /// text from the desktop and `onClipboardImage(String mime, byte[] bytes)` for
 /// each image, and `listener.onNotificationCommand(int kind,
 /// String key, String actionId, String text)` for what the desktop's user did
 /// with a notification (kind 0 dismiss, 1 button, 2 reply; 3 sets Do Not Disturb, `text` "on" or "off"), `onLink(String
-/// url)` for each link from the desktop, `onTransfer` / `onFileSaved` for
+/// url, ...)` for each link from a desktop, `onTransfer` / `onFileSaved` for
 /// file transfers, `onMirror` for screen mirroring and `onMirrorInput` for
 /// the desktop controlling it, from a thread of its own. `link` is 0 idle,
 /// 1 searching, 2 connected, 3 refused. Replaces any earlier listener; null
@@ -955,8 +993,8 @@ fn notify_loop(vm: JavaVM, listener: GlobalRef, generation: u64) {
             call_on_notification_command(&mut env, &listener, &command);
         }
         links.borrow_and_update();
-        for url in phone_core::take_links() {
-            call_on_link(&mut env, &listener, &url);
+        for link in phone_core::take_links() {
+            call_on_link(&mut env, &listener, &link);
         }
         mirror.borrow_and_update();
         for command in phone_core::take_mirror_commands() {
@@ -981,8 +1019,14 @@ fn notify_loop(vm: JavaVM, listener: GlobalRef, generation: u64) {
         for event in phone_core::take_file_events() {
             match event {
                 FileEvent::Transfer(update) => call_on_transfer(&mut env, &listener, &update),
-                FileEvent::Saved { id, path, name } => {
-                    call_on_file_saved(&mut env, &listener, &id, &path.to_string_lossy(), &name);
+                FileEvent::Saved {
+                    id,
+                    desktop,
+                    path,
+                    name,
+                } => {
+                    let path = path.to_string_lossy();
+                    call_on_file_saved(&mut env, &listener, &id, &path, &name, &desktop);
                 }
             }
         }
@@ -990,17 +1034,26 @@ fn notify_loop(vm: JavaVM, listener: GlobalRef, generation: u64) {
 }
 
 /// `onTransfer(String id, boolean incoming, String state, String name, int
-/// files, long done, long total, String detail)`.
+/// files, long done, long total, String detail, String desktopId, String
+/// desktopName)`.
 fn call_on_transfer(env: &mut JNIEnv, listener: &GlobalRef, t: &TransferUpdate) {
-    let strings = [t.id.as_str(), t.state, t.name.as_str(), t.detail.as_str()]
-        .map(|s| env.new_string(s).map(JObject::from));
-    let [Ok(id), Ok(state), Ok(name), Ok(detail)] = strings else {
+    let strings = [
+        t.id.as_str(),
+        t.state,
+        t.name.as_str(),
+        t.detail.as_str(),
+        t.desktop.id.as_str(),
+        t.desktop.name.as_str(),
+    ]
+    .map(|s| env.new_string(s).map(JObject::from));
+    let [Ok(id), Ok(state), Ok(name), Ok(detail), Ok(desktop_id), Ok(desktop_name)] = strings
+    else {
         return;
     };
     let result = env.call_method(
         listener,
         "onTransfer",
-        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;IJJLjava/lang/String;)V",
+        "(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;IJJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
         &[
             JValue::Object(&id),
             JValue::Bool(t.incoming as jboolean),
@@ -1010,38 +1063,51 @@ fn call_on_transfer(env: &mut JNIEnv, listener: &GlobalRef, t: &TransferUpdate) 
             JValue::Long(t.done.min(i64::MAX as u64) as jlong),
             JValue::Long(t.total.min(i64::MAX as u64) as jlong),
             JValue::Object(&detail),
+            JValue::Object(&desktop_id),
+            JValue::Object(&desktop_name),
         ],
     );
     if result.is_err() {
         let _ = env.exception_describe();
         let _ = env.exception_clear();
     }
-    for obj in [id, state, name, detail] {
+    for obj in [id, state, name, detail, desktop_id, desktop_name] {
         let _ = env.delete_local_ref(obj);
     }
 }
 
-/// `onFileSaved(String id, String path, String name)`.
-fn call_on_file_saved(env: &mut JNIEnv, listener: &GlobalRef, id: &str, path: &str, name: &str) {
-    let strings = [id, path, name].map(|s| env.new_string(s).map(JObject::from));
-    let [Ok(id), Ok(path), Ok(name)] = strings else {
+/// `onFileSaved(String id, String path, String name, String desktopId,
+/// String desktopName)`.
+fn call_on_file_saved(
+    env: &mut JNIEnv,
+    listener: &GlobalRef,
+    id: &str,
+    path: &str,
+    name: &str,
+    desktop: &DesktopRef,
+) {
+    let strings =
+        [id, path, name, &desktop.id, &desktop.name].map(|s| env.new_string(s).map(JObject::from));
+    let [Ok(id), Ok(path), Ok(name), Ok(desktop_id), Ok(desktop_name)] = strings else {
         return;
     };
     let result = env.call_method(
         listener,
         "onFileSaved",
-        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
         &[
             JValue::Object(&id),
             JValue::Object(&path),
             JValue::Object(&name),
+            JValue::Object(&desktop_id),
+            JValue::Object(&desktop_name),
         ],
     );
     if result.is_err() {
         let _ = env.exception_describe();
         let _ = env.exception_clear();
     }
-    for obj in [id, path, name] {
+    for obj in [id, path, name, desktop_id, desktop_name] {
         let _ = env.delete_local_ref(obj);
     }
 }
@@ -1127,33 +1193,42 @@ fn call_on_clipboard_image(env: &mut JNIEnv, listener: &GlobalRef, image: &Image
     let _ = env.delete_local_ref(bytes);
 }
 
-/// `onCamera(int command, String desktopName, int maxSize, int facing)`: 0 ask
-/// the user and start camera `facing` (0 the phone's choice, 1 back, 2 front),
-/// 1 stop, 2 switch to camera `facing`.
+/// `onCamera(int command, String desktopName, int maxSize, int facing, String
+/// desktopId)`: 0 ask the user and start camera `facing` (0 the phone's
+/// choice, 1 back, 2 front), 1 stop, 2 switch to camera `facing`.
 fn call_on_camera(env: &mut JNIEnv, listener: &GlobalRef, command: &CameraCommand) {
-    let (kind, desktop, max_size, facing) = match command {
+    let (kind, desktop_id, desktop, max_size, facing) = match command {
         CameraCommand::Ask {
+            desktop_id,
             desktop,
             max_size,
             facing,
-        } => (0, desktop.as_str(), *max_size as jint, *facing as jint),
-        CameraCommand::Stop => (1, "", 0, 0),
-        CameraCommand::Switch(facing) => (2, "", 0, *facing as jint),
+        } => (
+            0,
+            desktop_id.as_str(),
+            desktop.as_str(),
+            *max_size as jint,
+            *facing as jint,
+        ),
+        CameraCommand::Stop => (1, "", "", 0, 0),
+        CameraCommand::Switch(facing) => (2, "", "", 0, *facing as jint),
     };
-    let Ok(desktop) = env.new_string(desktop) else {
+    let (Ok(desktop), Ok(desktop_id)) = (env.new_string(desktop), env.new_string(desktop_id))
+    else {
         return;
     };
-    let desktop = JObject::from(desktop);
+    let (desktop, desktop_id) = (JObject::from(desktop), JObject::from(desktop_id));
     if env
         .call_method(
             listener,
             "onCamera",
-            "(ILjava/lang/String;II)V",
+            "(ILjava/lang/String;IILjava/lang/String;)V",
             &[
                 JValue::Int(kind),
                 JValue::Object(&desktop),
                 JValue::Int(max_size),
                 JValue::Int(facing),
+                JValue::Object(&desktop_id),
             ],
         )
         .is_err()
@@ -1162,28 +1237,35 @@ fn call_on_camera(env: &mut JNIEnv, listener: &GlobalRef, command: &CameraComman
         let _ = env.exception_clear();
     }
     let _ = env.delete_local_ref(desktop);
+    let _ = env.delete_local_ref(desktop_id);
 }
 
-/// `onMirror(int command, String desktopName, int maxSize)`: 0 ask the user
-/// and start, 1 stop.
+/// `onMirror(int command, String desktopName, int maxSize, String
+/// desktopId)`: 0 ask the user and start, 1 stop.
 fn call_on_mirror(env: &mut JNIEnv, listener: &GlobalRef, command: &MirrorCommand) {
-    let (kind, desktop, max_size) = match command {
-        MirrorCommand::Ask { desktop, max_size } => (0, desktop.as_str(), *max_size as jint),
-        MirrorCommand::Stop => (1, "", 0),
+    let (kind, desktop_id, desktop, max_size) = match command {
+        MirrorCommand::Ask {
+            desktop_id,
+            desktop,
+            max_size,
+        } => (0, desktop_id.as_str(), desktop.as_str(), *max_size as jint),
+        MirrorCommand::Stop => (1, "", "", 0),
     };
-    let Ok(desktop) = env.new_string(desktop) else {
+    let (Ok(desktop), Ok(desktop_id)) = (env.new_string(desktop), env.new_string(desktop_id))
+    else {
         return;
     };
-    let desktop = JObject::from(desktop);
+    let (desktop, desktop_id) = (JObject::from(desktop), JObject::from(desktop_id));
     if env
         .call_method(
             listener,
             "onMirror",
-            "(ILjava/lang/String;I)V",
+            "(ILjava/lang/String;ILjava/lang/String;)V",
             &[
                 JValue::Int(kind),
                 JValue::Object(&desktop),
                 JValue::Int(max_size),
+                JValue::Object(&desktop_id),
             ],
         )
         .is_err()
@@ -1192,6 +1274,7 @@ fn call_on_mirror(env: &mut JNIEnv, listener: &GlobalRef, command: &MirrorComman
         let _ = env.exception_clear();
     }
     let _ = env.delete_local_ref(desktop);
+    let _ = env.delete_local_ref(desktop_id);
 }
 
 /// `onMirrorInput(int kind, int code, float x, float y, float dx, float dy,
@@ -1338,8 +1421,30 @@ fn call_on_desktop_media(env: &mut JNIEnv, listener: &GlobalRef, shown: Option<&
     }
 }
 
-fn call_on_link(env: &mut JNIEnv, listener: &GlobalRef, url: &str) {
-    call_with_string(env, listener, "onLink", url);
+/// `onLink(String url, String desktopId, String desktopName)`.
+fn call_on_link(env: &mut JNIEnv, listener: &GlobalRef, link: &IncomingLink) {
+    let strings = [&link.url, &link.desktop.id, &link.desktop.name]
+        .map(|s| env.new_string(s).map(JObject::from));
+    let [Ok(url), Ok(desktop_id), Ok(desktop_name)] = strings else {
+        return;
+    };
+    let result = env.call_method(
+        listener,
+        "onLink",
+        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        &[
+            JValue::Object(&url),
+            JValue::Object(&desktop_id),
+            JValue::Object(&desktop_name),
+        ],
+    );
+    if result.is_err() {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
+    }
+    for obj in [url, desktop_id, desktop_name] {
+        let _ = env.delete_local_ref(obj);
+    }
 }
 
 /// `listener.method(String)`.
@@ -1364,14 +1469,15 @@ fn call_with_string(env: &mut JNIEnv, listener: &GlobalRef, method: &str, text: 
 }
 
 fn call_on_state(env: &mut JNIEnv, listener: &GlobalRef, state: &PhoneState) {
-    let link: jint = match state.link {
+    let first = state.desktops.first();
+    let link: jint = match first.map_or(LinkState::Idle, |d| d.link) {
         LinkState::Idle => 0,
         LinkState::Searching => 1,
         LinkState::Connected => 2,
         LinkState::Refused => 3,
     };
-    let name = match &state.desktop {
-        Some(desktop) => match env.new_string(&desktop.name) {
+    let name = match first {
+        Some(desktop) => match env.new_string(&desktop.info.name) {
             Ok(s) => JObject::from(s),
             Err(_) => return,
         },

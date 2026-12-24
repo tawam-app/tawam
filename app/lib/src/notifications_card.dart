@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/explain.dart';
+import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
@@ -24,6 +25,9 @@ class PhoneNotificationsCard extends StatefulWidget {
 }
 
 class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
+  /// The desktop these switches are about.
+  final _desktop = firstDesktopId;
+
   bool? _access;
   bool? _enabled;
   bool? _hideCodes;
@@ -48,9 +52,9 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
   Future<void> _load() async {
     final access = await widget.hasAccess();
     try {
-      final enabled = await notificationsEnabled();
+      final enabled = await notificationsEnabled(desktopId: _desktop);
       final hideCodes = await notificationHideCodes();
-      final dnd = await dndMirrorEnabled();
+      final dnd = await dndMirrorEnabled(desktopId: _desktop);
       final apps = await notificationApps();
       if (!mounted) return;
       setState(() {
@@ -135,7 +139,12 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
               );
               // As in the first run, not now turns it off.
               if (!go) {
-                await _save(() => setNotificationsEnabled(enabled: false));
+                await _save(
+                  () => setNotificationsEnabled(
+                    desktopId: _desktop,
+                    enabled: false,
+                  ),
+                );
               }
             },
             child: const Text('Allow'),
@@ -156,7 +165,9 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
         value: enabled,
         onChanged: _enabled == null
             ? null
-            : (v) => _save(() => setNotificationsEnabled(enabled: v)),
+            : (v) => _save(
+                () => setNotificationsEnabled(desktopId: _desktop, enabled: v),
+              ),
       ),
       if (enabled)
         SwitchListTile(
@@ -181,7 +192,9 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
         value: _dnd ?? true,
         onChanged: _dnd == null
             ? null
-            : (v) => _save(() => setDndMirrorEnabled(enabled: v)),
+            : (v) => _save(
+                () => setDndMirrorEnabled(desktopId: _desktop, enabled: v),
+              ),
       ),
       if (enabled)
         ExpansionTile(

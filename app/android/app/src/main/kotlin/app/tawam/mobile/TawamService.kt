@@ -271,9 +271,6 @@ class TawamService : Service() {
         /** The paired desktop's name, if any (main thread). */
         val currentDesktopName: String? get() = desktopName
 
-        /** Whether the desktop is connected right now (main thread). */
-        val isConnected: Boolean get() = link == TawamCore.LINK_CONNECTED
-
         fun start(context: Context) {
             try {
                 context.startForegroundService(Intent(context, TawamService::class.java))

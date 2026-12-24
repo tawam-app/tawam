@@ -11,7 +11,7 @@ use tawam_core::protocol::v1;
 
 use crate::phone_core::{self, ScreenCommand};
 
-use super::catch;
+use super::{catch, error_string};
 
 // Kinds for `tawam_ios_take_screen`.
 const ASK: i32 = 0;
@@ -20,24 +20,31 @@ const STOP: i32 = 2;
 
 /// The next screen command: true if the out-parameters were filled. `*text`
 /// is the desktop's name for an ask, the record for a grant, else null; the
-/// caller frees it with `tawam_ios_free_secret`.
+/// caller frees it with `tawam_ios_free_secret`. For an ask `*desktop_id` is
+/// the desktop's ID, freed with `tawam_ios_free_string`; else null.
 #[no_mangle]
 pub unsafe extern "C" fn tawam_ios_take_screen(
     kind: *mut i32,
     text: *mut *mut c_char,
+    desktop_id: *mut *mut c_char,
     max_size: *mut u32,
 ) -> bool {
     catch(false, || {
-        if kind.is_null() || text.is_null() || max_size.is_null() {
+        if kind.is_null() || text.is_null() || desktop_id.is_null() || max_size.is_null() {
             return false;
         }
         let Some(command) = next_command() else {
             return false;
         };
         let (k, t, size) = fields(&command);
+        let id = match &command {
+            ScreenCommand::Ask { desktop_id, .. } => Some(desktop_id.as_str()),
+            _ => None,
+        };
         unsafe {
             *kind = k;
             *text = t.map_or(std::ptr::null_mut(), secret_string);
+            *desktop_id = id.map_or(std::ptr::null_mut(), error_string);
             *max_size = size;
         }
         true
@@ -111,7 +118,9 @@ fn next_command() -> Option<ScreenCommand> {
 /// Kind, text and longest side, as the header says.
 fn fields(command: &ScreenCommand) -> (i32, Option<&str>, u32) {
     match command {
-        ScreenCommand::Ask { desktop, max_size } => (ASK, Some(desktop.as_str()), *max_size),
+        ScreenCommand::Ask {
+            desktop, max_size, ..
+        } => (ASK, Some(desktop.as_str()), *max_size),
         ScreenCommand::Granted(record) => (GRANTED, Some(record.as_str()), 0),
         ScreenCommand::Stop => (STOP, None, 0),
     }
@@ -124,6 +133,7 @@ mod tests {
     #[test]
     fn commands_map_to_the_header_kinds() {
         let ask = ScreenCommand::Ask {
+            desktop_id: "ab".into(),
             desktop: "Workstation".into(),
             max_size: 1920,
         };
@@ -140,6 +150,7 @@ mod tests {
             assert!(secret_string("a\0b").is_null());
             tawam_ios_free_secret(std::ptr::null_mut());
             assert!(!tawam_ios_take_screen(
+                std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),

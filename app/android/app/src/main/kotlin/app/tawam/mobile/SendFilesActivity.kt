@@ -42,16 +42,17 @@ class SendFilesActivity : Activity() {
             val message = when {
                 files.isEmpty() -> app.getString(R.string.files_unreadable)
                 else -> {
+                    val desktop = TawamCore.pairedDesktops().firstOrNull()
                     val sent = TawamCore.sendFiles(
+                        desktop?.id.orEmpty(),
                         files.map { it.name }.toTypedArray(),
                         files.map { it.size }.toLongArray(),
                         files.map { it.fd.detachFd() }.toIntArray(),
                     )
-                    val desktop = TawamService.currentDesktopName
                     when {
                         sent < 0 || desktop == null -> app.getString(R.string.files_not_paired)
-                        TawamService.isConnected -> app.getString(R.string.files_sending, desktop)
-                        else -> app.getString(R.string.files_queued, desktop)
+                        desktop.connected -> app.getString(R.string.files_sending, desktop.name)
+                        else -> app.getString(R.string.files_queued, desktop.name)
                     }
                 }
             }

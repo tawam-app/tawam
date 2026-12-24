@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `not_started`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 PhoneState phoneState() => RustLib.instance.api.crateApiPhonePhoneState();
 
@@ -35,30 +35,46 @@ Future<DesktopInfo> pairWithCode({
 Future<DesktopInfo> pairWithLink({required String link}) =>
     RustLib.instance.api.crateApiPhonePairWithLink(link: link);
 
-/// Unpairs from the desktop (telling it, if connected).
-Future<void> unpair() => RustLib.instance.api.crateApiPhoneUnpair();
+/// Unpairs from one desktop (telling it, if connected).
+Future<void> unpair({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneUnpair(desktopId: desktopId);
 
 /// The UI came to the foreground: retry now rather than after the backoff.
 void nudge() => RustLib.instance.api.crateApiPhoneNudge();
 
-Future<ClipboardSettings> clipboardSettings() =>
-    RustLib.instance.api.crateApiPhoneClipboardSettings();
+/// The clipboard switches of one desktop.
+Future<ClipboardSettings> clipboardSettings({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneClipboardSettings(desktopId: desktopId);
 
-/// Saves the switches, and tells the desktop so its own match.
-Future<void> setClipboardSettings({required ClipboardSettings settings}) =>
-    RustLib.instance.api.crateApiPhoneSetClipboardSettings(settings: settings);
+/// Saves one desktop's switches, and tells it so its own match.
+Future<void> setClipboardSettings({
+  required String desktopId,
+  required ClipboardSettings settings,
+}) => RustLib.instance.api.crateApiPhoneSetClipboardSettings(
+  desktopId: desktopId,
+  settings: settings,
+);
 
-/// The switches now, then each time the desktop changes them.
-Stream<ClipboardSettings> watchClipboardSettings() =>
-    RustLib.instance.api.crateApiPhoneWatchClipboardSettings();
+/// One desktop's switches now, then each time they change from its side.
+Stream<ClipboardSettings> watchClipboardSettings({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneWatchClipboardSettings(
+      desktopId: desktopId,
+    );
 
 /// Whether notifications go to the desktop at all (Android must also allow
 /// Tawam to read them).
-Future<bool> notificationsEnabled() =>
-    RustLib.instance.api.crateApiPhoneNotificationsEnabled();
+Future<bool> notificationsEnabled({required String desktopId}) => RustLib
+    .instance
+    .api
+    .crateApiPhoneNotificationsEnabled(desktopId: desktopId);
 
-Future<void> setNotificationsEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetNotificationsEnabled(enabled: enabled);
+Future<void> setNotificationsEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetNotificationsEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Apps that have posted notifications since Tawam could read them, by name.
 Future<List<NotificationApp>> notificationApps() =>
@@ -84,80 +100,133 @@ Future<void> setNotificationHideCodes({required bool enabled}) => RustLib
     .crateApiPhoneSetNotificationHideCodes(enabled: enabled);
 
 /// Whether Do Not Disturb follows the desktop's, and the other way round.
-Future<bool> dndMirrorEnabled() =>
-    RustLib.instance.api.crateApiPhoneDndMirrorEnabled();
+Future<bool> dndMirrorEnabled({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneDndMirrorEnabled(desktopId: desktopId);
 
-Future<void> setDndMirrorEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetDndMirrorEnabled(enabled: enabled);
+Future<void> setDndMirrorEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetDndMirrorEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Whether what the phone plays shows on the desktop, to pause and skip
 /// from there.
-Future<bool> mediaShareEnabled() =>
-    RustLib.instance.api.crateApiPhoneMediaShareEnabled();
+Future<bool> mediaShareEnabled({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneMediaShareEnabled(desktopId: desktopId);
 
-Future<void> setMediaShareEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetMediaShareEnabled(enabled: enabled);
+Future<void> setMediaShareEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetMediaShareEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Whether the desktop may ask to show this phone's screen (the user still
 /// says yes each time).
-Future<bool> screenMirrorEnabled() =>
-    RustLib.instance.api.crateApiPhoneScreenMirrorEnabled();
+Future<bool> screenMirrorEnabled({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneScreenMirrorEnabled(desktopId: desktopId);
 
-Future<void> setScreenMirrorEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetScreenMirrorEnabled(enabled: enabled);
+Future<void> setScreenMirrorEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetScreenMirrorEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
-/// Asks the connected desktop to lock its screen.
-Future<void> lockDesktop() => RustLib.instance.api.crateApiPhoneLockDesktop();
+/// Asks a connected desktop to lock its screen.
+Future<void> lockDesktop({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneLockDesktop(desktopId: desktopId);
 
-/// Asks the connected desktop to go to sleep.
-Future<void> sleepDesktop() => RustLib.instance.api.crateApiPhoneSleepDesktop();
+/// Asks a connected desktop to go to sleep.
+Future<void> sleepDesktop({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneSleepDesktop(desktopId: desktopId);
 
-/// Wakes the sleeping desktop with Wake-on-LAN.
-Future<void> wakeDesktop() => RustLib.instance.api.crateApiPhoneWakeDesktop();
+/// Wakes a sleeping desktop with Wake-on-LAN.
+Future<void> wakeDesktop({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneWakeDesktop(desktopId: desktopId);
 
 /// Whether the desktop may ring this phone and set its ringer, media volume,
 /// flashlight and brightness.
-Future<bool> phoneControlsEnabled() =>
-    RustLib.instance.api.crateApiPhonePhoneControlsEnabled();
+Future<bool> phoneControlsEnabled({required String desktopId}) => RustLib
+    .instance
+    .api
+    .crateApiPhonePhoneControlsEnabled(desktopId: desktopId);
 
-Future<void> setPhoneControlsEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetPhoneControlsEnabled(enabled: enabled);
+Future<void> setPhoneControlsEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetPhoneControlsEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
+
+/// Whether the phone's sound goes along with its screen.
+Future<bool> screenSoundEnabled({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneScreenSoundEnabled(desktopId: desktopId);
+
+Future<void> setScreenSoundEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetScreenSoundEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Whether the desktop's mirror window may tap and type on this phone (Android's
 /// accessibility service for it must be on too).
-/// Whether the phone's sound goes along with its screen.
-Future<bool> screenSoundEnabled() =>
-    RustLib.instance.api.crateApiPhoneScreenSoundEnabled();
+Future<bool> screenControlEnabled({required String desktopId}) => RustLib
+    .instance
+    .api
+    .crateApiPhoneScreenControlEnabled(desktopId: desktopId);
 
-Future<void> setScreenSoundEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetScreenSoundEnabled(enabled: enabled);
-
-Future<bool> screenControlEnabled() =>
-    RustLib.instance.api.crateApiPhoneScreenControlEnabled();
-
-Future<void> setScreenControlEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetScreenControlEnabled(enabled: enabled);
+Future<void> setScreenControlEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetScreenControlEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Whether the desktop may ask to use this phone's camera as a webcam (the
 /// user still says yes each time).
-Future<bool> cameraEnabled() =>
-    RustLib.instance.api.crateApiPhoneCameraEnabled();
+Future<bool> cameraEnabled({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneCameraEnabled(desktopId: desktopId);
 
-Future<void> setCameraEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetCameraEnabled(enabled: enabled);
+Future<void> setCameraEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetCameraEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Whether files the desktop sends are taken (saved to Download/Tawam).
-Future<bool> filesReceiveEnabled() =>
-    RustLib.instance.api.crateApiPhoneFilesReceiveEnabled();
+Future<bool> filesReceiveEnabled({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneFilesReceiveEnabled(desktopId: desktopId);
 
-Future<void> setFilesReceiveEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetFilesReceiveEnabled(enabled: enabled);
+Future<void> setFilesReceiveEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetFilesReceiveEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Whether links the desktop sends show as notifications to tap.
-Future<bool> linksEnabled() => RustLib.instance.api.crateApiPhoneLinksEnabled();
+Future<bool> linksEnabled({required String desktopId}) =>
+    RustLib.instance.api.crateApiPhoneLinksEnabled(desktopId: desktopId);
 
-Future<void> setLinksEnabled({required bool enabled}) =>
-    RustLib.instance.api.crateApiPhoneSetLinksEnabled(enabled: enabled);
+Future<void> setLinksEnabled({
+  required String desktopId,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiPhoneSetLinksEnabled(
+  desktopId: desktopId,
+  enabled: enabled,
+);
 
 /// Whether the first-run steps are done (or were skipped). True when the
 /// core isn't running: there's nothing to set up then.
@@ -169,15 +238,25 @@ Future<void> finishOnboarding() =>
 /// The connection log (no message contents), oldest first, for a bug report.
 Future<String> exportLog() => RustLib.instance.api.crateApiPhoneExportLog();
 
-/// Retries now and looks around for a few seconds (up to about 20), then
-/// says what's most likely wrong.
-Future<Diagnosis> diagnose({required NetworkInfo network}) =>
-    RustLib.instance.api.crateApiPhoneDiagnose(network: network);
+/// Retries one desktop now and looks around for a few seconds (up to about
+/// 20), then says what's most likely wrong.
+Future<Diagnosis> diagnose({
+  required String desktopId,
+  required NetworkInfo network,
+}) => RustLib.instance.api.crateApiPhoneDiagnose(
+  desktopId: desktopId,
+  network: network,
+);
 
 /// Also tries `address` (`IP` or `IP:port`, as the desktop window shows it)
-/// to reach the paired desktop.
-Future<void> setDesktopAddress({required String address}) =>
-    RustLib.instance.api.crateApiPhoneSetDesktopAddress(address: address);
+/// to reach one paired desktop.
+Future<void> setDesktopAddress({
+  required String desktopId,
+  required String address,
+}) => RustLib.instance.api.crateApiPhoneSetDesktopAddress(
+  desktopId: desktopId,
+  address: address,
+);
 
 /// A likely reason the phone can't reach its desktop.
 enum Cause {
@@ -399,17 +478,9 @@ class NotificationApp {
           sensitive == other.sensitive;
 }
 
-/// Everything the UI shows about the connection.
-class PhoneState {
-  /// False until the platform has started the core (and always on
-  /// platforms that don't run a phone core).
-  final bool started;
-
-  /// This phone's short ID, once started.
-  final String deviceId;
-
-  /// The paired desktop, if any.
-  final DesktopInfo? desktop;
+/// A paired desktop and the link to it.
+class PairedDesktop {
+  final DesktopInfo info;
   final LinkState link;
 
   /// Tries since the last connection, while `Searching`.
@@ -425,37 +496,69 @@ class PhoneState {
   /// none if it hasn't been since the core started.
   final PlatformInt64? lastConnectedMs;
 
-  /// The desktop takes requests to lock and sleep.
-  final bool desktopPower;
+  /// It takes requests to lock and sleep.
+  final bool power;
 
-  /// The desktop's network cards are known, so it can be woken.
-  final bool canWakeDesktop;
+  /// Its network cards are known, so it can be woken.
+  final bool canWake;
 
-  const PhoneState({
-    required this.started,
-    required this.deviceId,
-    this.desktop,
+  const PairedDesktop({
+    required this.info,
     required this.link,
     required this.attempt,
     this.address,
     this.rttMs,
     this.lastConnectedMs,
-    required this.desktopPower,
-    required this.canWakeDesktop,
+    required this.power,
+    required this.canWake,
   });
 
   @override
   int get hashCode =>
-      started.hashCode ^
-      deviceId.hashCode ^
-      desktop.hashCode ^
+      info.hashCode ^
       link.hashCode ^
       attempt.hashCode ^
       address.hashCode ^
       rttMs.hashCode ^
       lastConnectedMs.hashCode ^
-      desktopPower.hashCode ^
-      canWakeDesktop.hashCode;
+      power.hashCode ^
+      canWake.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PairedDesktop &&
+          runtimeType == other.runtimeType &&
+          info == other.info &&
+          link == other.link &&
+          attempt == other.attempt &&
+          address == other.address &&
+          rttMs == other.rttMs &&
+          lastConnectedMs == other.lastConnectedMs &&
+          power == other.power &&
+          canWake == other.canWake;
+}
+
+/// Everything the UI shows about the connections.
+class PhoneState {
+  /// False until the platform has started the core (and always on
+  /// platforms that don't run a phone core).
+  final bool started;
+
+  /// This phone's short ID, once started.
+  final String deviceId;
+
+  /// The paired desktops, in the order they were paired.
+  final List<PairedDesktop> desktops;
+
+  const PhoneState({
+    required this.started,
+    required this.deviceId,
+    required this.desktops,
+  });
+
+  @override
+  int get hashCode => started.hashCode ^ deviceId.hashCode ^ desktops.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -464,12 +567,5 @@ class PhoneState {
           runtimeType == other.runtimeType &&
           started == other.started &&
           deviceId == other.deviceId &&
-          desktop == other.desktop &&
-          link == other.link &&
-          attempt == other.attempt &&
-          address == other.address &&
-          rttMs == other.rttMs &&
-          lastConnectedMs == other.lastConnectedMs &&
-          desktopPower == other.desktopPower &&
-          canWakeDesktop == other.canWakeDesktop;
+          desktops == other.desktops;
 }

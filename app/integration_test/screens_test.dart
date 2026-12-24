@@ -126,18 +126,23 @@ PhoneState phone(
   bool power = false,
   bool wake = false,
 }) => PhoneState(
-  desktopPower: power,
-  canWakeDesktop: wake,
   started: true,
   deviceId: 'PHON-EIDA-BCDE-FGHI',
-  desktop: paired ? desktop : null,
-  link: link,
-  attempt: attempt,
-  address: link == LinkState.connected ? '192.168.1.20' : null,
-  rttMs: link == LinkState.connected ? 4 : null,
-  lastConnectedMs: DateTime.now()
-      .subtract(const Duration(minutes: 7))
-      .millisecondsSinceEpoch,
+  desktops: [
+    if (paired)
+      PairedDesktop(
+        info: desktop,
+        link: link,
+        attempt: attempt,
+        address: link == LinkState.connected ? '192.168.1.20' : null,
+        rttMs: link == LinkState.connected ? 4 : null,
+        lastConnectedMs: DateTime.now()
+            .subtract(const Duration(minutes: 7))
+            .millisecondsSinceEpoch,
+        power: power,
+        canWake: wake,
+      ),
+  ],
 );
 
 void main() {

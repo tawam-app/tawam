@@ -85,7 +85,7 @@ void main() {
         DateTime.now().difference(start) < const Duration(seconds: 15)) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    if (phoneState().desktop == null) {
+    if (phoneState().desktops.isEmpty) {
       const host = String.fromEnvironment('TAWAM_HOST');
       const port = int.fromEnvironment('TAWAM_PORT', defaultValue: 47120);
       const code = String.fromEnvironment('TAWAM_CODE');
@@ -93,18 +93,28 @@ void main() {
     }
     Future<void> connected() async {
       final since = DateTime.now();
-      while (phoneState().link != LinkState.connected &&
+      while (phoneState().desktops.firstOrNull?.link != LinkState.connected &&
           DateTime.now().difference(since) < const Duration(seconds: 30)) {
         await tester.pump(const Duration(milliseconds: 200));
       }
-      expect(phoneState().link, LinkState.connected);
+      expect(phoneState().desktops.firstOrNull?.link, LinkState.connected);
     }
 
     await connected();
-    await tester.runAsync(() => setScreenSoundEnabled(enabled: true));
+    await tester.runAsync(
+      () => setScreenSoundEnabled(
+        desktopId: phoneState().desktops.first.info.id,
+        enabled: true,
+      ),
+    );
 
     // Mirroring off: refused, nobody asked.
-    await tester.runAsync(() => setScreenMirrorEnabled(enabled: false));
+    await tester.runAsync(
+      () => setScreenMirrorEnabled(
+        desktopId: phoneState().desktops.first.info.id,
+        enabled: false,
+      ),
+    );
     await screen({'pattern': true, 'answer': false});
     step('off');
     await wait(4);
@@ -113,7 +123,12 @@ void main() {
     expect(state['state'], 'idle');
 
     // The user says no.
-    await tester.runAsync(() => setScreenMirrorEnabled(enabled: true));
+    await tester.runAsync(
+      () => setScreenMirrorEnabled(
+        desktopId: phoneState().desktops.first.info.id,
+        enabled: true,
+      ),
+    );
     step('ready');
     state = await until(
       'declined',

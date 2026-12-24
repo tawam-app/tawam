@@ -100,6 +100,35 @@ pub extern "C" fn tawam_ios_is_paired() -> bool {
     })
 }
 
+/// A paired desktop, for [`tawam_ios_desktops`]: its ID and name, borrowed
+/// for the call, and whether it's connected.
+pub type DesktopFn = unsafe extern "C" fn(
+    ctx: *mut std::ffi::c_void,
+    id: *const c_char,
+    name: *const c_char,
+    connected: bool,
+);
+
+/// Calls `cb` once for each paired desktop, in the order they were paired,
+/// before returning. Returns how many there are.
+#[no_mangle]
+pub unsafe extern "C" fn tawam_ios_desktops(
+    ctx: *mut std::ffi::c_void,
+    cb: Option<DesktopFn>,
+) -> usize {
+    catch(0, || {
+        let desktops = phone_core::state().desktops;
+        if let Some(cb) = cb {
+            for d in &desktops {
+                let (id, name) = (c_string(&d.info.id), c_string(&d.info.name));
+                let connected = d.link == LinkState::Connected;
+                unsafe { cb(ctx, id.as_ptr(), name.as_ptr(), connected) };
+            }
+        }
+        desktops.len()
+    })
+}
+
 /// Replaces the state callback; `cb` null removes it. The callback is invoked
 /// with the current state from a thread of its own.
 #[no_mangle]
@@ -252,18 +281,17 @@ fn notify_loop(ctx: usize, cb: StateFn, generation: u64) {
     }
 }
 
+/// The state callback speaks of one desktop: the first paired.
 fn call_on_state(ctx: usize, cb: StateFn, state: &PhoneState) {
     let _guard = STATE_LOCK.lock().expect("state lock");
-    let link: i32 = match state.link {
+    let first = state.desktops.first();
+    let link: i32 = match first.map_or(LinkState::Idle, |d| d.link) {
         LinkState::Idle => 0,
         LinkState::Searching => 1,
         LinkState::Connected => 2,
         LinkState::Refused => 3,
     };
-    let name = state
-        .desktop
-        .as_ref()
-        .and_then(|d| CString::new(d.name.as_str()).ok());
+    let name = first.map(|d| c_string(&d.info.name));
     let name_ptr = name.as_ref().map(|s| s.as_ptr()).unwrap_or(ptr::null());
     unsafe { cb(ctx as *mut std::ffi::c_void, link, name_ptr) };
 }
@@ -276,6 +304,11 @@ pub(crate) fn utf8(s: *const c_char) -> Option<String> {
         .to_str()
         .ok()
         .map(str::to_owned)
+}
+
+/// `text` for a callback; a NUL in a desktop's name can't end it early.
+pub(crate) fn c_string(text: &str) -> CString {
+    CString::new(text.replace('\0', " ")).unwrap_or_default()
 }
 
 pub(crate) fn error_string(text: &str) -> *mut c_char {

@@ -3,6 +3,7 @@ import 'dart:ui' show AppExitType;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/phone_features.dart';
@@ -113,12 +114,15 @@ class PhoneLinksCard extends StatefulWidget {
 }
 
 class _PhoneLinksCardState extends State<PhoneLinksCard> {
+  /// The desktop these switches are about.
+  final _desktop = firstDesktopId;
+
   bool? _receive;
 
   @override
   void initState() {
     super.initState();
-    linksEnabled().then(
+    linksEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _receive = v) : null,
       onError: (Object _) {},
     );
@@ -127,7 +131,7 @@ class _PhoneLinksCardState extends State<PhoneLinksCard> {
   Future<void> _set(bool v) async {
     setState(() => _receive = v);
     try {
-      await setLinksEnabled(enabled: v);
+      await setLinksEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _receive = !v);

@@ -11,7 +11,9 @@ final class PhoneLinks {
 
   /// 0 sent, 1 queued, 2 not a link, 3 not paired, 4 failed.
   func send(_ text: String) -> Int32 {
-    text.withCString { tawam_ios_send_link($0) }
+    PairedDesktop.firstID.withCString { id in
+      text.withCString { tawam_ios_send_link(id, $0) }
+    }
   }
 
   func received(_ url: String) {

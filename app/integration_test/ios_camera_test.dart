@@ -66,7 +66,7 @@ void main() {
         DateTime.now().difference(start) < const Duration(seconds: 15)) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    if (phoneState().desktop == null) {
+    if (phoneState().desktops.isEmpty) {
       const host = String.fromEnvironment('TAWAM_HOST');
       const port = int.fromEnvironment('TAWAM_PORT', defaultValue: 47120);
       const code = String.fromEnvironment('TAWAM_CODE');
@@ -74,15 +74,20 @@ void main() {
     }
     Future<void> connected() async {
       final since = DateTime.now();
-      while (phoneState().link != LinkState.connected &&
+      while (phoneState().desktops.firstOrNull?.link != LinkState.connected &&
           DateTime.now().difference(since) < const Duration(seconds: 30)) {
         await tester.pump(const Duration(milliseconds: 200));
       }
-      expect(phoneState().link, LinkState.connected);
+      expect(phoneState().desktops.firstOrNull?.link, LinkState.connected);
     }
 
     await connected();
-    await tester.runAsync(() => setCameraEnabled(enabled: true));
+    await tester.runAsync(
+      () => setCameraEnabled(
+        desktopId: phoneState().desktops.first.info.id,
+        enabled: true,
+      ),
+    );
 
     // The user says no.
     await camera({'pattern': true, 'answer': false});

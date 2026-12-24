@@ -43,6 +43,8 @@ object PhoneFiles {
         val done: Long,
         val total: Long,
         val detail: String,
+        /** The desktop's name. */
+        val desktop: String,
     )
 
     private const val TAG = "PhoneFiles"
@@ -52,6 +54,9 @@ object PhoneFiles {
     private const val DONE_CHANNEL = "files"
     private const val ACTION_CANCEL = "app.tawam.mobile.CANCEL_TRANSFER"
     private const val EXTRA_ID = "id"
+
+    /** Each desktop's files come into a folder named by its device ID. */
+    private val DESKTOP_FOLDER = Regex("^[0-9a-f]{64}/")
 
     /** Progress notifications at most this often per transfer. */
     private const val PROGRESS_EVERY_MS = 500L
@@ -112,7 +117,7 @@ object PhoneFiles {
             .toList()
         if (leftovers.isEmpty()) return
         worker.execute {
-            val moved = leftovers.count { store(app, it, it.relativeTo(incoming).path) != null }
+            val moved = leftovers.count { store(app, it, savedName(it.relativeTo(incoming).invariantSeparatorsPath)) != null }
             Log.i(TAG, "moved $moved of ${leftovers.size} leftover received file(s) into Downloads")
             // The folders they were in, deepest first; delete() leaves one that
             // isn't empty (holding a part, say).
@@ -122,6 +127,9 @@ object PhoneFiles {
                 .forEach { it.delete() }
         }
     }
+
+    /** What a leftover at [path] under the incoming folder is called: without its desktop's folder. */
+    private fun savedName(path: String): String = path.replaceFirst(DESKTOP_FOLDER, "")
 
     private class Stored(val uri: Uri?, val inAppFolder: Boolean)
 
@@ -242,10 +250,9 @@ object PhoneFiles {
     }
 
     private fun progress(context: Context, t: Transfer): Notification {
-        val desktop = desktopName(context)
         val title = context.getString(
             if (t.incoming) R.string.receiving_from else R.string.sending_to,
-            desktop,
+            t.desktop,
         )
         val cancel = PendingIntent.getBroadcast(
             context,
@@ -279,7 +286,6 @@ object PhoneFiles {
         saveFailed: Boolean,
         inAppFolder: Boolean,
     ): Notification {
-        val desktop = desktopName(context)
         val done = t.state == "done"
         val title = context.getString(
             when {
@@ -287,7 +293,7 @@ object PhoneFiles {
                 t.incoming -> R.string.received_from
                 else -> R.string.sent_to
             },
-            desktop,
+            t.desktop,
         )
         val lines = listOfNotNull(
             what(context, t),
@@ -336,9 +342,6 @@ object PhoneFiles {
     /** "photo.jpg", or "photo.jpg and 2 more". */
     private fun what(context: Context, t: Transfer): String =
         if (t.files > 1) context.getString(R.string.and_more, t.name, t.files - 1) else t.name
-
-    private fun desktopName(context: Context): String =
-        TawamService.currentDesktopName ?: context.getString(R.string.your_desktop)
 
     private fun mimeType(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()

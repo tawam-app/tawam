@@ -25,7 +25,9 @@ private func onTransfer(
   files: UInt32,
   done: UInt64,
   total: UInt64,
-  detail: UnsafePointer<CChar>?
+  detail: UnsafePointer<CChar>?,
+  desktopId: UnsafePointer<CChar>?,
+  desktopName: UnsafePointer<CChar>?
 ) {
   let update = PhoneFiles.Transfer(
     id: id.map { String(cString: $0) } ?? "",
@@ -46,7 +48,9 @@ private func onSaved(
   ctx: UnsafeMutableRawPointer?,
   id: UnsafePointer<CChar>?,
   path: UnsafePointer<CChar>?,
-  name: UnsafePointer<CChar>?
+  name: UnsafePointer<CChar>?,
+  desktopId: UnsafePointer<CChar>?,
+  desktopName: UnsafePointer<CChar>?
 ) {
   let id = id.map { String(cString: $0) } ?? ""
   let path = path.map { String(cString: $0) } ?? ""
@@ -81,7 +85,12 @@ private func onClipImage(
   }
 }
 
-private func onLink(ctx: UnsafeMutableRawPointer?, url: UnsafePointer<CChar>?) {
+private func onLink(
+  ctx: UnsafeMutableRawPointer?,
+  url: UnsafePointer<CChar>?,
+  desktopId: UnsafePointer<CChar>?,
+  desktopName: UnsafePointer<CChar>?
+) {
   let url = url.map { String(cString: $0) } ?? ""
   DispatchQueue.main.async {
     PhoneLinks.shared.received(url)

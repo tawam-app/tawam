@@ -33,7 +33,9 @@ extern "C" {
 #endif
 
 /* Link, as in phone_core's LinkState: 0 idle, 1 searching, 2 connected,
- * 3 refused. `desktop_name` is borrowed for the call, or NULL if unpaired. */
+ * 3 refused. It speaks of the first paired desktop, and is called on any
+ * change to any of them. `desktop_name` is borrowed for the call, or NULL if
+ * unpaired. */
 typedef void (*tawam_ios_state_fn)(void *ctx, int32_t link, const char *desktop_name);
 
 /* Seal or unseal the device key. 0 on success: *output is malloc'd,
@@ -59,6 +61,15 @@ void tawam_ios_nudge(void);
 /* Whether a desktop is paired. False if the core isn't running. */
 bool tawam_ios_is_paired(void);
 
+/* A paired desktop: its ID (64 hex characters) and name, borrowed for the
+ * call. */
+typedef void (*tawam_ios_desktop_fn)(void *ctx, const char *id,
+                                     const char *name, bool connected);
+
+/* Calls `cb` once for each paired desktop, in the order they were paired,
+ * before returning. Returns how many there are. */
+size_t tawam_ios_desktops(void *ctx, tawam_ios_desktop_fn cb);
+
 /* Calls `cb` with the current state and on every change, from a core thread.
  * Replaces any earlier callback. NULL `cb` removes it. */
 void tawam_ios_set_state_callback(void *ctx, tawam_ios_state_fn cb);
@@ -79,15 +90,16 @@ void tawam_ios_desktop_gone(const char *short_id);
  * foreground, before tawam_ios_nudge. Android never calls this. */
 void tawam_ios_rebind(void);
 
-/* Goes up each time the desktop answers. After being suspended the link may
- * be dead and not know it yet: a higher number proves it isn't. */
-uint64_t tawam_ios_heard(void);
+/* Goes up each time that desktop answers; 0 if unknown. After being
+ * suspended the link may be dead and not know it yet: a higher number proves
+ * it isn't. */
+uint64_t tawam_ios_heard(const char *desktop_id);
 
-/* Sends files at `paths`, offered as `names` (`n` of each). Returns how
+/* Sends files at `paths` to one desktop, offered as `names` (`n` of each). Returns how
  * many transfers that made, or -1. The core opens the files again on
  * resume, so they must stay until the transfer ends. */
-int tawam_ios_send_files(const char *const *paths, const char *const *names,
-                         size_t n);
+int tawam_ios_send_files(const char *desktop_id, const char *const *paths,
+                         const char *const *names, size_t n);
 
 void tawam_ios_cancel_transfer(const char *id);
 
@@ -96,8 +108,8 @@ int tawam_ios_send_clipboard_text(const char *text);
 int tawam_ios_send_clipboard_image(const char *mime, const uint8_t *bytes,
                                    size_t len);
 
-/* LinkSend: 0 sent, 1 queued, 2 not a link, 3 not paired, 4 failed. */
-int tawam_ios_send_link(const char *text);
+/* Opens a link on one desktop. LinkSend: 0 sent, 1 queued, 2 not a link, 3 not paired, 4 failed. */
+int tawam_ios_send_link(const char *desktop_id, const char *text);
 
 /* Cleaned relative path. Caller frees with tawam_ios_free_string. */
 char *tawam_ios_clean_name(const char *name);
@@ -111,13 +123,18 @@ char *tawam_ios_place_received(const char *src, const char *name,
 typedef void (*tawam_ios_transfer_fn)(void *ctx, const char *id, bool incoming,
                                       const char *state, const char *name,
                                       uint32_t files, uint64_t done,
-                                      uint64_t total, const char *detail);
+                                      uint64_t total, const char *detail,
+                                      const char *desktop_id,
+                                      const char *desktop_name);
 typedef void (*tawam_ios_saved_fn)(void *ctx, const char *id, const char *path,
-                                   const char *name);
+                                   const char *name, const char *desktop_id,
+                                   const char *desktop_name);
 typedef void (*tawam_ios_clip_text_fn)(void *ctx, const char *text);
 typedef void (*tawam_ios_clip_image_fn)(void *ctx, const char *mime,
                                         const uint8_t *bytes, size_t len);
-typedef void (*tawam_ios_link_fn)(void *ctx, const char *url);
+typedef void (*tawam_ios_link_fn)(void *ctx, const char *url,
+                                  const char *desktop_id,
+                                  const char *desktop_name);
 
 /* Replaces the feature callbacks. All NULL removes them. Invoked from a
  * core thread; hop to the main queue before UIKit. Strings and bytes are
@@ -154,13 +171,14 @@ bool tawam_ios_take_control(int32_t *kind, int32_t *value);
 
 /* --- The camera as the desktop's webcam (ios/camera.rs) --- */
 
-/* Next camera command: true if all four were filled. Kinds: 0 ask the user,
+/* Next camera command: true if all five were filled. Kinds: 0 ask the user,
  * then start camera `facing` at most `max_size` on the longer side (a running
  * camera just takes the new session); 1 stop; 2 switch to camera `facing`.
  * Facing: 0 the phone's choice, 1 back, 2 front. For an ask, *desktop is the
- * desktop's name, freed with tawam_ios_free_string; else NULL. */
-bool tawam_ios_take_camera(int32_t *kind, char **desktop, uint32_t *max_size,
-                           int32_t *facing);
+ * desktop's name and *desktop_id its ID, freed with tawam_ios_free_string;
+ * else NULL. */
+bool tawam_ios_take_camera(int32_t *kind, char **desktop, char **desktop_id,
+                           uint32_t *max_size, int32_t *facing);
 
 /* The camera sends at width x height. Call before its first frame, and again
  * after switching. False: the session is over, stop the camera. */
@@ -184,13 +202,16 @@ void tawam_ios_camera_stopped(int32_t reason);
 
 /* --- The screen, sent by the broadcast extension (ios/screen.rs) --- */
 
-/* Next screen command: true if all three were filled. Kinds: 0 ask the user
+/* Next screen command: true if all four were filled. Kinds: 0 ask the user
  * (*text the desktop's name), then call tawam_ios_screen_accepted or
  * tawam_ios_screen_stopped; 1 the desktop is waiting for the extension: save
  * *text (the record, JSON) for it in the Keychain and show the broadcast
  * picker; 2 the session is over: wipe the record and end the broadcast.
- * *text is NULL for 2; free it with tawam_ios_free_secret. */
-bool tawam_ios_take_screen(int32_t *kind, char **text, uint32_t *max_size);
+ * *text is NULL for 2; free it with tawam_ios_free_secret. For 0,
+ * *desktop_id is the desktop's ID, freed with tawam_ios_free_string; else
+ * NULL. */
+bool tawam_ios_take_screen(int32_t *kind, char **text, char **desktop_id,
+                           uint32_t *max_size);
 
 /* The user said yes: the core makes this session's own key and names it to
  * the desktop. */

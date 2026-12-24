@@ -3,6 +3,7 @@ import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/connection.dart';
 import 'package:tawam/src/desktop_setup.dart';
 import 'package:tawam/src/explain.dart';
+import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/qr_view.dart';
@@ -68,7 +69,9 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
   @override
   void didUpdateWidget(PhoneOnboarding old) {
     super.didUpdateWidget(old);
-    if (_step == OnboardingStep.pair && widget.state.desktop != null) _next();
+    if (_step == OnboardingStep.pair && widget.state.desktops.isNotEmpty) {
+      _next();
+    }
   }
 
   @override
@@ -80,7 +83,7 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
   /// Whether `step` has nothing left to ask: paired, or Android already
   /// allows it; null off Android.
   Future<bool?> _allowed(OnboardingStep step) => switch (step) {
-    OnboardingStep.pair => Future.value(widget.state.desktop != null),
+    OnboardingStep.pair => Future.value(widget.state.desktops.isNotEmpty),
     OnboardingStep.notify => AndroidSystem.hasNotificationPermission(),
     OnboardingStep.access => AndroidSystem.hasNotificationAccess(),
     OnboardingStep.battery => AndroidSystem.isBatteryUnrestricted(),
@@ -117,7 +120,7 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
   /// waiting on a permission that isn't there.
   Future<void> _declineAccess() async {
     try {
-      await setNotificationsEnabled(enabled: false);
+      await setNotificationsEnabled(desktopId: firstDesktopId, enabled: false);
     } catch (_) {
       // Left on: Settings then shows it needs Android's permission.
     }
@@ -135,7 +138,8 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
 
   @override
   Widget build(BuildContext context) {
-    final desktop = widget.state.desktop?.name ?? 'your desktop';
+    final desktop =
+        widget.state.desktops.firstOrNull?.info.name ?? 'your desktop';
     final page = switch (_step) {
       OnboardingStep.welcome => _Page(
         key: const Key('onboarding-welcome'),
@@ -260,7 +264,8 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
       children: [
         TawamMark(
           size: 96,
-          state: _step == OnboardingStep.done || widget.state.desktop != null
+          state:
+              _step == OnboardingStep.done || widget.state.desktops.isNotEmpty
               ? TawamMarkState.connected
               : TawamMarkState.idle,
           animateIn: true,
@@ -507,6 +512,9 @@ class _Features extends StatefulWidget {
 }
 
 class _FeaturesState extends State<_Features> {
+  /// The desktop these switches are about.
+  final _desktop = firstDesktopId;
+
   ClipboardSettings? _clipboard;
   bool? _files;
   bool? _links;
@@ -522,11 +530,11 @@ class _FeaturesState extends State<_Features> {
   Future<void> _load() async {
     try {
       final (clipboard, files, links, screen, camera) = await (
-        clipboardSettings(),
-        filesReceiveEnabled(),
-        linksEnabled(),
-        screenMirrorEnabled(),
-        cameraEnabled(),
+        clipboardSettings(desktopId: _desktop),
+        filesReceiveEnabled(desktopId: _desktop),
+        linksEnabled(desktopId: _desktop),
+        screenMirrorEnabled(desktopId: _desktop),
+        cameraEnabled(desktopId: _desktop),
       ).wait;
       if (!mounted) return;
       setState(() {
@@ -576,7 +584,7 @@ class _FeaturesState extends State<_Features> {
                   ),
                   clipboard,
                   (c) => _clipboard = c,
-                  (c) => setClipboardSettings(settings: c),
+                  (c) => setClipboardSettings(desktopId: _desktop, settings: c),
                 ),
         ),
         SwitchListTile(
@@ -594,7 +602,7 @@ class _FeaturesState extends State<_Features> {
                   ),
                   clipboard,
                   (c) => _clipboard = c,
-                  (c) => setClipboardSettings(settings: c),
+                  (c) => setClipboardSettings(desktopId: _desktop, settings: c),
                 ),
         ),
         SwitchListTile(
@@ -608,7 +616,8 @@ class _FeaturesState extends State<_Features> {
                   v,
                   _files,
                   (x) => _files = x,
-                  (x) => setFilesReceiveEnabled(enabled: x),
+                  (x) =>
+                      setFilesReceiveEnabled(desktopId: _desktop, enabled: x),
                 ),
         ),
         SwitchListTile(
@@ -622,7 +631,7 @@ class _FeaturesState extends State<_Features> {
                   v,
                   _links,
                   (x) => _links = x,
-                  (x) => setLinksEnabled(enabled: x),
+                  (x) => setLinksEnabled(desktopId: _desktop, enabled: x),
                 ),
         ),
         if (phoneHas(PhoneFeature.mirror))
@@ -641,7 +650,8 @@ class _FeaturesState extends State<_Features> {
                     v,
                     _screen,
                     (x) => _screen = x,
-                    (x) => setScreenMirrorEnabled(enabled: x),
+                    (x) =>
+                        setScreenMirrorEnabled(desktopId: _desktop, enabled: x),
                   ),
           ),
         if (phoneHas(PhoneFeature.webcam))
@@ -660,7 +670,7 @@ class _FeaturesState extends State<_Features> {
                     v,
                     _camera,
                     (x) => _camera = x,
-                    (x) => setCameraEnabled(enabled: x),
+                    (x) => setCameraEnabled(desktopId: _desktop, enabled: x),
                   ),
           ),
       ],

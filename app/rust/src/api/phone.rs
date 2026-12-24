@@ -1,6 +1,8 @@
-//! The phone's link to its desktop, exposed to Dart. The core itself is
+//! The phone's links to its desktops, exposed to Dart. The core itself is
 //! started by the platform (Android JNI, iOS C ABI; see `crate::phone_core`);
-//! these functions observe it and send it commands.
+//! these functions observe it and send it commands. What is about one desktop
+//! takes its `desktop_id` ([`DesktopInfo::id`]); an ID that isn't paired is an
+//! error, never another desktop.
 
 use flutter_rust_bridge::frb;
 
@@ -31,16 +33,10 @@ pub struct DesktopInfo {
     pub name: String,
 }
 
-/// Everything the UI shows about the connection.
+/// A paired desktop and the link to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PhoneState {
-    /// False until the platform has started the core (and always on
-    /// platforms that don't run a phone core).
-    pub started: bool,
-    /// This phone's short ID, once started.
-    pub device_id: String,
-    /// The paired desktop, if any.
-    pub desktop: Option<DesktopInfo>,
+pub struct PairedDesktop {
+    pub info: DesktopInfo,
     pub link: LinkState,
     /// Tries since the last connection, while `Searching`.
     pub attempt: u32,
@@ -51,10 +47,22 @@ pub struct PhoneState {
     /// Unix time (ms) the link was last connected (now, while connected);
     /// none if it hasn't been since the core started.
     pub last_connected_ms: Option<i64>,
-    /// The desktop takes requests to lock and sleep.
-    pub desktop_power: bool,
-    /// The desktop's network cards are known, so it can be woken.
-    pub can_wake_desktop: bool,
+    /// It takes requests to lock and sleep.
+    pub power: bool,
+    /// Its network cards are known, so it can be woken.
+    pub can_wake: bool,
+}
+
+/// Everything the UI shows about the connections.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhoneState {
+    /// False until the platform has started the core (and always on
+    /// platforms that don't run a phone core).
+    pub started: bool,
+    /// This phone's short ID, once started.
+    pub device_id: String,
+    /// The paired desktops, in the order they were paired.
+    pub desktops: Vec<PairedDesktop>,
 }
 
 /// A desktop announcing itself on this network.
@@ -72,14 +80,7 @@ impl PhoneState {
         Self {
             started: false,
             device_id: String::new(),
-            desktop: None,
-            link: LinkState::Idle,
-            attempt: 0,
-            address: None,
-            rtt_ms: None,
-            last_connected_ms: None,
-            desktop_power: false,
-            can_wake_desktop: false,
+            desktops: Vec::new(),
         }
     }
 }
@@ -119,9 +120,9 @@ pub async fn pair_with_link(link: String) -> anyhow::Result<DesktopInfo> {
     phone_core::get()?.pair_with_link(&link).await
 }
 
-/// Unpairs from the desktop (telling it, if connected).
-pub fn unpair() -> anyhow::Result<()> {
-    phone_core::get()?.unpair()
+/// Unpairs from one desktop (telling it, if connected).
+pub fn unpair(desktop_id: String) -> anyhow::Result<()> {
+    phone_core::get()?.unpair(&desktop_id)
 }
 
 /// The UI came to the foreground: retry now rather than after the backoff.
@@ -144,8 +145,9 @@ pub struct ClipboardSettings {
     pub available: bool,
 }
 
-pub fn clipboard_settings() -> anyhow::Result<ClipboardSettings> {
-    let s = phone_core::get()?.settings();
+/// The clipboard switches of one desktop.
+pub fn clipboard_settings(desktop_id: String) -> anyhow::Result<ClipboardSettings> {
+    let s = phone_core::get()?.desktop_settings(&desktop_id)?;
     Ok(ClipboardSettings {
         send: s.clipboard_send,
         receive: s.clipboard_receive,
@@ -153,19 +155,27 @@ pub fn clipboard_settings() -> anyhow::Result<ClipboardSettings> {
     })
 }
 
-/// Saves the switches, and tells the desktop so its own match.
-pub fn set_clipboard_settings(settings: ClipboardSettings) -> anyhow::Result<()> {
-    phone_core::get()?.set_clipboard_switches(settings.send, settings.receive)
+/// Saves one desktop's switches, and tells it so its own match.
+pub fn set_clipboard_settings(
+    desktop_id: String,
+    settings: ClipboardSettings,
+) -> anyhow::Result<()> {
+    phone_core::get()?.set_clipboard_switches(&desktop_id, settings.send, settings.receive)
 }
 
-/// The switches now, then each time the desktop changes them.
-pub async fn watch_clipboard_settings(sink: StreamSink<ClipboardSettings>) {
+/// One desktop's switches now, then each time they change from its side.
+pub async fn watch_clipboard_settings(desktop_id: String, sink: StreamSink<ClipboardSettings>) {
     let mut changes = phone_core::subscribe_clipboard_settings();
+    let mut last = None;
     loop {
         changes.borrow_and_update();
-        if let Ok(settings) = clipboard_settings() {
-            if sink.add(settings).is_err() {
-                return;
+        // Another desktop's change wakes this too: say only what's new.
+        if let Ok(settings) = clipboard_settings(desktop_id.clone()) {
+            if last != Some(settings) {
+                last = Some(settings);
+                if sink.add(settings).is_err() {
+                    return;
+                }
             }
         }
         if changes.changed().await.is_err() {
@@ -187,13 +197,15 @@ pub struct NotificationApp {
 
 /// Whether notifications go to the desktop at all (Android must also allow
 /// Tawam to read them).
-pub fn notifications_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().notifications)
+pub fn notifications_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?
+        .desktop_settings(&desktop_id)?
+        .notifications)
 }
 
-pub fn set_notifications_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_notifications_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.notifications = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.notifications = enabled)
 }
 
 /// Apps that have posted notifications since Tawam could read them, by name.
@@ -230,114 +242,127 @@ pub fn set_notification_hide_codes(enabled: bool) -> anyhow::Result<()> {
 }
 
 /// Whether Do Not Disturb follows the desktop's, and the other way round.
-pub fn dnd_mirror_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().dnd_mirror)
+pub fn dnd_mirror_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?.desktop_settings(&desktop_id)?.dnd_mirror)
 }
 
-pub fn set_dnd_mirror_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_dnd_mirror_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.dnd_mirror = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.dnd_mirror = enabled)
 }
 
 /// Whether what the phone plays shows on the desktop, to pause and skip
 /// from there.
-pub fn media_share_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().media_share)
+pub fn media_share_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?
+        .desktop_settings(&desktop_id)?
+        .media_share)
 }
 
-pub fn set_media_share_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_media_share_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.media_share = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.media_share = enabled)
 }
 
 /// Whether the desktop may ask to show this phone's screen (the user still
 /// says yes each time).
-pub fn screen_mirror_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().screen_mirror)
+pub fn screen_mirror_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?
+        .desktop_settings(&desktop_id)?
+        .screen_mirror)
 }
 
-pub fn set_screen_mirror_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_screen_mirror_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.screen_mirror = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.screen_mirror = enabled)
 }
 
-/// Asks the connected desktop to lock its screen.
-pub fn lock_desktop() -> anyhow::Result<()> {
-    phone_core::get()?.desktop_power(v1::DesktopPowerAction::Lock)
+/// Asks a connected desktop to lock its screen.
+pub fn lock_desktop(desktop_id: String) -> anyhow::Result<()> {
+    phone_core::get()?.desktop_power(&desktop_id, v1::DesktopPowerAction::Lock)
 }
 
-/// Asks the connected desktop to go to sleep.
-pub fn sleep_desktop() -> anyhow::Result<()> {
-    phone_core::get()?.desktop_power(v1::DesktopPowerAction::Sleep)
+/// Asks a connected desktop to go to sleep.
+pub fn sleep_desktop(desktop_id: String) -> anyhow::Result<()> {
+    phone_core::get()?.desktop_power(&desktop_id, v1::DesktopPowerAction::Sleep)
 }
 
-/// Wakes the sleeping desktop with Wake-on-LAN.
-pub fn wake_desktop() -> anyhow::Result<()> {
-    phone_core::get()?.wake_desktop()
+/// Wakes a sleeping desktop with Wake-on-LAN.
+pub fn wake_desktop(desktop_id: String) -> anyhow::Result<()> {
+    phone_core::get()?.wake_desktop(&desktop_id)
 }
 
 /// Whether the desktop may ring this phone and set its ringer, media volume,
 /// flashlight and brightness.
-pub fn phone_controls_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().phone_controls)
+pub fn phone_controls_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?
+        .desktop_settings(&desktop_id)?
+        .phone_controls)
 }
 
-pub fn set_phone_controls_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_phone_controls_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.phone_controls = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.phone_controls = enabled)
+}
+
+/// Whether the phone's sound goes along with its screen.
+pub fn screen_sound_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?
+        .desktop_settings(&desktop_id)?
+        .screen_sound)
+}
+
+pub fn set_screen_sound_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
+    let core = phone_core::get()?;
+    core.update_desktop_settings(&desktop_id, |s| s.screen_sound = enabled)
 }
 
 /// Whether the desktop's mirror window may tap and type on this phone (Android's
 /// accessibility service for it must be on too).
-/// Whether the phone's sound goes along with its screen.
-pub fn screen_sound_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().screen_sound)
+pub fn screen_control_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?
+        .desktop_settings(&desktop_id)?
+        .screen_control)
 }
 
-pub fn set_screen_sound_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_screen_control_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.screen_sound = enabled)
-}
-
-pub fn screen_control_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().screen_control)
-}
-
-pub fn set_screen_control_enabled(enabled: bool) -> anyhow::Result<()> {
-    let core = phone_core::get()?;
-    core.update_settings(|s| s.screen_control = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.screen_control = enabled)
 }
 
 /// Whether the desktop may ask to use this phone's camera as a webcam (the
 /// user still says yes each time).
-pub fn camera_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().camera)
+pub fn camera_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?.desktop_settings(&desktop_id)?.camera)
 }
 
-pub fn set_camera_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_camera_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.camera = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.camera = enabled)
 }
 
 /// Whether files the desktop sends are taken (saved to Download/Tawam).
-pub fn files_receive_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().files_receive)
+pub fn files_receive_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    Ok(phone_core::get()?
+        .desktop_settings(&desktop_id)?
+        .files_receive)
 }
 
-pub fn set_files_receive_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_files_receive_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     let core = phone_core::get()?;
-    core.update_settings(|s| s.files_receive = enabled)
+    core.update_desktop_settings(&desktop_id, |s| s.files_receive = enabled)
 }
 
 /// Whether links the desktop sends show as notifications to tap.
-pub fn links_enabled() -> anyhow::Result<bool> {
-    Ok(phone_core::get()?.settings().links != tawam_core::links::LinkPolicy::Off)
+pub fn links_enabled(desktop_id: String) -> anyhow::Result<bool> {
+    let settings = phone_core::get()?.desktop_settings(&desktop_id)?;
+    Ok(settings.links != tawam_core::links::LinkPolicy::Off)
 }
 
-pub fn set_links_enabled(enabled: bool) -> anyhow::Result<()> {
+pub fn set_links_enabled(desktop_id: String, enabled: bool) -> anyhow::Result<()> {
     use tawam_core::links::LinkPolicy;
     let core = phone_core::get()?;
-    core.update_settings(|s| {
+    core.update_desktop_settings(&desktop_id, |s| {
         s.links = if enabled {
             LinkPolicy::Ask
         } else {
@@ -405,22 +430,25 @@ pub struct Diagnosis {
     pub tried: Vec<String>,
 }
 
-/// Retries now and looks around for a few seconds (up to about 20), then
-/// says what's most likely wrong.
-pub async fn diagnose(network: NetworkInfo) -> anyhow::Result<Diagnosis> {
+/// Retries one desktop now and looks around for a few seconds (up to about
+/// 20), then says what's most likely wrong.
+pub async fn diagnose(desktop_id: String, network: NetworkInfo) -> anyhow::Result<Diagnosis> {
     use tawam_core::diagnose::{conclude, Facts, Finding, Subnet};
     let core = phone_core::get()?;
     let facts = core
-        .diagnose(Facts {
-            on_lan: network.on_lan,
-            vpn: network.vpn,
-            subnets: network
-                .subnets
-                .iter()
-                .filter_map(|s| Subnet::parse(s))
-                .collect(),
-            ..Facts::default()
-        })
+        .diagnose(
+            &desktop_id,
+            Facts {
+                on_lan: network.on_lan,
+                vpn: network.vpn,
+                subnets: network
+                    .subnets
+                    .iter()
+                    .filter_map(|s| Subnet::parse(s))
+                    .collect(),
+                ..Facts::default()
+            },
+        )
         .await?;
     let mut port = tawam_core::transport::DEFAULT_PORT;
     let mut detail = None;
@@ -456,7 +484,7 @@ pub async fn diagnose(network: NetworkInfo) -> anyhow::Result<Diagnosis> {
         detail,
         last_address: facts.last_addr.map(|a| a.to_string()),
         tried: core
-            .tried_addresses()
+            .tried_addresses(&desktop_id)?
             .iter()
             .map(|a| a.to_string())
             .collect(),
@@ -464,7 +492,7 @@ pub async fn diagnose(network: NetworkInfo) -> anyhow::Result<Diagnosis> {
 }
 
 /// Also tries `address` (`IP` or `IP:port`, as the desktop window shows it)
-/// to reach the paired desktop.
-pub fn set_desktop_address(address: String) -> anyhow::Result<()> {
-    phone_core::get()?.set_desktop_address(&address)
+/// to reach one paired desktop.
+pub fn set_desktop_address(desktop_id: String, address: String) -> anyhow::Result<()> {
+    phone_core::get()?.set_desktop_address(&desktop_id, &address)
 }

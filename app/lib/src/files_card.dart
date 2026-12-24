@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/brand.dart';
+import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/phone_features.dart';
@@ -412,6 +413,9 @@ class PhoneFilesCard extends StatefulWidget {
 }
 
 class _PhoneFilesCardState extends State<PhoneFilesCard> {
+  /// The desktop these switches are about.
+  final _desktop = firstDesktopId;
+
   bool? _receive;
 
   /// Android 8–9 without the storage permission: files land in Tawam's own
@@ -424,7 +428,7 @@ class _PhoneFilesCardState extends State<PhoneFilesCard> {
   @override
   void initState() {
     super.initState();
-    filesReceiveEnabled().then(
+    filesReceiveEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _receive = v) : null,
       onError: (Object _) {},
     );
@@ -446,7 +450,7 @@ class _PhoneFilesCardState extends State<PhoneFilesCard> {
   Future<void> _set(bool v) async {
     setState(() => _receive = v);
     try {
-      await setFilesReceiveEnabled(enabled: v);
+      await setFilesReceiveEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _receive = !v);

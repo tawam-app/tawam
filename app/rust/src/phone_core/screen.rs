@@ -23,15 +23,17 @@ use tawam_core::media;
 use tawam_core::protocol::{v1, Body};
 
 use super::mirror::wake;
-use super::{hex, PhoneCore, MAX_COMMANDS};
+use super::{hex, send_to, CurrentLink, Links, PhoneCore, MAX_COMMANDS};
 
 /// What the core asks of the iOS app for the screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScreenCommand {
-    /// The desktop asks for the screen: ask the user (if the app is on
+    /// A desktop asks for the screen: ask the user (if the app is on
     /// screen), then call [`PhoneCore::screen_accepted`] or
     /// [`PhoneCore::screen_stopped`]. Replaces any session before.
     Ask {
+        desktop_id: String,
+        /// Its name, to show.
         desktop: String,
         /// The longest side to send, in pixels.
         max_size: u32,
@@ -65,6 +67,8 @@ enum Phase {
 }
 
 struct Session {
+    /// The desktop that asked: only it is sent to and listened to.
+    desktop: DeviceId,
     id: Vec<u8>,
     max_size: u32,
     phase: Phase,
@@ -104,26 +108,37 @@ fn stop(id: &[u8], reason: v1::MediaStopReason) -> Action {
 }
 
 impl HelperScreen {
-    /// Whether session `id` is the current one.
-    pub fn owns(&self, id: &[u8]) -> bool {
-        self.session.as_ref().is_some_and(|s| s.id == id)
+    /// Whether session `id` is the current one, and `desktop`'s.
+    pub fn owns(&self, desktop: DeviceId, id: &[u8]) -> bool {
+        self.session
+            .as_ref()
+            .is_some_and(|s| s.desktop == desktop && s.id == id)
     }
 
-    /// The desktop asks: `enabled` is the phone's setting, `desktop_helps`
-    /// whether the desktop takes helper connections.
+    /// The desktop of the current session.
+    pub fn desktop(&self) -> Option<DeviceId> {
+        self.session.as_ref().map(|s| s.desktop)
+    }
+
+    /// `desktop` asks: `enabled` is the phone's setting for it,
+    /// `desktop_helps` whether it takes helper connections. What this returns
+    /// to send goes to `desktop`.
     pub fn asked(
         &mut self,
+        desktop: DeviceId,
+        name: &str,
         start: &v1::MediaStart,
         enabled: bool,
         desktop_helps: bool,
-        desktop: &str,
     ) -> Vec<Action> {
         if start.session_id.len() != media::SESSION_ID_LEN {
             return Vec::new();
         }
         let mut actions = Vec::new();
-        // A new ask replaces the session before, whatever the answer.
-        if self.session.take().is_some() {
+        let taken = self.session.as_ref().is_some_and(|s| s.desktop != desktop);
+        // A new ask replaces the session before, whatever the answer; another
+        // desktop's is left alone.
+        if !taken && self.session.take().is_some() {
             actions.push(Action::Command(ScreenCommand::Stop));
         }
         if start.kind() != v1::MediaKind::Screen {
@@ -136,19 +151,26 @@ impl HelperScreen {
                 "the screen asked for, but the desktop can't take an iPhone's",
             ));
             actions.push(stop(&start.session_id, v1::MediaStopReason::Failed));
+        } else if taken {
+            actions.push(Action::Log(
+                "the screen asked for while another desktop has it",
+            ));
+            actions.push(stop(&start.session_id, v1::MediaStopReason::Failed));
         } else {
             let max_size = match start.max_size {
                 0 => media::DEFAULT_MAX_SIZE,
                 n => n.clamp(320, 4096),
             };
             self.session = Some(Session {
+                desktop,
                 id: start.session_id.clone(),
                 max_size,
                 phase: Phase::Asking,
             });
             actions.push(Action::Log("the screen asked for by the desktop"));
             actions.push(Action::Command(ScreenCommand::Ask {
-                desktop: desktop.to_owned(),
+                desktop_id: desktop.to_hex(),
+                desktop: name.to_owned(),
                 max_size,
             }));
         }
@@ -246,9 +268,9 @@ impl HelperScreen {
         ]
     }
 
-    /// The desktop stopped session `id`.
-    pub fn desktop_stopped(&mut self, id: &[u8]) -> Vec<Action> {
-        if !self.owns(id) {
+    /// `desktop` stopped session `id`.
+    pub fn desktop_stopped(&mut self, desktop: DeviceId, id: &[u8]) -> Vec<Action> {
+        if !self.owns(desktop, id) {
             return Vec::new();
         }
         self.session = None;
@@ -320,91 +342,109 @@ fn command(command: ScreenCommand) {
 }
 
 impl PhoneCore {
-    /// Handles `body` if it's for an iPhone's screen.
-    pub(super) fn screen_message(&'static self, body: &Body) -> bool {
+    /// Handles `body` from `from` if it's for an iPhone's screen.
+    pub(super) fn screen_message(
+        &'static self,
+        links: &Links,
+        from: DeviceId,
+        body: &Body,
+    ) -> bool {
         let actions = match body {
             Body::MediaStart(start) => {
-                let (helps, desktop) = self
-                    .lock_link()
-                    .as_ref()
-                    .map(|c| (!c.link.refuses(MIRROR_HELPER), c.desktop.name.clone()))
-                    .unwrap_or_default();
-                let enabled = self.settings().screen_mirror;
-                let mut screen = self.screen.lock().expect("lock");
-                screen.asked(start, enabled, helps, &desktop)
+                let Some(current) = links.get(&from) else {
+                    return true;
+                };
+                let helps = !current.link.refuses(MIRROR_HELPER);
+                self.screen.lock().expect("lock").asked(
+                    from,
+                    current.name(),
+                    start,
+                    current.settings.screen_mirror,
+                    helps,
+                )
             }
             Body::MediaStop(stop) => self
                 .screen
                 .lock()
                 .expect("lock")
-                .desktop_stopped(&stop.session_id),
+                .desktop_stopped(from, &stop.session_id),
             Body::MediaHelperReady(ready) => {
-                let place = self.screen_place();
-                self.screen.lock().expect("lock").ready(ready, place)
+                let mut screen = self.screen.lock().expect("lock");
+                match links.get(&from) {
+                    Some(current) if screen.owns(from, &ready.session_id) => {
+                        screen.ready(ready, screen_place(from, current))
+                    }
+                    _ => Vec::new(),
+                }
             }
             // The extension hears the desktop's controls itself.
             Body::MediaControl(_) | Body::MediaInput(_) => Vec::new(),
             _ => return false,
         };
-        self.screen_run(actions);
+        self.screen_run(links, from, actions);
         true
-    }
-
-    fn screen_place(&self) -> Place {
-        let link = self.lock_link();
-        let desktop = link
-            .as_ref()
-            .and_then(|c| DeviceId::from_hex(&c.desktop.id).ok());
-        let addr = link
-            .as_ref()
-            .and_then(|c| match *c.link.watch_status().borrow() {
-                LinkStatus::Connected { addr, .. } => Some(addr),
-                _ => None,
-            });
-        drop(link);
-        Place {
-            desktop: desktop.unwrap_or_else(|| DeviceId::from_bytes(&[0; 32]).expect("32 bytes")),
-            addr: desktop.and(addr),
-            now_ms: u64::try_from(super::unix_ms()).unwrap_or(0),
-            sound: self.settings().screen_sound,
-        }
     }
 
     /// The user said yes to showing the screen.
     pub fn screen_accepted(&'static self) {
-        let actions = self.screen.lock().expect("lock").accepted(Instant::now());
+        let links = self.lock_links();
+        let mut screen = self.screen.lock().expect("lock");
+        let Some(desktop) = screen.desktop() else {
+            return;
+        };
+        let actions = screen.accepted(Instant::now());
+        drop(screen);
         if actions.iter().any(|a| matches!(a, Action::Send(_))) {
             self.runtime.spawn(async move {
                 tokio::time::sleep(READY_TIMEOUT).await;
-                let actions = self.screen.lock().expect("lock").tick(Instant::now());
-                self.screen_run(actions);
+                self.screen_end(|screen| screen.tick(Instant::now()));
             });
         }
-        self.screen_run(actions);
+        self.screen_run(&links, desktop, actions);
     }
 
     /// The app ended the session (see [`HelperScreen::stopped`]).
     pub fn screen_stopped(&self, reason: v1::MediaStopReason) {
-        let actions = self.screen.lock().expect("lock").stopped(reason);
-        self.screen_run(actions);
+        self.screen_end(|screen| screen.stopped(reason));
     }
 
-    /// This app's link dropped. Called with the link lock held.
-    pub(super) fn screen_link_lost(&self) {
-        let actions = self.screen.lock().expect("lock").link_lost();
-        self.screen_run(actions);
+    fn screen_end(&self, end: impl FnOnce(&mut HelperScreen) -> Vec<Action>) {
+        let links = self.lock_links();
+        let mut screen = self.screen.lock().expect("lock");
+        let Some(desktop) = screen.desktop() else {
+            return;
+        };
+        let actions = end(&mut screen);
+        drop(screen);
+        self.screen_run(&links, desktop, actions);
     }
 
-    /// Unpaired or stopped. Called with the link lock held.
-    pub(super) fn screen_unpaired(&self) {
-        let actions = self.screen.lock().expect("lock").unpaired();
-        self.screen_run(actions);
+    /// This app's link to `desktop` dropped.
+    pub(super) fn screen_link_lost(&self, links: &Links, desktop: DeviceId) {
+        let mut screen = self.screen.lock().expect("lock");
+        if screen.desktop() != Some(desktop) {
+            return;
+        }
+        let actions = screen.link_lost();
+        drop(screen);
+        self.screen_run(links, desktop, actions);
     }
 
-    fn screen_run(&self, actions: Vec<Action>) {
+    /// `desktop` was unpaired, or its link stopped.
+    pub(super) fn screen_unpaired(&self, links: &Links, desktop: DeviceId) {
+        let mut screen = self.screen.lock().expect("lock");
+        if screen.desktop() != Some(desktop) {
+            return;
+        }
+        let actions = screen.unpaired();
+        drop(screen);
+        self.screen_run(links, desktop, actions);
+    }
+
+    fn screen_run(&self, links: &Links, desktop: DeviceId, actions: Vec<Action>) {
         for action in actions {
             match action {
-                Action::Send(body) => self.send(body),
+                Action::Send(body) => send_to(links, &desktop, body),
                 Action::Command(c) => command(c),
                 Action::Log(text) => self.log(text),
             }
@@ -412,9 +452,27 @@ impl PhoneCore {
     }
 }
 
+/// Where the extension finds `desktop`.
+fn screen_place(desktop: DeviceId, current: &CurrentLink) -> Place {
+    let addr = match *current.link.watch_status().borrow() {
+        LinkStatus::Connected { addr, .. } => Some(addr),
+        _ => None,
+    };
+    Place {
+        desktop,
+        addr,
+        now_ms: u64::try_from(super::unix_ms()).unwrap_or(0),
+        sound: current.settings.screen_sound,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn desk() -> DeviceId {
+        DeviceId::from_bytes(&[1; 32]).expect("32 bytes")
+    }
 
     fn start(kind: v1::MediaKind) -> v1::MediaStart {
         let mut start = v1::MediaStart {
@@ -472,7 +530,7 @@ mod tests {
     /// A session asked for and accepted; the helper's ID it named.
     fn offered(screen: &mut HelperScreen) -> (v1::MediaStart, Vec<u8>) {
         let start = start(v1::MediaKind::Screen);
-        screen.asked(&start, true, true, "Workstation");
+        screen.asked(desk(), "Workstation", &start, true, true);
         let actions = screen.accepted(Instant::now());
         let helper = match sends(&actions)[..] {
             [Body::MediaHelper(offer)] => {
@@ -498,11 +556,12 @@ mod tests {
     fn the_user_decides_before_anything_is_offered() {
         let mut screen = HelperScreen::default();
         let start = start(v1::MediaKind::Screen);
-        let actions = screen.asked(&start, true, true, "Workstation");
+        let actions = screen.asked(desk(), "Workstation", &start, true, true);
         assert!(sends(&actions).is_empty());
         assert_eq!(
             commands(&actions),
             [&ScreenCommand::Ask {
+                desktop_id: desk().to_hex(),
                 desktop: "Workstation".into(),
                 max_size: 1280
             }]
@@ -560,17 +619,17 @@ mod tests {
     #[test]
     fn refused_without_the_setting_or_a_desktop_that_helps() {
         let mut screen = HelperScreen::default();
-        let actions = screen.asked(&start(v1::MediaKind::Screen), false, true, "W");
+        let actions = screen.asked(desk(), "W", &start(v1::MediaKind::Screen), false, true);
         assert_eq!(stop_reason(&actions), Some(v1::MediaStopReason::Off));
         assert!(commands(&actions).is_empty());
-        let actions = screen.asked(&start(v1::MediaKind::Screen), true, false, "W");
+        let actions = screen.asked(desk(), "W", &start(v1::MediaKind::Screen), true, false);
         assert_eq!(stop_reason(&actions), Some(v1::MediaStopReason::Failed));
         assert!(commands(&actions).is_empty());
         assert!(screen.accepted(Instant::now()).is_empty());
         // A session ID of the wrong length isn't answered at all.
         let mut bad = start(v1::MediaKind::Screen);
         bad.session_id.truncate(4);
-        assert!(screen.asked(&bad, true, true, "W").is_empty());
+        assert!(screen.asked(desk(), "W", &bad, true, true).is_empty());
     }
 
     #[test]
@@ -578,17 +637,17 @@ mod tests {
         let mut screen = HelperScreen::default();
         let (start, _, _) = granted(&mut screen, false);
         assert!(screen.link_lost().is_empty());
-        assert!(screen.owns(&start.session_id));
+        assert!(screen.owns(desk(), &start.session_id));
         // The desktop's stop still ends it, once the link is back.
-        let actions = screen.desktop_stopped(&start.session_id);
+        let actions = screen.desktop_stopped(desk(), &start.session_id);
         assert_eq!(commands(&actions), [&ScreenCommand::Stop]);
-        assert!(!screen.owns(&start.session_id));
+        assert!(!screen.owns(desk(), &start.session_id));
 
         let (start, _) = offered(&mut screen);
         let actions = screen.link_lost();
         assert!(sends(&actions).is_empty());
         assert_eq!(commands(&actions), [&ScreenCommand::Stop]);
-        assert!(!screen.owns(&start.session_id));
+        assert!(!screen.owns(desk(), &start.session_id));
 
         // Unpairing ends even a granted one.
         granted(&mut screen, false);
@@ -602,18 +661,18 @@ mod tests {
         let mut screen = HelperScreen::default();
         let (old, _, _) = granted(&mut screen, false);
         let new = start(v1::MediaKind::Screen);
-        let actions = screen.asked(&new, true, true, "W");
+        let actions = screen.asked(desk(), "W", &new, true, true);
         assert!(matches!(
             commands(&actions)[..],
             [ScreenCommand::Stop, ScreenCommand::Ask { .. }]
         ));
-        assert!(screen.owns(&new.session_id));
+        assert!(screen.owns(desk(), &new.session_id));
         // The old session's stop or grant does nothing now.
-        assert!(screen.desktop_stopped(&old.session_id).is_empty());
+        assert!(screen.desktop_stopped(desk(), &old.session_id).is_empty());
         // Even a refused ask ends the session before.
-        let actions = screen.asked(&start(v1::MediaKind::Screen), false, true, "W");
+        let actions = screen.asked(desk(), "W", &start(v1::MediaKind::Screen), false, true);
         assert_eq!(commands(&actions), [&ScreenCommand::Stop]);
-        assert!(!screen.owns(&new.session_id));
+        assert!(!screen.owns(desk(), &new.session_id));
     }
 
     #[test]
@@ -624,7 +683,7 @@ mod tests {
         let actions = screen.tick(Instant::now() + READY_TIMEOUT);
         assert_eq!(stop_reason(&actions), Some(v1::MediaStopReason::Failed));
         assert_eq!(commands(&actions), [&ScreenCommand::Stop]);
-        assert!(!screen.owns(&start.session_id));
+        assert!(!screen.owns(desk(), &start.session_id));
 
         let (start, _) = offered(&mut screen);
         let actions = screen.ready(&ready(&start.session_id, 5_000), place(false));
@@ -642,7 +701,22 @@ mod tests {
     #[test]
     fn a_camera_start_is_not_taken_for_the_screen() {
         let mut screen = HelperScreen::default();
-        let actions = screen.asked(&start(v1::MediaKind::Camera), true, true, "W");
+        let actions = screen.asked(desk(), "W", &start(v1::MediaKind::Camera), true, true);
         assert_eq!(stop_reason(&actions), Some(v1::MediaStopReason::Failed));
+    }
+
+    #[test]
+    fn another_desktop_cannot_touch_the_session() {
+        let other = DeviceId::from_bytes(&[2; 32]).expect("32 bytes");
+        let mut screen = HelperScreen::default();
+        let (start_a, _, _) = granted(&mut screen, false);
+        // Its ask is refused and ends nothing.
+        let actions = screen.asked(other, "Laptop", &start(v1::MediaKind::Screen), true, true);
+        assert_eq!(stop_reason(&actions), Some(v1::MediaStopReason::Failed));
+        assert!(commands(&actions).is_empty());
+        assert!(screen
+            .desktop_stopped(other, &start_a.session_id)
+            .is_empty());
+        assert!(screen.owns(desk(), &start_a.session_id));
     }
 }

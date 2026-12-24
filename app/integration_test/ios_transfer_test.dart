@@ -26,7 +26,7 @@ void main() {
         DateTime.now().difference(start) < const Duration(seconds: 15)) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    if (phoneState().desktop == null) {
+    if (phoneState().desktops.isEmpty) {
       const host = String.fromEnvironment('TAWAM_HOST');
       const port = int.fromEnvironment('TAWAM_PORT', defaultValue: 47120);
       const code = String.fromEnvironment('TAWAM_CODE');
@@ -34,11 +34,11 @@ void main() {
     }
 
     final connecting = DateTime.now();
-    while (phoneState().link != LinkState.connected &&
+    while (phoneState().desktops.firstOrNull?.link != LinkState.connected &&
         DateTime.now().difference(connecting) < const Duration(seconds: 30)) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    expect(phoneState().link, LinkState.connected);
+    expect(phoneState().desktops.firstOrNull?.link, LinkState.connected);
 
     final sent = await tester.runAsync(
       () => AndroidSystem.sendLink('https://example.com/tawam-e2e'),

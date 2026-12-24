@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
@@ -17,6 +18,9 @@ class PhoneMirrorCard extends StatefulWidget {
 
 class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     with WidgetsBindingObserver {
+  /// The desktop these switches are about.
+  final _desktop = firstDesktopId;
+
   bool? _enabled;
   bool? _sound;
   bool? _control;
@@ -35,19 +39,19 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    screenMirrorEnabled().then(
+    screenMirrorEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _enabled = v) : null,
       onError: (Object _) {},
     );
-    screenSoundEnabled().then(
+    screenSoundEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _sound = v) : null,
       onError: (Object _) {},
     );
-    screenControlEnabled().then(
+    screenControlEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _control = v) : null,
       onError: (Object _) {},
     );
-    cameraEnabled().then(
+    cameraEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _camera = v) : null,
       onError: (Object _) {},
     );
@@ -84,7 +88,7 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   Future<void> _set(bool v) async {
     setState(() => _enabled = v);
     try {
-      await setScreenMirrorEnabled(enabled: v);
+      await setScreenMirrorEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _enabled = !v);
@@ -96,7 +100,7 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   Future<void> _setSound(bool v) async {
     setState(() => _sound = v);
     try {
-      await setScreenSoundEnabled(enabled: v);
+      await setScreenSoundEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _sound = !v);
@@ -108,7 +112,7 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   Future<void> _setCamera(bool v) async {
     setState(() => _camera = v);
     try {
-      await setCameraEnabled(enabled: v);
+      await setCameraEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _camera = !v);
@@ -121,7 +125,7 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     if (v && !await _explain()) return;
     setState(() => _control = v);
     try {
-      await setScreenControlEnabled(enabled: v);
+      await setScreenControlEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _control = !v);

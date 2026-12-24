@@ -37,7 +37,7 @@ void main() {
     const code = String.fromEnvironment('TAWAM_CODE');
     expect(code, isNotEmpty, reason: 'TAWAM_CODE');
 
-    if (phoneState().desktop == null) {
+    if (phoneState().desktops.isEmpty) {
       var addresses = ['$host:$port'];
       if (host.isEmpty) {
         // Late, as a user would be: Bonjour has long said what it found.
@@ -51,14 +51,14 @@ void main() {
       }
       await pairWithCode(addresses: addresses, code: code);
     }
-    expect(phoneState().desktop, isNotNull);
+    expect(phoneState().desktops, isNotEmpty);
 
     final connected = DateTime.now();
-    while (phoneState().link != LinkState.connected &&
+    while (phoneState().desktops.firstOrNull?.link != LinkState.connected &&
         DateTime.now().difference(connected) < const Duration(seconds: 20)) {
       await tester.pump(const Duration(milliseconds: 200));
     }
-    expect(phoneState().link, LinkState.connected);
+    expect(phoneState().desktops.firstOrNull?.link, LinkState.connected);
 
     // Unmount so the test binding doesn't keep a semantics handle.
     await tester.pumpWidget(const SizedBox.shrink());

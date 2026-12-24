@@ -108,9 +108,12 @@ final class PhoneCamera {
     watchApp()
     var kind: Int32 = 0
     var name: UnsafeMutablePointer<CChar>?
+    var desktopID: UnsafeMutablePointer<CChar>?
     var size: UInt32 = 0
     var wanted: Int32 = 0
-    while tawam_ios_take_camera(&kind, &name, &size, &wanted) {
+    while tawam_ios_take_camera(&kind, &name, &desktopID, &size, &wanted) {
+      if let desktopID { tawam_ios_free_string(desktopID) }
+      desktopID = nil
       let desktop = name.map { String(cString: $0) } ?? ""
       if let name { tawam_ios_free_string(name) }
       name = nil

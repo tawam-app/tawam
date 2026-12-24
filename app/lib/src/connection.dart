@@ -21,10 +21,10 @@ import 'package:tawam/src/ui.dart';
 const _offlineAfterAttempts = 3;
 
 /// How the mark shows a link state.
-TawamMarkState markStateFor(PhoneState state) => switch (state.link) {
+TawamMarkState markStateFor(PairedDesktop desktop) => switch (desktop.link) {
   LinkState.idle => TawamMarkState.idle,
   LinkState.connected => TawamMarkState.connected,
-  LinkState.searching when state.attempt >= _offlineAfterAttempts =>
+  LinkState.searching when desktop.attempt >= _offlineAfterAttempts =>
     TawamMarkState.offline,
   LinkState.searching => TawamMarkState.searching,
   LinkState.refused => TawamMarkState.offline,
@@ -51,8 +51,8 @@ class ConnectionPanel extends StatelessWidget {
       textAlign: TextAlign.center,
       style: small,
     );
-    final desktop = state.desktop;
-    if (desktop == null) {
+    final paired = state.desktops.firstOrNull;
+    if (paired == null) {
       return Column(
         children: [
           MarkHero(
@@ -85,7 +85,7 @@ class ConnectionPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // "Last connected 5 min ago" ages while the state stays the same.
-        Refreshing(builder: (context) => _LinkBand(state: state)),
+        Refreshing(builder: (context) => _LinkBand(paired: paired)),
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: contentWidth),
@@ -149,18 +149,19 @@ class ConnectionPanel extends StatelessWidget {
                     if (phoneHas(PhoneFeature.files) && phoneOnIos)
                       const PhoneTransfersCard(),
                     if (phoneHas(PhoneFeature.desktopPower) &&
-                        (state.desktopPower ||
+                        (paired.power ||
                             (phoneHas(PhoneFeature.wakeDesktop) &&
-                                state.canWakeDesktop &&
-                                state.link != LinkState.connected))) ...[
+                                paired.canWake &&
+                                paired.link != LinkState.connected))) ...[
                       const SizedBox(height: Space.m),
                       DesktopPowerActions(
-                        desktop: desktop.name,
-                        canControl: state.desktopPower,
+                        desktopId: paired.info.id,
+                        desktop: paired.info.name,
+                        canControl: paired.power,
                         canWake:
                             phoneHas(PhoneFeature.wakeDesktop) &&
-                            state.canWakeDesktop &&
-                            state.link != LinkState.connected,
+                            paired.canWake &&
+                            paired.link != LinkState.connected,
                       ),
                     ],
                     if (phoneHas(PhoneFeature.notifications)) ...[
@@ -270,21 +271,21 @@ Future<void> _sendLink(BuildContext context) async {
 /// The top of the phone's home: the twins' dots on the band, how far apart
 /// telling how the link is, and that said in a sentence.
 class _LinkBand extends StatelessWidget {
-  const _LinkBand({required this.state});
+  const _LinkBand({required this.paired});
 
-  final PhoneState state;
+  final PairedDesktop paired;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final desktop = state.desktop!;
-    final mark = markStateFor(state);
-    final lastConnected = state.lastConnectedMs == null
+    final desktop = paired.info;
+    final mark = markStateFor(paired);
+    final lastConnected = paired.lastConnectedMs == null
         ? null
-        : 'Last together ${timeAgo(DateTime.fromMillisecondsSinceEpoch(state.lastConnectedMs!))}.';
+        : 'Last together ${timeAgo(DateTime.fromMillisecondsSinceEpoch(paired.lastConnectedMs!))}.';
     // A refusal is no proof the desktop unpaired this phone (anyone on the
     // network can send one), so the pairing stays until the user forgets it.
-    final refused = state.link == LinkState.refused;
+    final refused = paired.link == LinkState.refused;
     final (title, detail) = switch (mark) {
       _ when refused => (
         '${desktop.name} didn’t accept this phone',
@@ -294,8 +295,8 @@ class _LinkBand extends StatelessWidget {
       TawamMarkState.connected => (
         'Together with ${desktop.name}',
         [
-          if (state.rttMs != null) '${state.rttMs} ms',
-          if (state.address != null) state.address!,
+          if (paired.rttMs != null) '${paired.rttMs} ms',
+          if (paired.address != null) paired.address!,
         ].join(' · '),
       ),
       TawamMarkState.offline => (
@@ -348,7 +349,7 @@ class _LinkBand extends StatelessWidget {
               key: const Key('forget-desktop'),
               icon: const Icon(Icons.link_off_rounded),
               label: Text('Forget ${desktop.name}'),
-              onPressed: () => _forget(context, desktop.name),
+              onPressed: () => _forget(context, desktop),
             ),
           ] else if (mark == TawamMarkState.offline) ...[
             const SizedBox(height: Space.s),
@@ -356,7 +357,7 @@ class _LinkBand extends StatelessWidget {
               key: const Key('open-diagnostics'),
               icon: const Icon(Icons.network_check_rounded),
               label: const Text('Why isn’t it connecting?'),
-              onPressed: () => openDiagnostics(context, desktop.name),
+              onPressed: () => openDiagnostics(context, desktop),
             ),
           ],
         ],
@@ -365,7 +366,8 @@ class _LinkBand extends StatelessWidget {
   }
 
   /// Asks, then forgets the desktop that didn't accept this phone.
-  Future<void> _forget(BuildContext context, String name) async {
+  Future<void> _forget(BuildContext context, DesktopInfo desktop) async {
+    final name = desktop.name;
     final yes = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -386,7 +388,7 @@ class _LinkBand extends StatelessWidget {
         ],
       ),
     );
-    if (yes == true) await unpair();
+    if (yes == true) await unpair(desktopId: desktop.id);
   }
 }
 

@@ -12,9 +12,11 @@ use tawam_core::clipboard::{Clip, Image};
 use tawam_core::files::{self, clean_path, unique_path};
 use tawam_core::transfer::LocalFile;
 
-use crate::phone_core::{self, ClipboardSend, FileEvent, LinkSend, TransferUpdate};
+use crate::phone_core::{
+    self, ClipboardSend, DesktopRef, FileEvent, IncomingLink, LinkSend, TransferUpdate,
+};
 
-use super::{catch, utf8};
+use super::{c_string, catch, utf8};
 
 /// Transfer progress: see `tawam_ios.h`.
 pub type TransferFn = unsafe extern "C" fn(
@@ -27,6 +29,8 @@ pub type TransferFn = unsafe extern "C" fn(
     done: u64,
     total: u64,
     detail: *const c_char,
+    desktop_id: *const c_char,
+    desktop_name: *const c_char,
 );
 
 /// A received file is ready to move: see `tawam_ios.h`.
@@ -35,6 +39,8 @@ pub type SavedFn = unsafe extern "C" fn(
     id: *const c_char,
     path: *const c_char,
     name: *const c_char,
+    desktop_id: *const c_char,
+    desktop_name: *const c_char,
 );
 
 /// Clipboard text from the desktop.
@@ -48,8 +54,13 @@ pub type ClipImageFn = unsafe extern "C" fn(
     len: usize,
 );
 
-/// A link from the desktop, already checked.
-pub type LinkFn = unsafe extern "C" fn(ctx: *mut std::ffi::c_void, url: *const c_char);
+/// A link from a desktop, already checked.
+pub type LinkFn = unsafe extern "C" fn(
+    ctx: *mut std::ffi::c_void,
+    url: *const c_char,
+    desktop_id: *const c_char,
+    desktop_name: *const c_char,
+);
 
 /// Callbacks Swift sets together; null function pointers are skipped.
 #[derive(Clone, Copy)]
@@ -77,15 +88,18 @@ pub extern "C" fn tawam_ios_rebind() {
 
 /// How often the desktop has answered: see [`phone_core::heard`].
 #[no_mangle]
-pub extern "C" fn tawam_ios_heard() -> u64 {
-    catch(0, phone_core::heard)
+pub unsafe extern "C" fn tawam_ios_heard(desktop_id: *const c_char) -> u64 {
+    catch(0, || {
+        utf8(desktop_id).map_or(0, |id| phone_core::heard(&id))
+    })
 }
 
-/// Sends files at `paths`, offered as `names`. Returns how many transfers
+/// Sends files at `paths` to the desktop `desktop_id`, offered as `names`. Returns how many transfers
 /// that made, or -1. The core opens the files again on resume, so they must
 /// stay until the transfer ends.
 #[no_mangle]
 pub unsafe extern "C" fn tawam_ios_send_files(
+    desktop_id: *const c_char,
     paths: *const *const c_char,
     names: *const *const c_char,
     n: usize,
@@ -94,6 +108,9 @@ pub unsafe extern "C" fn tawam_ios_send_files(
         if paths.is_null() || names.is_null() || n == 0 {
             return -1;
         }
+        let Some(desktop_id) = utf8(desktop_id) else {
+            return -1;
+        };
         let mut files = Vec::with_capacity(n);
         for i in 0..n {
             let Some(path) = utf8(*paths.add(i)) else {
@@ -107,7 +124,7 @@ pub unsafe extern "C" fn tawam_ios_send_files(
                 Err(_) => return -1,
             }
         }
-        match phone_core::get().and_then(|core| core.send_files(files)) {
+        match phone_core::get().and_then(|core| core.send_files(&desktop_id, files)) {
             Ok(count) => count as c_int,
             Err(_) => -1,
         }
@@ -163,16 +180,22 @@ pub unsafe extern "C" fn tawam_ios_send_clipboard_image(
     })
 }
 
-/// Shared or typed text: a web link opens on the desktop. Returns a
+/// Shared or typed text: a web link opens on the desktop `desktop_id`. Returns a
 /// [`LinkSend`] as an int; `NotALink` means send it as clipboard text.
 #[no_mangle]
-pub unsafe extern "C" fn tawam_ios_send_link(text: *const c_char) -> c_int {
+pub unsafe extern "C" fn tawam_ios_send_link(
+    desktop_id: *const c_char,
+    text: *const c_char,
+) -> c_int {
     catch(LinkSend::NotALink as c_int, || {
         let Some(text) = utf8(text) else {
             return LinkSend::NotALink as c_int;
         };
+        let Some(desktop_id) = utf8(desktop_id) else {
+            return LinkSend::NotPaired as c_int;
+        };
         match phone_core::get() {
-            Ok(core) => core.send_link(&text) as c_int,
+            Ok(core) => core.send_link(&desktop_id, &text) as c_int,
             Err(_) => LinkSend::NotPaired as c_int,
         }
     })
@@ -304,9 +327,12 @@ fn feature_loop(callbacks: Callbacks, generation: u64) {
         for event in phone_core::take_file_events() {
             match event {
                 FileEvent::Transfer(update) => call_transfer(callbacks, &update),
-                FileEvent::Saved { id, path, name } => {
-                    call_saved(callbacks, &id, &path.to_string_lossy(), &name);
-                }
+                FileEvent::Saved {
+                    id,
+                    desktop,
+                    path,
+                    name,
+                } => call_saved(callbacks, &id, &path.to_string_lossy(), &name, &desktop),
             }
         }
         let (n, clip) = clipboard.borrow_and_update().clone();
@@ -319,8 +345,8 @@ fn feature_loop(callbacks: Callbacks, generation: u64) {
             }
         }
         links.borrow_and_update();
-        for url in phone_core::take_links() {
-            call_link(callbacks, &url);
+        for link in phone_core::take_links() {
+            call_link(callbacks, &link);
         }
     }
 }
@@ -337,6 +363,7 @@ fn call_transfer(cb: Callbacks, t: &TransferUpdate) {
     let (Some(id), Some(state), Some(name), Some(detail)) = (id, state, name, detail) else {
         return;
     };
+    let (desktop_id, desktop_name) = (c_string(&t.desktop.id), c_string(&t.desktop.name));
     unsafe {
         f(
             cb.ctx as *mut std::ffi::c_void,
@@ -348,11 +375,13 @@ fn call_transfer(cb: Callbacks, t: &TransferUpdate) {
             t.done,
             t.total,
             detail.as_ptr(),
+            desktop_id.as_ptr(),
+            desktop_name.as_ptr(),
         )
     };
 }
 
-fn call_saved(cb: Callbacks, id: &str, path: &str, name: &str) {
+fn call_saved(cb: Callbacks, id: &str, path: &str, name: &str, desktop: &DesktopRef) {
     let Some(f) = cb.saved else {
         return;
     };
@@ -364,12 +393,15 @@ fn call_saved(cb: Callbacks, id: &str, path: &str, name: &str) {
     ) else {
         return;
     };
+    let (desktop_id, desktop_name) = (c_string(&desktop.id), c_string(&desktop.name));
     unsafe {
         f(
             cb.ctx as *mut std::ffi::c_void,
             id.as_ptr(),
             path.as_ptr(),
             name.as_ptr(),
+            desktop_id.as_ptr(),
+            desktop_name.as_ptr(),
         )
     };
 }
@@ -403,15 +435,23 @@ fn call_clip_image(cb: Callbacks, image: &Image) {
     };
 }
 
-fn call_link(cb: Callbacks, url: &str) {
+fn call_link(cb: Callbacks, link: &IncomingLink) {
     let Some(f) = cb.link else {
         return;
     };
     let _guard = FEATURE_LOCK.lock().expect("feature lock");
-    let Ok(url) = std::ffi::CString::new(url) else {
+    let Ok(url) = std::ffi::CString::new(link.url.as_str()) else {
         return;
     };
-    unsafe { f(cb.ctx as *mut std::ffi::c_void, url.as_ptr()) };
+    let (desktop_id, desktop_name) = (c_string(&link.desktop.id), c_string(&link.desktop.name));
+    unsafe {
+        f(
+            cb.ctx as *mut std::ffi::c_void,
+            url.as_ptr(),
+            desktop_id.as_ptr(),
+            desktop_name.as_ptr(),
+        )
+    };
 }
 
 /// Limits the share extension checks before it copies. Same as the core.

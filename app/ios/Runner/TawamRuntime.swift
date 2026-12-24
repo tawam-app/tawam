@@ -2,6 +2,32 @@ import Foundation
 import Network
 import UIKit
 
+/// A paired desktop, as the core lists them.
+struct PairedDesktop {
+  let id: String
+  let name: String
+  let connected: Bool
+
+  /// In the order they were paired.
+  static func all() -> [PairedDesktop] {
+    var found: [PairedDesktop] = []
+    withUnsafeMutablePointer(to: &found) { list in
+      _ = tawam_ios_desktops(list) { ctx, id, name, connected in
+        ctx?.assumingMemoryBound(to: [PairedDesktop].self).pointee.append(
+          PairedDesktop(
+            id: id.map { String(cString: $0) } ?? "",
+            name: name.map { String(cString: $0) } ?? "",
+            connected: connected))
+      }
+    }
+    return found
+  }
+
+  /// The first one's ID, which the app sends to while it knows only one;
+  /// empty with none paired, which the core refuses.
+  static var firstID: String { all().first?.id ?? "" }
+}
+
 /// Starts the Rust core once per process and keeps the objects the C ABI
 /// callbacks need. Swift talks to Rust here; Dart keeps using FRB.
 final class TawamRuntime {
@@ -13,10 +39,10 @@ final class TawamRuntime {
   private let deviceKey = DeviceKey()
   /// Whether the desktop is there now. On the main thread.
   fileprivate(set) var connected = false
-  /// `tawam_ios_heard` when the app last came to the front.
+  /// The first desktop's `tawam_ios_heard` when the app last came to the front.
   private var heardBefore: UInt64 = 0
   /// Connected, and proven since the app came to the front.
-  var desktopAnswered: Bool { connected && tawam_ios_heard() > heardBefore }
+  var desktopAnswered: Bool { connected && heard() > heardBefore }
   private var started = false
   private let paths = NWPathMonitor()
 
@@ -72,7 +98,7 @@ final class TawamRuntime {
     BonjourDiscovery.shared.refresh(now: true)
     tawam_ios_rebind()
     tawam_ios_nudge()
-    heardBefore = tawam_ios_heard()
+    heardBefore = heard()
     PhoneFiles.shared.drainShareQueue()
     drainOnceAnswered(tries: 30)
     PhoneClipboard.shared.applyPending()
@@ -89,6 +115,10 @@ final class TawamRuntime {
         self.drainOnceAnswered(tries: tries - 1)
       }
     }
+  }
+
+  private func heard() -> UInt64 {
+    PairedDesktop.firstID.withCString { tawam_ios_heard($0) }
   }
 
   private func excludeFromBackup(_ url: URL) {

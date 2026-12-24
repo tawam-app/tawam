@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/ui.dart';
@@ -285,12 +286,15 @@ class PhoneMediaCard extends StatefulWidget {
 }
 
 class _PhoneMediaCardState extends State<PhoneMediaCard> {
+  /// The desktop these switches are about.
+  final _desktop = firstDesktopId;
+
   bool? _share;
 
   @override
   void initState() {
     super.initState();
-    mediaShareEnabled().then(
+    mediaShareEnabled(desktopId: _desktop).then(
       (v) => mounted ? setState(() => _share = v) : null,
       onError: (Object _) {},
     );
@@ -299,7 +303,7 @@ class _PhoneMediaCardState extends State<PhoneMediaCard> {
   Future<void> _set(bool v) async {
     setState(() => _share = v);
     try {
-      await setMediaShareEnabled(enabled: v);
+      await setMediaShareEnabled(desktopId: _desktop, enabled: v);
     } on AnyhowException catch (e) {
       if (!mounted) return;
       setState(() => _share = !v);

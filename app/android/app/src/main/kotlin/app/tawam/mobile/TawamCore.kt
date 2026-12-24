@@ -56,9 +56,12 @@ object TawamCore {
     const val FACING_BACK = 1
     const val FACING_FRONT = 2
 
+    /** A paired desktop; [id] is its full device ID. */
+    class Desktop(val id: String, val name: String, val connected: Boolean)
+
     /** Called from a Rust thread, not on the main thread. */
     interface Listener {
-        /** On every state change. */
+        /** On every state change; speaks of the first paired desktop. */
         fun onState(link: Int, desktopName: String?)
 
         /** The desktop sent its clipboard; put it on the phone's. */
@@ -86,29 +89,31 @@ object TawamCore {
             done: Long,
             total: Long,
             detail: String,
+            desktopId: String,
+            desktopName: String,
         )
 
         /**
          * A received file is in, checked, at [path] in the app's private folder:
          * move it to Downloads as [name] ("Album/1.jpg" keeps its folder).
          */
-        fun onFileSaved(id: String, path: String, name: String)
+        fun onFileSaved(id: String, path: String, name: String, desktopId: String, desktopName: String)
 
         /** The desktop sent a link (http, https or mailto) or a number to call (tel) to show. */
-        fun onLink(url: String)
+        fun onLink(url: String, desktopId: String, desktopName: String)
 
         /**
          * Screen mirroring: [command] MIRROR_ASK (ask the user, then start, encoding
          * at most [maxSize] pixels on the longer side) or MIRROR_STOP.
          */
-        fun onMirror(command: Int, desktopName: String, maxSize: Int)
+        fun onMirror(command: Int, desktopName: String, maxSize: Int, desktopId: String)
 
         /**
          * The phone as a webcam: [command] CAMERA_ASK (ask the user, then start
          * camera [facing], FACING_*, encoding at most [maxSize] pixels on the
          * longer side), CAMERA_SWITCH (to camera [facing]) or CAMERA_STOP.
          */
-        fun onCamera(command: Int, desktopName: String, maxSize: Int, facing: Int)
+        fun onCamera(command: Int, desktopName: String, maxSize: Int, facing: Int, desktopId: String)
 
         /**
          * Input from the desktop's mirror window (ControlService.KIND_*): a pointer
@@ -181,7 +186,7 @@ object TawamCore {
      * The user shared [text]: if it's a web link the desktop opens it. 0 sent,
      * 1 queued, 2 not a link (send it as text), 3 not paired, 4 failed.
      */
-    @JvmStatic external fun sendLink(text: String): Int
+    @JvmStatic external fun sendLink(desktopId: String, text: String): Int
 
     /**
      * A notification was posted or updated. [actionIds] and [actionTitles] are
@@ -248,7 +253,7 @@ object TawamCore {
      * fds (open, seekable, detached) now belong to the core. Returns how many
      * transfers that made, or -1 (not paired, bad input).
      */
-    @JvmStatic external fun sendFiles(names: Array<String>, sizes: LongArray, fds: IntArray): Int
+    @JvmStatic external fun sendFiles(desktopId: String, names: Array<String>, sizes: LongArray, fds: IntArray): Int
 
     @JvmStatic external fun cancelTransfer(id: String)
 
@@ -351,6 +356,13 @@ object TawamCore {
 
     /** The backlight is at its lowest for the desktop ([dimmed]), or back. */
     @JvmStatic external fun controlDimmed(dimmed: Boolean)
+
+    /** The paired desktops, in the order they were paired. */
+    fun pairedDesktops(): List<Desktop> =
+        desktops().toList().chunked(3) { (id, name, connected) -> Desktop(id, name, connected == "1") }
+
+    /** ID, name and "1" if connected, for each paired desktop in turn. */
+    @JvmStatic private external fun desktops(): Array<String>
 
     /** Replaces the listener; it's called with the current state right away. Null removes it. */
     @JvmStatic external fun setListener(listener: Listener?)

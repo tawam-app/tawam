@@ -41,19 +41,21 @@ class TawamApp : Application() {
                 done: Long,
                 total: Long,
                 detail: String,
+                desktopId: String,
+                desktopName: String,
             ) = PhoneFiles.onTransfer(
                 this@TawamApp,
-                PhoneFiles.Transfer(id, incoming, state, name, files, done, total, detail),
+                PhoneFiles.Transfer(id, incoming, state, name, files, done, total, detail, desktopName),
             )
 
-            override fun onLink(url: String) {
-                main.post { PhoneLinks.onLink(this@TawamApp, url) }
+            override fun onLink(url: String, desktopId: String, desktopName: String) {
+                main.post { PhoneLinks.onLink(this@TawamApp, url, desktopName) }
             }
 
-            override fun onFileSaved(id: String, path: String, name: String) =
+            override fun onFileSaved(id: String, path: String, name: String, desktopId: String, desktopName: String) =
                 PhoneFiles.onFileSaved(this@TawamApp, id, path, name)
 
-            override fun onMirror(command: Int, desktopName: String, maxSize: Int) {
+            override fun onMirror(command: Int, desktopName: String, maxSize: Int, desktopId: String) {
                 main.post {
                     when (command) {
                         TawamCore.MIRROR_ASK -> ScreenMirror.onAsk(this@TawamApp, desktopName, maxSize)
@@ -62,7 +64,7 @@ class TawamApp : Application() {
                 }
             }
 
-            override fun onCamera(command: Int, desktopName: String, maxSize: Int, facing: Int) {
+            override fun onCamera(command: Int, desktopName: String, maxSize: Int, facing: Int, desktopId: String) {
                 main.post {
                     when (command) {
                         TawamCore.CAMERA_ASK -> PhoneCamera.onAsk(this@TawamApp, desktopName, maxSize, facing)

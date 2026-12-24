@@ -156,13 +156,17 @@ void main() {
     debugPhoneFeaturesReady = false;
     addTearDown(() => debugPhoneFeaturesReady = null);
     api.current = const PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      desktop: desktop,
-      link: LinkState.connected,
-      attempt: 0,
+      desktops: [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.connected,
+          attempt: 0,
+          power: false,
+          canWake: false,
+        ),
+      ],
     );
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     await tester.pumpAndSettle();
@@ -178,13 +182,17 @@ void main() {
     tester,
   ) async {
     api.current = const PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      desktop: desktop,
-      link: LinkState.connected,
-      attempt: 0,
+      desktops: [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.connected,
+          attempt: 0,
+          power: false,
+          canWake: false,
+        ),
+      ],
     );
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     await tester.pumpAndSettle();
@@ -196,12 +204,9 @@ void main() {
 
   testWidgets('follows the link from unpaired to connected', (tester) async {
     api.current = const PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      link: LinkState.idle,
-      attempt: 0,
+      desktops: [],
     );
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     expect(find.text('Not paired yet'), findsOneWidget);
@@ -210,13 +215,17 @@ void main() {
 
     api.emit(
       const PhoneState(
-        desktopPower: false,
-        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
-        desktop: desktop,
-        link: LinkState.searching,
-        attempt: 0,
+        desktops: [
+          PairedDesktop(
+            info: desktop,
+            link: LinkState.searching,
+            attempt: 0,
+            power: false,
+            canWake: false,
+          ),
+        ],
       ),
     );
     await tester.pump();
@@ -224,13 +233,17 @@ void main() {
 
     api.emit(
       const PhoneState(
-        desktopPower: false,
-        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
-        desktop: desktop,
-        link: LinkState.searching,
-        attempt: 5,
+        desktops: [
+          PairedDesktop(
+            info: desktop,
+            link: LinkState.searching,
+            attempt: 5,
+            power: false,
+            canWake: false,
+          ),
+        ],
       ),
     );
     await tester.pump();
@@ -238,15 +251,19 @@ void main() {
 
     api.emit(
       const PhoneState(
-        desktopPower: false,
-        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
-        desktop: desktop,
-        link: LinkState.connected,
-        attempt: 0,
-        address: '192.168.1.20:47120',
-        rttMs: 4,
+        desktops: [
+          PairedDesktop(
+            info: desktop,
+            link: LinkState.connected,
+            attempt: 0,
+            address: '192.168.1.20:47120',
+            rttMs: 4,
+            power: false,
+            canWake: false,
+          ),
+        ],
       ),
     );
     await tester.pump();
@@ -266,13 +283,17 @@ void main() {
     tester,
   ) async {
     api.current = const PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      desktop: desktop,
-      link: LinkState.refused,
-      attempt: 0,
+      desktops: [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.refused,
+          attempt: 0,
+          power: false,
+          canWake: false,
+        ),
+      ],
     );
     final unpairs = api.unpairs;
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
@@ -2028,22 +2049,19 @@ void main() {
   });
 
   group('phone first run', () {
-    const unpaired = PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
-      started: true,
-      deviceId: 'WXYZ',
-      link: LinkState.idle,
-      attempt: 0,
-    );
+    const unpaired = PhoneState(started: true, deviceId: 'WXYZ', desktops: []);
     const paired = PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      desktop: desktop,
-      link: LinkState.searching,
-      attempt: 0,
+      desktops: [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.searching,
+          attempt: 0,
+          power: false,
+          canWake: false,
+        ),
+      ],
     );
 
     testWidgets('pair, then only the steps Android still needs', (
@@ -2194,13 +2212,17 @@ void main() {
 
   testWidgets('phone settings hold the features and about', (tester) async {
     api.current = const PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      desktop: desktop,
-      link: LinkState.connected,
-      attempt: 0,
+      desktops: [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.connected,
+          attempt: 0,
+          power: false,
+          canWake: false,
+        ),
+      ],
     );
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     expect(find.byKey(const Key('clipboard-card')), findsNothing);
@@ -2366,7 +2388,10 @@ void main() {
       expect(find.byKey(const Key('phone-mirror')), findsOneWidget);
       expect(find.byKey(const Key('phone-sound')), findsOneWidget);
       expect(find.byKey(const Key('phone-control')), findsNothing);
-      expect(find.textContaining('asks first, and you say yes'), findsOneWidget);
+      expect(
+        find.textContaining('asks first, and you say yes'),
+        findsOneWidget,
+      );
       expect(find.textContaining('Never the microphone'), findsOneWidget);
       expect(find.textContaining('Android'), findsNothing);
       final tile = tester.widget<SwitchListTile>(
@@ -2527,12 +2552,9 @@ void main() {
     tester,
   ) async {
     api.current = const PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      link: LinkState.idle,
-      attempt: 0,
+      desktops: [],
     );
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     await tester.tap(find.byKey(const Key('pair')));
@@ -2591,12 +2613,9 @@ void main() {
 
   testWidgets('a typed address works when nothing is found', (tester) async {
     api.current = const PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      link: LinkState.idle,
-      attempt: 0,
+      desktops: [],
     );
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     await tester.tap(find.byKey(const Key('pair')));
@@ -2612,16 +2631,20 @@ void main() {
 
   testWidgets('offline shows when it was last connected', (tester) async {
     api.current = PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      desktop: desktop,
-      link: LinkState.searching,
-      attempt: 7,
-      lastConnectedMs: DateTime.now()
-          .subtract(const Duration(minutes: 5, seconds: 3))
-          .millisecondsSinceEpoch,
+      desktops: [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.searching,
+          attempt: 7,
+          lastConnectedMs: DateTime.now()
+              .subtract(const Duration(minutes: 5, seconds: 3))
+              .millisecondsSinceEpoch,
+          power: false,
+          canWake: false,
+        ),
+      ],
     );
     await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
     expect(find.text('Workstation is away'), findsOneWidget);
@@ -2730,13 +2753,17 @@ void main() {
 
   group('connection check', () {
     const offline = PhoneState(
-      desktopPower: false,
-      canWakeDesktop: false,
       started: true,
       deviceId: 'WXYZ',
-      desktop: desktop,
-      link: LinkState.searching,
-      attempt: 7,
+      desktops: [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.searching,
+          attempt: 7,
+          power: false,
+          canWake: false,
+        ),
+      ],
     );
 
     testWidgets('offline links to it; not found asks for the address', (
@@ -2814,13 +2841,17 @@ void main() {
 
     testWidgets('in settings while paired', (tester) async {
       api.current = const PhoneState(
-        desktopPower: false,
-        canWakeDesktop: false,
         started: true,
         deviceId: 'WXYZ',
-        desktop: desktop,
-        link: LinkState.connected,
-        attempt: 0,
+        desktops: [
+          PairedDesktop(
+            info: desktop,
+            link: LinkState.connected,
+            attempt: 0,
+            power: false,
+            canWake: false,
+          ),
+        ],
       );
       await tester.pumpWidget(const TawamApp(role: DeviceRole.phone));
       // Connected: no reason to ask on the home screen.
@@ -2972,11 +3003,13 @@ void main() {
           children: [
             DesktopPhoneControls(id: 'aa', controls: controls),
             DesktopPowerActions(
+              desktopId: 'ab',
               desktop: 'A desktop with a long name',
               canControl: true,
               canWake: false,
             ),
             DesktopPowerActions(
+              desktopId: 'ab',
               desktop: 'A desktop with a long name',
               canControl: false,
               canWake: true,
@@ -2992,6 +3025,7 @@ void main() {
       await pump(
         tester,
         const DesktopPowerActions(
+          desktopId: 'ab',
           desktop: 'Workstation',
           canControl: true,
           canWake: false,
@@ -3009,6 +3043,7 @@ void main() {
       await pump(
         tester,
         const DesktopPowerActions(
+          desktopId: 'ab',
           desktop: 'Workstation',
           canControl: false,
           canWake: true,

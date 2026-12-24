@@ -38,7 +38,7 @@ class PhoneSettingsPage extends StatelessWidget {
         initialData: phoneState(),
         builder: (context, snapshot) {
           final state = snapshot.requireData;
-          final desktop = state.desktop;
+          final desktop = state.desktops.firstOrNull?.info;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -81,9 +81,14 @@ class PhoneSettingsPage extends StatelessWidget {
                         title: 'Clipboard',
                         summary: 'Copy here, paste on your desktop',
                         page: () => ClipboardCard(
-                          load: clipboardSettings,
-                          save: (s) => setClipboardSettings(settings: s),
-                          changes: watchClipboardSettings(),
+                          load: () => clipboardSettings(desktopId: desktop.id),
+                          save: (s) => setClipboardSettings(
+                            desktopId: desktop.id,
+                            settings: s,
+                          ),
+                          changes: watchClipboardSettings(
+                            desktopId: desktop.id,
+                          ),
                           here: 'phone',
                           there: 'desktop',
                           hint: phoneOnIos
@@ -225,7 +230,7 @@ class _PairedDesktopPage extends StatelessWidget {
             subtitle: const Text(
               'Why isn’t it connecting? Find out what’s wrong',
             ),
-            onTap: () => openDiagnostics(context, desktop.name),
+            onTap: () => openDiagnostics(context, desktop),
           ),
           ListTile(
             key: const Key('unpair'),
@@ -245,7 +250,7 @@ class _PairedDesktopPage extends StatelessWidget {
   Future<void> _confirmUnpair(BuildContext context) async {
     final navigator = Navigator.of(context);
     if (!await confirmUnpair(context, desktop.name)) return;
-    await unpair();
+    await unpair(desktopId: desktop.id);
     // Nothing left on this page.
     navigator.pop();
   }

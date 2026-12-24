@@ -67,8 +67,12 @@ final class ScreenShare {
     start()
     var kind: Int32 = 0
     var text: UnsafeMutablePointer<CChar>?
+    var desktopID: UnsafeMutablePointer<CChar>?
     var size: UInt32 = 0
-    while tawam_ios_take_screen(&kind, &text, &size) {
+    while tawam_ios_take_screen(&kind, &text, &desktopID, &size) {
+      // One desktop's screen is all the app shows: which one doesn't matter yet.
+      if let desktopID { tawam_ios_free_string(desktopID) }
+      desktopID = nil
       var data: Data?
       if let text {
         data = Data(bytes: text, count: strlen(text))
