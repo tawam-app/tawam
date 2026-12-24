@@ -13,7 +13,7 @@
  *   the life of the process (seal/unseal, set at start).
  *
  * Threading
- * - start, nudge, is_paired, feed_desktop: any thread.
+ * - start, nudge, desktops, feed_desktop: any thread.
  * - seal/unseal: a core thread, possibly not the main thread. The Keychain
  *   is thread-safe.
  * - on_state: a core thread, not the main thread. Hop to the main queue
@@ -32,11 +32,9 @@
 extern "C" {
 #endif
 
-/* Link, as in phone_core's LinkState: 0 idle, 1 searching, 2 connected,
- * 3 refused. It speaks of the first paired desktop, and is called on any
- * change to any of them. `desktop_name` is borrowed for the call, or NULL if
- * unpaired. */
-typedef void (*tawam_ios_state_fn)(void *ctx, int32_t link, const char *desktop_name);
+/* The state of a desktop changed, or one was paired or unpaired: read them
+ * with tawam_ios_desktops. */
+typedef void (*tawam_ios_state_fn)(void *ctx);
 
 /* Seal or unseal the device key. 0 on success: *output is malloc'd,
  * *output_len its length. Else non-zero and *error a malloc'd C string.
@@ -58,19 +56,17 @@ void tawam_ios_free_string(char *s);
 /* The network or the app came back: retry now rather than after the backoff. */
 void tawam_ios_nudge(void);
 
-/* Whether a desktop is paired. False if the core isn't running. */
-bool tawam_ios_is_paired(void);
-
 /* A paired desktop: its ID (64 hex characters) and name, borrowed for the
- * call. */
+ * call, and its link, as in phone_core's LinkState: 0 idle, 1 searching,
+ * 2 connected, 3 refused. */
 typedef void (*tawam_ios_desktop_fn)(void *ctx, const char *id,
-                                     const char *name, bool connected);
+                                     const char *name, int32_t link);
 
 /* Calls `cb` once for each paired desktop, in the order they were paired,
  * before returning. Returns how many there are. */
 size_t tawam_ios_desktops(void *ctx, tawam_ios_desktop_fn cb);
 
-/* Calls `cb` with the current state and on every change, from a core thread.
+/* Calls `cb` once at first and on every change, from a core thread.
  * Replaces any earlier callback. NULL `cb` removes it. */
 void tawam_ios_set_state_callback(void *ctx, tawam_ios_state_fn cb);
 

@@ -37,7 +37,9 @@ private func onTransfer(
     files: Int(files),
     done: Int64(done),
     total: Int64(total),
-    detail: detail.map { String(cString: $0) } ?? ""
+    detail: detail.map { String(cString: $0) } ?? "",
+    desktopId: desktopId.map { String(cString: $0) } ?? "",
+    desktop: desktopName.map { String(cString: $0) } ?? ""
   )
   DispatchQueue.main.async {
     PhoneFiles.shared.onTransfer(update)
@@ -55,8 +57,11 @@ private func onSaved(
   let id = id.map { String(cString: $0) } ?? ""
   let path = path.map { String(cString: $0) } ?? ""
   let name = name.map { String(cString: $0) } ?? ""
+  let desktopId = desktopId.map { String(cString: $0) } ?? ""
+  let desktop = desktopName.map { String(cString: $0) } ?? ""
   DispatchQueue.main.async {
-    PhoneFiles.shared.onSaved(id: id, path: path, name: name)
+    PhoneFiles.shared.onSaved(
+      id: id, path: path, name: name, desktopId: desktopId, desktop: desktop)
   }
 }
 
@@ -92,7 +97,8 @@ private func onLink(
   desktopName: UnsafePointer<CChar>?
 ) {
   let url = url.map { String(cString: $0) } ?? ""
+  let desktop = desktopName.map { String(cString: $0) } ?? ""
   DispatchQueue.main.async {
-    PhoneLinks.shared.received(url)
+    PhoneLinks.shared.received(url, from: desktop)
   }
 }
