@@ -16,19 +16,40 @@ PROFILE=debug
 CARGO_FLAGS=""
 if [ "${CONFIGURATION:-Debug}" != "Debug" ]; then
   PROFILE=release
-  CARGO_FLAGS="--release"
+  CARGO_FLAGS="--release --locked"
 fi
-
-cd "$ROOT"
-# shellcheck disable=SC2086
-cargo build -p tawam-desktop --bin tawamd $CARGO_FLAGS
 
 APP="${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app"
 HELPER="${APP}/Contents/Helpers/TawamDaemon.app"
 MACOS="${HELPER}/Contents/MacOS"
 mkdir -p "$MACOS" "${APP}/Contents/Library/LaunchAgents"
 
-cp "${ROOT}/target/${PROFILE}/tawamd" "${MACOS}/tawamd"
+# One build per architecture the app is built for (both for a release, which
+# is universal), joined with lipo. Xcode's MACOSX_DEPLOYMENT_TARGET reaches
+# rustc too, so tawamd runs on the same macOS versions as the app.
+cd "$ROOT"
+BINS=""
+for arch in ${ARCHS:-$(uname -m)}; do
+  case "$arch" in
+    arm64) TRIPLE=aarch64-apple-darwin ;;
+    x86_64) TRIPLE=x86_64-apple-darwin ;;
+    *) echo "error: tawamd: no Rust target for $arch" >&2; exit 1 ;;
+  esac
+  if command -v rustup >/dev/null && ! rustup target list --installed | grep -qx "$TRIPLE"; then
+    rustup target add "$TRIPLE"
+  fi
+  # shellcheck disable=SC2086
+  cargo build -p tawam-desktop --bin tawamd --target "$TRIPLE" $CARGO_FLAGS
+  BINS="$BINS ${ROOT}/target/${TRIPLE}/${PROFILE}/tawamd"
+done
+
+# shellcheck disable=SC2086
+set -- $BINS
+if [ $# -eq 1 ]; then
+  cp "$1" "${MACOS}/tawamd"
+else
+  lipo -create "$@" -output "${MACOS}/tawamd"
+fi
 chmod 755 "${MACOS}/tawamd"
 
 cat > "${HELPER}/Contents/Info.plist" <<EOF

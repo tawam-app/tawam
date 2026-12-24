@@ -147,6 +147,15 @@ build:
 package-linux VERSION="":
     scripts/package-linux.sh {{VERSION}}
 
+# Universal macOS app zip in dist/, unsigned unless TAWAM_MACOS_SIGN_IDENTITY is set (docs/releasing.md)
+package-macos VERSION="":
+    scripts/package-macos.sh {{VERSION}}
+
+# Unsigned iPhone release build, checked as CI does: both extensions, entitlements, no debug sender
+build-ios:
+    cd {{app}} && flutter build ios --release --no-codesign
+    scripts/check-ios-build.sh
+
 # Sign a draft release's Android builds with the upload key, on this machine (docs/releasing.md)
 sign-release VERSION:
     scripts/sign-release.sh {{VERSION}}

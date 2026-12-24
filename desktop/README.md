@@ -207,7 +207,8 @@ A Flatpak build would use the Background portal instead.
 ## macOS (in progress)
 
 `flutter build macos` (in `app/`) builds `Tawam.app` and, through `app/macos/embed_tawamd.sh`,
-puts `tawamd` inside it as `Contents/Helpers/TawamDaemon.app` (bundle ID
+puts `tawamd` inside it, built for each chip the app is (both for a release), as
+`Contents/Helpers/TawamDaemon.app` (bundle ID
 `app.tawam.Desktop.Daemon`, no Dock icon). That bundle is what macOS knows Tawam's notifications
 by, and it runs AppKit on `tawamd`'s main thread for the menu bar icon (the tray's menu) and the
 file choosers, so all of them carry on when the window is closed or quit. The window starts it

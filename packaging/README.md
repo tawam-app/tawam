@@ -7,6 +7,8 @@
 - `windows/tawam.iss`: the Windows installer (Inno Setup), built by the release workflow. For one
   user with no administrator, or all users; offers autostart and phone numbers, and the Tawam camera
   for all users.
+- macOS has no files here: `scripts/package-macos.sh` (`just package-macos`) builds the universal
+  zip from `app/macos`, signed and notarised when given a Developer ID.
 - `flatpak/icons/`: the desktop app's icons (Linux ID `app.tawam.Desktop`). The Flathub manifest
   comes with Flatpak support in `tawamd` (the Background portal for starting at login).
 

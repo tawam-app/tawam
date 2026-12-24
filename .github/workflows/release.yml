@@ -1,8 +1,9 @@
 name: Release
 
 # Builds a release from a version tag and drafts a GitHub Release with the
-# Android builds (unsigned), the Linux archive, the Windows installer and their
-# checksums. The Android upload key never comes here: sign on your own machine
+# Android builds (unsigned), the Linux archive, the Windows installer, the Mac app
+# once it's signed and notarised (the macos job), and their checksums. The
+# Android upload key never comes here: sign on your own machine
 # with scripts/sign-release.sh, which swaps in the signed APK. Then check the
 # draft and publish it by hand. See docs/releasing.md.
 #
@@ -260,12 +261,91 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
 
+  # The Mac app, universal (Apple silicon and Intel), built by scripts/package-macos.sh.
+  # It goes on the release only signed with a Developer ID and notarised: until the
+  # repository variable MACOS_SIGNING_ENABLED is "true" it's built unsigned and kept on
+  # the run (artifact macos-unsigned) for testers, and a failure here doesn't stop the
+  # release. Signing needs the secrets MACOS_CERTIFICATE_P12 (the .p12, base64),
+  # MACOS_CERTIFICATE_PASSWORD, APPLE_NOTARY_KEY_P8 (an App Store Connect API key's .p8),
+  # APPLE_NOTARY_KEY_ID and APPLE_NOTARY_ISSUER_ID. See docs/releasing.md.
+  macos:
+    name: macOS app (universal)
+    # Apple silicon, Xcode 26.6 (github.com/actions/runner-images, images/macos).
+    runs-on: macos-26
+    timeout-minutes: 60
+    needs: version
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      # A keychain of its own for this run, deleted at the end. Nothing here is printed.
+      - name: Put the Developer ID and the notary key in a temporary keychain
+        if: vars.MACOS_SIGNING_ENABLED == 'true'
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -base64 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -f pkcs12 \
+            -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          identity="$(security find-identity -v -p codesigning "$keychain" |
+            awk '/Developer ID Application/ { print $2; exit }')"
+          if [ -z "$identity" ]; then
+            echo "::error::MACOS_CERTIFICATE_P12 has no Developer ID Application identity"
+            exit 1
+          fi
+          printf '%s' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool store-credentials tawam-notary --key "$RUNNER_TEMP/notary.p8" \
+            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" --keychain "$keychain" > /dev/null
+          rm -f "$RUNNER_TEMP/notary.p8"
+          {
+            echo "TAWAM_MACOS_SIGN_IDENTITY=$identity"
+            echo "TAWAM_NOTARY_PROFILE=tawam-notary"
+            echo "TAWAM_NOTARY_KEYCHAIN=$keychain"
+          } >> "$GITHUB_ENV"
+      - run: scripts/package-macos.sh "$VERSION"
+      - name: Delete the temporary keychain
+        if: always() && vars.MACOS_SIGNING_ENABLED == 'true'
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ vars.MACOS_SIGNING_ENABLED == 'true' && 'macos' || 'macos-unsigned' }}
+          path: dist/*.zip
+          if-no-files-found: error
+
   release:
     name: Draft the GitHub Release
-    # Only for tags: a run by hand is a dry run.
-    if: github.ref_type == 'tag'
+    # Only for tags: a run by hand is a dry run. The Mac job holds the release back only
+    # once its file is signed and meant to be on it.
+    if: >-
+      !cancelled() && github.ref_type == 'tag'
+      && needs.version.result == 'success' && needs.licenses.result == 'success'
+      && needs.android.result == 'success' && needs.linux.result == 'success'
+      && needs.windows.result == 'success'
+      && (needs.macos.result == 'success' || vars.MACOS_SIGNING_ENABLED != 'true')
     runs-on: ubuntu-latest
-    needs: [version, licenses, android, linux, windows]
+    needs: [version, licenses, android, linux, windows, macos]
     permissions:
       contents: write
     env:
@@ -282,6 +362,8 @@ jobs:
         run: |
           mkdir -p out
           cp artifacts/android/* artifacts/linux/*.tar.gz artifacts/windows/*.exe out/
+          # Only there when signed and notarised (the macos job).
+          if [ -d artifacts/macos ]; then cp artifacts/macos/*.zip out/; fi
           (cd out && sha256sum -- * > SHA256SUMS)
           cat out/SHA256SUMS
           # The release notes are the tag's message.

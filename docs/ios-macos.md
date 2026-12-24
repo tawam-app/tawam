@@ -85,6 +85,15 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
   `RunnerTests`. Linux, Windows and macOS show the screen of an iPhone that offers a helper. Not
   tried: a real iPhone (a real broadcast, the extension's memory with the hardware encoder, the
   lock screen, protected content), a desktop window showing it.
+- Phase 6, the part that needs no Apple account. CI has a `macos` job (Rust checks and tests on a
+  Mac, and the universal release build) and an `ios` job (clippy for the iPhone, `RunnerTests` on
+  an iPhone 17 simulator, an unsigned device build checked by `scripts/check-ios-build.sh`).
+  `scripts/package-macos.sh` makes the universal zip, signed and notarised only when given an
+  identity and a notary profile; the release workflow builds it and puts it on a release only
+  once signing is on. Tried on one Apple silicon Mac: the unsigned zip, both chips' `tawamd` from
+  it answering `get_state` (Intel under Rosetta), and a hardened-runtime `tawamd`. Not tried: a
+  real Developer ID, notarisation, an Intel Mac, the workflows on GitHub, TestFlight. What the
+  owner must do: [releasing.md](releasing.md#apple-what-the-owner-must-do).
 - Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
   ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
   for Keychain access again.
@@ -125,7 +134,9 @@ including an Android phone on the released 1.1.1. The webcam needs phase 4's Mac
 - An Apple Developer team ID, and a real iPhone.
 - Apple's approval for the multicast entitlement (Wake-on-LAN).
 - Every copyright holder's agreement to an App Store exception to the GPL, before any App Store release.
-- The maintainer's agreement: the README says Tawam stays on Android, Linux and Windows.
+- The maintainer's agreement: the README said Tawam stays on Android, Linux and Windows; it now
+  says iPhone and Mac versions are being built, not released.
+- The Apple accounts, IDs and certificates, in order: [releasing.md](releasing.md#apple-what-the-owner-must-do).
 
 ## Decisions
 

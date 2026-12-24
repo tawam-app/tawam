@@ -24,6 +24,7 @@ targets = [
     "x86_64-pc-windows-msvc",
     "aarch64-apple-ios",
     "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
 ]
 ignore-dev-dependencies = true
 # Tawam's own crates (publish = false) are GPL-3.0-or-later, in LICENSE.

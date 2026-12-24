@@ -25,7 +25,20 @@ account and no cloud. It's free and open source.
   and brightness from the desktop.
 - **Desktop power** from the phone: lock, sleep and wake.
 
-Tawam stays on these platforms: Android, Linux and Windows.
+Releases are for Android, Linux and Windows. An iPhone app and a Mac version are being built,
+but aren't released.
+
+## Platforms
+
+| Platform | State | What works, and where it was tried |
+| --- | --- | --- |
+| Android 8 or newer | released | everything above |
+| Linux (GNOME, KDE Plasma) | released | everything above |
+| Windows 10 or 11 | released, preview | everything above |
+| macOS 13 or newer, Apple silicon and Intel | in development | Tried with a headless test phone and the iPhone simulator: pairing, files, the phone's notifications in Notification Center, its screen with sound and control and its camera in a window. Built but not tried yet: notification buttons and replies, the menu bar's entries, the phone's players in Now Playing, and anything with a real Android phone. No camera for other apps, no Do Not Disturb sync, and the Mac's own players can't be seen. Starting at login needs a signed build. The Intel build was only run under Rosetta |
+| iPhone, iOS 15 or newer | in development | Pairing, files and links both ways, the share sheet, clipboard (pasted by hand: iOS has no background clipboard), battery, Find my phone, flashlight, brightness, calls, the desktop's power, the camera as a webcam and the screen with its sound (the user starts it each time). Notifications without typed replies and media through Bluetooth are planned. **Not tried on a real iPhone yet**, only the simulator. iOS stops the app soon after it leaves the screen, so most of this needs Tawam open. Ringer, volume and Do Not Disturb sync aren't possible |
+
+The details and the plan are in [docs/ios-macos.md](docs/ios-macos.md).
 
 ## Installing
 
@@ -97,18 +110,36 @@ camera once with `regsvr32`, as an administrator. The installer is built from
 `packaging/windows/tawam.iss` with Inno Setup; the release workflow does this. See the Windows
 section of [docs/architecture.md](docs/architecture.md).
 
+### macOS and iPhone
+
+On a Mac with Xcode 26 and CocoaPods, as well as Flutter and Rust. The Rust targets for both
+Mac chips and for the iPhone are added by the build if they're missing. From `app/`:
+
+```bash
+flutter build macos --debug   # Tawam.app, with tawamd inside it, for this Mac's chip
+flutter run -d "iPhone 17"    # the iPhone app in the simulator
+```
+
+`just package-macos` builds the universal Mac app (Apple silicon and Intel) and zips it in
+`dist/`. Without a Developer ID it's unsigned, and macOS won't open it until you allow it in
+System Settings → Privacy & Security. `just build-ios` builds the iPhone app for a device,
+unsigned, and checks it as CI does. Running it on an iPhone needs an Apple Developer team: see
+[docs/releasing.md](docs/releasing.md#apple-what-the-owner-must-do).
+
 ## Repository layout
 
 | Path | What lives there |
 | --- | --- |
 | `core/` | `tawam-core`: Rust protocol, crypto, transport and discovery. Pure Rust, no Flutter |
-| `app/` | Flutter app for Android, Linux and Windows |
+| `app/` | Flutter app for Android, Linux and Windows; iPhone and macOS in development |
 | `app/rust/` | `tawam_bridge`: thin Rust API exposed to Dart via flutter_rust_bridge |
 | `app/rust_builder/` | Cargokit glue that builds the Rust crate inside the Flutter build |
 | `app/android/` | Kotlin platform code (screen capture, notifications, camera, services) |
-| `desktop/` | `tawamd`, the desktop daemon (crate `tawam-desktop`): Linux integrations (portals, D-Bus, GStreamer) and, in `desktop/src/windows/`, Windows ones |
+| `app/ios/`, `app/broadcast/` | Swift platform code, the share and broadcast extensions, and the broadcast extension's Rust |
+| `app/macos/` | The Mac window's Swift code; `embed_tawamd.sh` puts `tawamd` inside `Tawam.app` |
+| `desktop/` | `tawamd`, the desktop daemon (crate `tawam-desktop`): Linux integrations (portals, D-Bus, GStreamer) and, in `desktop/src/windows/` and `desktop/src/macos/`, Windows and Mac ones |
 | `proto/` | Wire-protocol message definitions |
-| `packaging/` | Linux and Windows installers, F-Droid metadata, icons; [store texts](fastlane/metadata/android/) in `fastlane/` |
+| `packaging/` | Linux and Windows installers, F-Droid metadata, icons; [store texts](fastlane/metadata/android/) in `fastlane/`. The Mac zip is built by `scripts/package-macos.sh` |
 | `docs/` | Architecture, protocol, security, feature designs and [releasing](docs/releasing.md) |
 | `fuzz/` | Fuzz targets for the parsers |
 | `site/` | The tawam.app website |

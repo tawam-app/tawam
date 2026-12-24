@@ -27,7 +27,9 @@ Files we don't build ourselves ship as their authors made them, without our sign
 `flutter_windows.dll` and Flutter plugin DLLs, for example.
 
 Android builds are signed with Tawam's own key, on the maintainer's machine, never in CI. Linux
-archives are not signed; check them against `SHA256SUMS`. See [releasing.md](releasing.md).
+archives are not signed; check them against `SHA256SUMS`. Mac builds aren't released yet; when
+they are, they'll be signed with the project's own Apple Developer ID and notarised by Apple,
+not through SignPath. See [releasing.md](releasing.md).
 
 ## Team roles
 

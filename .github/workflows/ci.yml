@@ -135,3 +135,80 @@ jobs:
         with:
           name: tawam-debug-apk
           path: app/build/app/outputs/flutter-apk/app-debug.apk
+
+  # The Mac jobs: a macOS runner's minute costs ten Linux minutes on a private repository.
+  # macos-26 is GitHub's Apple silicon image with Xcode 26.6 as its default, the version
+  # these were tried with (github.com/actions/runner-images, images/macos).
+  macos:
+    name: macOS checks + universal release build
+    runs-on: macos-26
+    timeout-minutes: 60
+    needs: checks
+    if: github.event_name != 'push'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: "1.99.1"
+          components: rustfmt, clippy
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      # tawamd's macOS code (desktop/src/macos/) and the bridge's only build here.
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      # What a release ships, unsigned: both slices of every executable and the embedded
+      # tawamd checked. Release, not debug: only it builds x86_64.
+      - run: scripts/package-macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tawam-macos-unsigned
+          path: dist/*.zip
+
+  ios:
+    name: iPhone checks, RunnerTests + unsigned release build
+    runs-on: macos-26
+    timeout-minutes: 60
+    needs: checks
+    if: github.event_name != 'push'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - run: sudo xcode-select -s /Applications/Xcode_26.6.app
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: "1.99.1"
+          components: clippy
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      # The iPhone-only code (app/rust/src/ios/, app/broadcast) isn't built anywhere else.
+      - run: cargo clippy -p tawam_bridge -p tawam_broadcast --target aarch64-apple-ios --all-targets -- -D warnings
+      # Generated.xcconfig and the Pods, without building: xcodebuild builds for the test.
+      - run: cd app && flutter build ios --config-only --simulator --debug
+      # One booted simulator, no parallel clones: a clone being set up can refuse to start
+      # the test host ("Application failed preflight checks").
+      - name: RunnerTests on an iPhone 17 simulator (iOS 26.5)
+        working-directory: app/ios
+        run: |
+          sim="$(xcrun simctl list devices available -j |
+            jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-26-5"][]? | select(.name == "iPhone 17") | .udid' | head -1)"
+          if [ -z "$sim" ]; then
+            echo "::error::No iPhone 17 simulator with iOS 26.5 on this image"
+            exit 1
+          fi
+          xcrun simctl bootstatus "$sim" -b
+          xcodebuild test -workspace Runner.xcworkspace -scheme Runner -configuration Debug \
+            -destination "id=$sim" -only-testing:RunnerTests -parallel-testing-enabled NO
+      - run: cd app && flutter build ios --release --no-codesign
+      # Both extensions there, their entitlements files, no debug screen sender in the app.
+      - run: scripts/check-ios-build.sh
