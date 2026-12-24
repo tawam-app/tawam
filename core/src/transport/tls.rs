@@ -194,6 +194,11 @@ pub fn server_config(
     // No 0-RTT: data before the handshake ends would come before the
     // client's certificate is checked, and could be replayed.
     config.max_early_data_size = 0;
+    // No resumption: a resumed session skips the client certificate verifier,
+    // so a phone since unpaired, or a stranger from an earlier pairing, would
+    // get past `policy`.
+    config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+    config.send_tls13_tickets = 0;
     Ok(config)
 }
 

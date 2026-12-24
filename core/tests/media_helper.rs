@@ -965,3 +965,88 @@ async fn an_old_desktop_never_grants_and_never_speaks_the_helpers_protocol() {
             .is_err()
     );
 }
+
+/// Every connection is checked against who may connect now: TLS has no saved
+/// session to go on, which would skip that check.
+#[tokio::test]
+async fn a_saved_tls_session_lets_nobody_in() {
+    let pair = Pair::new().await;
+    let stranger = DeviceIdentity::generate().unwrap();
+    let tls = tls::client_config(&stranger, ServerPin::Device(pair.desktop_id)).unwrap();
+    let quic = quinn::crypto::rustls::QuicClientConfig::try_from(tls).unwrap();
+    let mut endpoint = quinn::Endpoint::client(SocketAddr::new(LOCALHOST, 0)).unwrap();
+    // One config, so its session cache is shared by both connections.
+    endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(quic)));
+    let _code = pair.desktop.open_code_pairing();
+    let first = endpoint.connect(pair.addr, "tawam").unwrap().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(first.close_reason().is_none(), "heard out while pairing");
+    first.close(0u32.into(), b"");
+    pair.desktop.close_pairing();
+    if let Ok(second) = endpoint.connect(pair.addr, "tawam").unwrap().await {
+        let closed = tokio::time::timeout(Duration::from_secs(2), second.closed()).await;
+        assert!(
+            matches!(closed, Ok(quinn::ConnectionError::ConnectionClosed(_))),
+            "TLS didn't refuse it: {closed:?}"
+        );
+    }
+}
+
+/// A helper that takes nothing in can't hold off the end.
+#[tokio::test]
+async fn a_helper_that_reads_nothing_is_dropped() {
+    let mut pair = Pair::new().await;
+    let (session_id, helper) = pair.granted().await;
+    let tls = tls::helper_client_config(&helper, pair.desktop_id).unwrap();
+    let quic = quinn::crypto::rustls::QuicClientConfig::try_from(tls).unwrap();
+    let mut client = quinn::ClientConfig::new(Arc::new(quic));
+    let mut transport = quinn::TransportConfig::default();
+    transport.stream_receive_window(256u32.into());
+    client.transport_config(Arc::new(transport));
+    let mut endpoint = quinn::Endpoint::client(SocketAddr::new(LOCALHOST, 0)).unwrap();
+    endpoint.set_default_client_config(client);
+    let connection = endpoint.connect(pair.addr, "tawam").unwrap().await.unwrap();
+    let (mut send, _recv) = connection.open_bi().await.unwrap();
+    let info = v1::MediaInfo {
+        session_id,
+        ..Default::default()
+    };
+    write(&mut send, Body::MediaInfo(info)).await;
+    let (controls, mut events) = pair.admitted().await.start();
+    for _ in 0..100 {
+        controls.control(v1::MediaControl {
+            request_keyframe: true,
+            ..Default::default()
+        });
+    }
+    controls.stop(v1::MediaStopReason::User);
+    let end = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(HelperEvent::Ended(end)) = events.recv().await {
+                return end;
+            }
+        }
+    });
+    assert_eq!(end.await.expect("let go of"), HelperEnd::Lost);
+}
+
+/// Whatever comes first, a helper never outlives its session.
+#[tokio::test(flavor = "multi_thread")]
+async fn stopping_while_a_helper_connects_always_ends_it() {
+    let mut pair = Pair::new().await;
+    for i in 0..60 {
+        let (session_id, helper) = pair.granted().await;
+        let (desktop, addr, id) = (pair.desktop_id, pair.addr, session_id.clone());
+        let connecting = tokio::spawn(async move { connect_to(&helper, desktop, addr, &id).await });
+        tokio::time::sleep(Duration::from_micros(i * 100)).await;
+        pair.stop(&session_id);
+        if let Ok(link) = connecting.await.unwrap() {
+            let closed = tokio::time::timeout(Duration::from_secs(2), async {
+                while !link.is_closed() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+            closed.await.expect("closed with its session");
+        }
+    }
+}

@@ -48,6 +48,8 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
   in pairing mode (time-limited, user-initiated), and a helper key with a grant waiting (below).
 - **No 0-RTT.** The desktop accepts no early data and the phone and helper never send it, so
   nothing can be replayed before the handshake ends.
+- **No resumption.** The desktop saves no TLS sessions: a resumed one would skip the check of the
+  client certificate, so a phone since unpaired could get past it. Every connection is checked anew.
 
 ### Helper connections
 
