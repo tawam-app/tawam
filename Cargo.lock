@@ -2359,9 +2359,19 @@ dependencies = [
  "tawam-core",
  "tawam-desktop",
  "tawam-winres",
+ "tawam_broadcast",
  "tempfile",
  "tokio",
  "zbus",
+]
+
+[[package]]
+name = "tawam_broadcast"
+version = "0.1.0"
+dependencies = [
+ "tawam-core",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

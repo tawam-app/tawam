@@ -276,5 +276,6 @@ func tawamOnCommands(ctx: UnsafeMutableRawPointer?) {
   DispatchQueue.main.async {
     PhoneControls.shared.drain()
     PhoneCamera.shared.drain()
+    ScreenShare.shared.drain()
   }
 }

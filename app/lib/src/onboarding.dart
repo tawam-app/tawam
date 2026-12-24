@@ -629,8 +629,10 @@ class _FeaturesState extends State<_Features> {
           SwitchListTile(
             key: const Key('onboarding-screen'),
             title: const Text('Let your desktop show this screen'),
-            subtitle: const Text(
-              'Android asks you each time your desktop wants it',
+            subtitle: Text(
+              phoneOnIos
+                  ? 'You say yes here each time your desktop wants it'
+                  : 'Android asks you each time your desktop wants it',
             ),
             value: _screen ?? false,
             onChanged: _screen == null

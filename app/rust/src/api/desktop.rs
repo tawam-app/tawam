@@ -1373,6 +1373,32 @@ mod daemon {
         }
     }
 
+    /// Whether a phone can show its screen: an iPhone's comes only over a
+    /// helper connection.
+    fn can_mirror(caps: &[String], platform: &str) -> bool {
+        use tawam_core::capabilities::{MIRROR, MIRROR_HELPER};
+        phone_does(caps, platform, MIRROR)
+            && (platform != "ios" || phone_does(caps, platform, MIRROR_HELPER))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use tawam_core::{capabilities as cap, Platform};
+
+        #[test]
+        fn the_screen_is_offered_for_a_capable_iphone_only() {
+            let names = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            assert!(can_mirror(&cap::ios(), "ios"));
+            assert!(!can_mirror(&names(&[cap::MARKER, cap::MIRROR]), "ios"));
+            assert!(!can_mirror(&names(&[cap::MARKER, cap::WEBCAM]), "ios"));
+            // Away, an iPhone says nothing; older Androids said nothing ever.
+            assert!(!can_mirror(&[], "ios"));
+            assert!(can_mirror(&[], "android"));
+            assert!(can_mirror(&cap::current(Platform::Android), "android"));
+        }
+    }
+
     /// `caps` are the devices' capabilities, in order.
     fn desktop_state(state: State, caps: &[Vec<String>]) -> DesktopState {
         use tawam_core::capabilities as cap;
@@ -1387,7 +1413,7 @@ mod daemon {
                 .into_iter()
                 .zip(caps)
                 .map(|(d, caps)| PairedPhone {
-                    can_mirror: phone_does(caps, &d.platform, cap::MIRROR),
+                    can_mirror: can_mirror(caps, &d.platform),
                     can_webcam: phone_does(caps, &d.platform, cap::WEBCAM),
                     id: d.id,
                     short_id: d.short_id,

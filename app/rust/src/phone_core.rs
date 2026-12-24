@@ -54,6 +54,7 @@ mod controls;
 mod media;
 mod mirror;
 mod power;
+mod screen;
 // Only the phone shims pull these commands.
 #[cfg_attr(not(target_os = "android"), allow(unused_imports))]
 pub use camera::{take_camera_commands, CameraCommand};
@@ -71,6 +72,8 @@ pub use mirror::{
     set_control_service, set_dimmed, subscribe_mirror, take_mirror_commands, take_mirror_input,
     FrameAnswer, MirrorCommand, MirrorInput,
 };
+#[cfg_attr(not(target_os = "ios"), allow(unused_imports))]
+pub use screen::{take_screen_commands, ScreenCommand};
 
 /// How long the pairing screen keeps looking for desktops.
 const BROWSE_FOR: Duration = Duration::from_secs(180);
@@ -235,6 +238,10 @@ pub struct PhoneCore {
     mirror: Mutex<Option<mirror::MirrorSession>>,
     /// The camera sent to the desktop, while asked for or running.
     camera: Mutex<Option<camera::CameraSession>>,
+    /// An iPhone sends its screen from a broadcast extension, over a helper
+    /// connection, not on this link.
+    helper_screen: bool,
+    screen: Mutex<screen::HelperScreen>,
     /// Calls and players, both ways.
     media: Mutex<media::PhoneMedia>,
 }
@@ -424,6 +431,8 @@ impl PhoneCore {
             transfers: Mutex::new(BTreeMap::new()),
             mirror: Mutex::new(None),
             camera: Mutex::new(None),
+            helper_screen: platform == Platform::Ios,
+            screen: Mutex::new(screen::HelperScreen::default()),
             media: Mutex::new(media::PhoneMedia::default()),
         })
     }
@@ -1309,7 +1318,8 @@ impl PhoneCore {
                             body @ (Body::MediaStart(_)
                             | Body::MediaStop(_)
                             | Body::MediaControl(_)
-                            | Body::MediaInput(_)),
+                            | Body::MediaInput(_)
+                            | Body::MediaHelperReady(_)),
                         ) => self.mirror_message(&body),
                         Some(body) if is_file_message(&body) => files.message(body),
                         Some(body) => self.notification_command(&body),
@@ -1414,6 +1424,7 @@ impl PhoneCore {
                     *last_connected = Some(unix_ms());
                     self.log(format!("lost connection to {name}"));
                     self.mirror_link_lost();
+                    self.screen_link_lost();
                     self.media_disconnected();
                 } else if attempt > 0 && attempt % LOG_EVERY_ATTEMPTS == 0 {
                     self.log(format!("still looking for {name} (attempt {attempt})"));
@@ -1455,6 +1466,7 @@ impl PhoneCore {
                 drop(writing);
                 *self.notifications.lock().expect("lock") = Forwarder::default();
                 self.mirror_link_lost();
+                self.screen_unpaired();
                 self.media_disconnected();
                 link.take();
                 self.forget_sends();
@@ -1463,6 +1475,7 @@ impl PhoneCore {
             }
             LinkStatus::Stopped => {
                 self.mirror_link_lost();
+                self.screen_unpaired();
                 self.media_disconnected();
                 link.take();
                 state.desktop = None;

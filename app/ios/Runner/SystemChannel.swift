@@ -74,6 +74,8 @@ enum SystemChannel {
     #if DEBUG
       case "debugCamera":
         debugCamera(call.arguments, result: result)
+      case "debugScreen":
+        debugScreen(call.arguments, result: result)
     #endif
     // Not built on iPhone yet, or Android-only: succeed with nothing.
     case "requestNotificationPermission",
@@ -111,6 +113,20 @@ enum SystemChannel {
       if let pattern = args["pattern"] as? Bool { camera.debugPattern = pattern }
       if args["stop"] as? Bool == true { camera.stop(reason: PhoneCamera.stopUser) }
       result(camera.debugState())
+    }
+
+    /// For integration tests: answers the screen's question (or lets the
+    /// real one show, with `ask`), sends a drawn screen through the
+    /// broadcast extension's code, stops as the user stopping the broadcast
+    /// does; returns where it stands.
+    private static func debugScreen(_ arguments: Any?, result: @escaping FlutterResult) {
+      let args = arguments as? [String: Any] ?? [:]
+      let screen = ScreenShare.shared
+      if let answer = args["answer"] as? Bool { screen.debugAnswer = answer }
+      if args["ask"] as? Bool == true { screen.debugAnswer = nil }
+      if let pattern = args["pattern"] as? Bool { screen.debugPattern = pattern }
+      if args["stop"] as? Bool == true { screen.stop(reason: ScreenShare.stopUser) }
+      result(screen.debugState())
     }
   #endif
 

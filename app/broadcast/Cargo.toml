@@ -1,0 +1,20 @@
+[package]
+name = "tawam_broadcast"
+version = "0.1.0"
+description = "The iPhone broadcast extension's link to the desktop: one helper connection"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+# The extension links the static library; the bridge links the rlib into
+# debug builds of the app, for the end-to-end test (scripts/ios-screen-e2e.py).
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+tawam-core = { path = "../../core" }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

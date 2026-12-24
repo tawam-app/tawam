@@ -16,7 +16,8 @@ import 'package:tawam/src/rust/api/desktop.dart';
 /// windows/runner/mirror.cpp, macos/Runner/MirrorChannel.swift).
 /// Closing the window ends it. When the phone allows control, the mouse
 /// taps and swipes on it (right click is Back, middle click Home), the
-/// keyboard types into it, and a bar has its buttons.
+/// keyboard types into it, and a bar has its buttons. An iPhone never
+/// allows it: its window only shows the screen.
 class MirrorWindow extends StatefulWidget {
   const MirrorWindow({
     super.key,
@@ -64,6 +65,9 @@ class _MirrorWindowState extends State<MirrorWindow> {
   StreamSubscription<DesktopState>? _states;
   late final AppLifecycleListener _lifecycle;
   String _phone = 'your phone';
+
+  /// The phone is an iPhone: it asks in Tawam, and starts a broadcast.
+  var _iphone = false;
   MirrorState? _mirror;
 
   /// The decoder's texture, once started.
@@ -119,7 +123,10 @@ class _MirrorWindowState extends State<MirrorWindow> {
     final phone = state.phones.where((p) => p.id == widget.id).firstOrNull;
     final mirror = state.mirror.phoneId == widget.id ? state.mirror : null;
     setState(() {
-      if (phone != null) _phone = phone.name;
+      if (phone != null) {
+        _phone = phone.name;
+        _iphone = phone.platform == 'ios';
+      }
       _mirror = mirror;
     });
   }
@@ -568,6 +575,11 @@ class _MirrorWindowState extends State<MirrorWindow> {
       _ when error != null => ('Can’t show the screen', error, true),
       'stopped' => ('Screen sharing stopped', _mirror?.detail, true),
       'running' => ('Waiting for the picture…', null, false),
+      'asking' when _iphone => (
+        'Accept on $_phone',
+        'Open Tawam on your iPhone, tap “Continue”, then “Start Broadcast”.',
+        false,
+      ),
       'asking' => (
         'Accept on $_phone',
         'Tap “Show screen” in the notification on your phone, then let '

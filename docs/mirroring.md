@@ -224,6 +224,17 @@ journal are flushed about once a second; if `tawamd` dies, it rebuilds the index
 when it next starts, keeping the frames that reached the disk, and says so. The sound, when it's coming, goes in the same file as
 a second track; silencing it in the window doesn't silence the recording.
 
+## An iPhone
+
+An iPhone shows its screen too, with what apps play, but can't be controlled: its window has no
+bar and takes no taps or typing. The window says "Open Tawam on your iPhone, tap “Continue”, then
+“Start Broadcast”." Tawam must be open on the phone when the desktop asks; it asks "Show this
+iPhone’s screen on Workstation?", then shows iOS's broadcast button with the time left to start.
+The screen keeps going after the user leaves Tawam, until it's stopped from the desktop, the red
+time at the top of the phone's screen or Control Center. It comes from a broadcast extension over
+a connection of its own ([protocol.md](protocol.md#helper-connections),
+[ios-macos.md](ios-macos.md), decision 9).
+
 ## Known limits
 
 - H.264 only, no H.265. On a network too slow for the video, up to about 1 MB (a second) can wait
@@ -233,7 +244,8 @@ a second track; silencing it in the window doesn't silence the recording.
   rights. On Windows up to about 160 ms of sound can queue, on macOS about 107 ms.
 - A still screen's keyframe can be up to about a second old, so a recording's sound may start that
   much after its picture.
-- The desktop asks; the phone can't start it from its side.
+- The desktop asks; the phone can't start it from its side. A broadcast started from an iPhone's
+  Control Center, not from Tawam, ends at once.
 - Control has no raw key events (keyboard shortcuts, games) and no two-finger gestures (pinch).
 
 ## Testing without a phone

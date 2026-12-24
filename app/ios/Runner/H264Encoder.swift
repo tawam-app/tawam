@@ -100,9 +100,10 @@ struct EncodedUnit {
   let height: UInt32
 }
 
-/// A hardware H.264 encoder for the camera, as Android's VideoEncoder.kt:
-/// no frames out of order, a keyframe every 10 s or when asked, the config
-/// before the first frame and whenever it changes. Each unit goes to `send`
+/// A hardware H.264 encoder for the camera and the screen, as Android's
+/// VideoEncoder.kt: no frames out of order, a keyframe every 10 s or when
+/// asked, the config before the first frame and whenever it changes. Frames
+/// of another size are scaled to the encoder's. Each unit goes to `send`
 /// on VideoToolbox's thread; its answer is the core's (0 go on, 1 keyframe,
 /// 2 stop, plus 256 times the percentage of the full bitrate). At most a few
 /// frames wait in the encoder: newer ones are dropped meanwhile.
@@ -211,6 +212,13 @@ final class H264Encoder {
       if key { wantKey = true }
       lock.unlock()
     }
+  }
+
+  /// Makes the next frame a keyframe. Any thread.
+  func requestKeyframe() {
+    lock.lock()
+    wantKey = true
+    lock.unlock()
   }
 
   /// Stops encoding; units still on their way are dropped. Any thread but

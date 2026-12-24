@@ -1608,6 +1608,68 @@ void main() {
       await states.close();
     });
 
+    testWidgets('an iPhone\'s mirror window only shows its screen', (
+      tester,
+    ) async {
+      const channel = MethodChannel('tawam/mirror');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'start' ? 5 : null,
+      );
+      const iphone = PairedPhone(
+        canMirror: true,
+        canWebcam: true,
+        charging: false,
+        id: 'aa',
+        shortId: 'PHON-EIDA-BCDE-FGHI',
+        name: 'iPhone',
+        platform: 'ios',
+        confirmed: true,
+        connected: true,
+      );
+      final states = StreamController<DesktopState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MirrorWindow(
+            id: 'aa',
+            states: states.stream,
+            start: (id) async => 40,
+            stop: () async {},
+          ),
+        ),
+      );
+      states.add(
+        desktopState(phones: const [iphone], mirror: mirror('asking')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Accept on iPhone'), findsOneWidget);
+      expect(find.textContaining('“Start Broadcast”'), findsOneWidget);
+      expect(find.textContaining('notification'), findsNothing);
+
+      states.add(
+        desktopState(phones: const [iphone], mirror: mirror('running')),
+      );
+      await tester.pumpAndSettle();
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        'tawam/mirror',
+        const StandardMethodCodec().encodeMethodCall(
+          const MethodCall('size', [880, 1920]),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Texture), findsOneWidget);
+      // No bar, no hint about tapping or typing.
+      expect(find.byKey(const Key('mirror-control-hint')), findsNothing);
+      expect(find.byKey(const Key('mirror-dim')), findsNothing);
+      expect(find.byType(IconButton), findsNothing);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      );
+      await states.close();
+    });
+
     testWidgets('a mirror window plays the sound, or says why it can\'t', (
       tester,
     ) async {
@@ -2285,10 +2347,14 @@ void main() {
       expect(find.byKey(const Key('phone-camera-blocked')), findsNothing);
     });
 
-    testWidgets('an iPhone has only the camera', (tester) async {
+    testWidgets('an iPhone has its screen and camera, never control', (
+      tester,
+    ) async {
       debugPhoneOnIos = true;
       addTearDown(() => debugPhoneOnIos = null);
       api.camera = true;
+      api.screenMirror = true;
+      api.screenSound = true;
       iosCameraBlocked = true;
       await tester.pumpWidget(
         const MaterialApp(
@@ -2296,10 +2362,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Camera'), findsOneWidget);
-      for (final key in ['phone-mirror', 'phone-sound', 'phone-control']) {
-        expect(find.byKey(Key(key)), findsNothing, reason: key);
-      }
+      expect(find.text('Screen and camera'), findsOneWidget);
+      expect(find.byKey(const Key('phone-mirror')), findsOneWidget);
+      expect(find.byKey(const Key('phone-sound')), findsOneWidget);
+      expect(find.byKey(const Key('phone-control')), findsNothing);
+      expect(find.textContaining('asks first, and you say yes'), findsOneWidget);
+      expect(find.textContaining('Never the microphone'), findsOneWidget);
+      expect(find.textContaining('Android'), findsNothing);
       final tile = tester.widget<SwitchListTile>(
         find.byKey(const Key('phone-camera')),
       );

@@ -319,8 +319,6 @@ pub fn menu_items(state: &State, now: u64) -> Vec<Item> {
 
 fn phone_menu(d: &crate::dbus::Device) -> Vec<Item> {
     let id = d.id.clone();
-    // An iPhone sends its camera, not its screen.
-    let screen = d.connected && d.platform != "ios";
     vec![
         Item::Action {
             label: "Send files…".into(),
@@ -346,7 +344,7 @@ fn phone_menu(d: &crate::dbus::Device) -> Vec<Item> {
         Item::Action {
             label: "Show screen".into(),
             action: Action::Mirror(id.clone()),
-            enabled: screen,
+            enabled: d.connected,
         },
         Item::Action {
             label: "Use as webcam".into(),
@@ -477,11 +475,19 @@ mod tests {
     }
 
     #[test]
-    fn an_iphone_has_a_camera_but_no_screen_yet() {
+    fn an_iphone_has_its_screen_and_camera_while_connected() {
         let mut iphone = phone("iPhone", true, true, 10_000);
         iphone.platform = "ios".into();
         let items = phone_menu(&iphone);
-        for (label, works) in [("Show screen", false), ("Use as webcam", true)] {
+        for (label, works) in [("Show screen", true), ("Use as webcam", true)] {
+            assert!(items.iter().any(|i| matches!(
+                i,
+                Item::Action { label: l, enabled, .. } if l == label && *enabled == works
+            )));
+        }
+        iphone.connected = false;
+        let items = phone_menu(&iphone);
+        for (label, works) in [("Show screen", false), ("Use as webcam", false)] {
             assert!(items.iter().any(|i| matches!(
                 i,
                 Item::Action { label: l, enabled, .. } if l == label && *enabled == works

@@ -10,7 +10,25 @@ import Security
 /// A Keychain item can outlive the app's files, or vanish while they stay.
 /// Unseal never makes a new key: a missing key is an error, so a leftover
 /// sealed identity isn't replaced with a new one.
+///
+/// The app also shares a Keychain group with the broadcast extension, for
+/// screen sessions (ScreenKeychain). The key goes in the app's own group,
+/// named, never there: the first in the entitlements, the app's identifier,
+/// where installs before that group kept it too.
 final class DeviceKey {
+  private let service: String
+  private let account: String
+  private let group: String?
+
+  init(
+    service: String = DeviceKey.service, account: String = DeviceKey.account,
+    group: String? = Bundle.main.object(forInfoDictionaryKey: "TawamKeychainGroup") as? String
+  ) {
+    self.service = service
+    self.account = account
+    self.group = group.flatMap { $0.isEmpty ? nil : $0 }
+  }
+
   func seal(_ key: Data) throws -> Data {
     let sealed = try AES.GCM.seal(key, using: try existingOrNewKey())
     guard let combined = sealed.combined else {
@@ -58,7 +76,14 @@ final class DeviceKey {
     var add = baseQuery()
     add[kSecValueData as String] = data
     add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-    let status = SecItemAdd(add as CFDictionary, nil)
+    if let group { add[kSecAttrAccessGroup as String] = group }
+    var status = SecItemAdd(add as CFDictionary, nil)
+    if status == errSecMissingEntitlement, group != nil {
+      // A build whose group name didn't come out as signed: the default
+      // group is the same one, the first in the entitlements.
+      add.removeValue(forKey: kSecAttrAccessGroup as String)
+      status = SecItemAdd(add as CFDictionary, nil)
+    }
     if status == errSecDuplicateItem, let key = try storedKey() {
       return key
     }
@@ -68,17 +93,19 @@ final class DeviceKey {
     return SymmetricKey(data: data)
   }
 
+  /// Reads find the key in whichever of the app's groups it is, as before
+  /// the screen's group came.
   private func baseQuery() -> [String: Any] {
     [
       kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: Self.service,
-      kSecAttrAccount as String: Self.account,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: account,
       kSecAttrSynchronizable as String: false,
     ]
   }
 
-  private static let service = "app.tawam.mobile"
-  private static let account = "tawam-device-key"
+  static let service = "app.tawam.mobile"
+  static let account = "tawam-device-key"
 
   enum KeyError: LocalizedError {
     case missing

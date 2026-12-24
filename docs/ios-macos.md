@@ -75,8 +75,16 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
   the `tawam-media/1` connection, the helper's client half in the core and `tawamd` showing a
   helper's screen in the usual window, tested in `core/tests/media_helper.rs` and
   `desktop/tests/helper_mirror.rs`, and by hand with the headless phone's `helper-screen:` step.
-  Not built: the broadcast extension and the iPhone app's side (`IOS` doesn't list the screen
-  yet).
+- Phase 4, the iPhone's screen: the app and its broadcast extension (`app/ios/BroadcastExtension`,
+  `app/broadcast`). The simulator runs no broadcast, so a debug-only sender in the app sends a
+  drawn screen through the extension's own code to the `desktop` example
+  (`scripts/ios-screen-e2e.py`): mirroring off, the user saying no, the screen arriving upright as
+  880×1920 and, turned, 1920×880, with its sound, a keyframe asked for, stopping from either side,
+  the picker waiting and cancelled, the app leaving while asking (and a request while it's away),
+  and the desktop gone. The Keychain record and the device key's group are tested in
+  `RunnerTests`. Linux, Windows and macOS show the screen of an iPhone that offers a helper. Not
+  tried: a real iPhone (a real broadcast, the extension's memory with the hardware encoder, the
+  lock screen, protected content), a desktop window showing it.
 - Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
   ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
   for Keychain access again.
@@ -156,3 +164,37 @@ Made by Claude and Codex, before phase 0. Nothing here has been tried on hardwar
      `MediaControl` and `MediaStop`. Anything else closes the connection.
    - The private key is in a Keychain group only the app and this extension share, not the App
      Group, which the share extension reads too. A broadcast started without a grant ends at once.
+   - The app asks its user, naming the desktop, and only while it's on screen: in the background,
+     with mirroring off, or for a desktop without `mirror.helper/1` the desktop gets a refusal and
+     nobody is asked. Nothing starts without the user tapping **Continue** in Tawam, then **Start
+     Broadcast** in iOS's own sheet (`RPSystemBroadcastPickerView`, with Tawam's extension chosen
+     and no microphone button). The picker shows the time left; past it, it's as if they said no.
+   - The core makes the key on **Continue** (`app/rust/src/phone_core/screen.rs`) and sends
+     `MediaHelper`, waiting 15 s for `MediaHelperReady` (else `MediaStop { FAILED }`). Only then
+     does the app write the record: session key, desktop ID, the address the app is connected to,
+     session ID, max size, sound, and an expiry 3 s before the desktop's own deadline. So a record
+     exists only for a live grant, and is never older than the grant. One item, service
+     `app.tawam.mobile.screen`, `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` (a broadcast can
+     only be started on an unlocked phone), not synchronizable, never logged. It's wiped at launch,
+     on refusal, stop, a new request, unpairing and expiry. The extension reads it, deletes it,
+     then checks it: with none, an expired or a broken one it ends at once with
+     `finishBroadcastWithError` and connects to nothing.
+   - The device key's Keychain item is named into the app's own group
+     (`$(AppIdentifierPrefix)app.tawam.mobile`, first in the app's entitlements, as the default
+     was before), so the extension can't read it and existing installs still find theirs. The extension's entitlements list only
+     the screen's group and no App Group.
+   - The extension links its own small Rust library (`app/broadcast`: the helper link and a C ABI,
+     one thread, no Flutter): 4.1 MB linked, release. It turns the picture upright itself (the
+     desktop's window doesn't turn screens), lets VideoToolbox scale it to the size asked for in
+     multiples of 8, drops frames when the encoder or the link is behind (at most 3 in the encoder,
+     2 turned copies), and sends what apps play as AAC-LC at the rate ReplayKit gives. Never the
+     microphone. It follows `MediaControl` (keyframe, frame rate, bitrate) and ends the broadcast
+     with words saying why when the desktop stops or the link is lost.
+   - The session ends when the desktop stops it, the user stops the broadcast or taps Cancel,
+     unpairing, the helper's link is lost, or the desktop's 4 h. The app's own link dropping while
+     iOS suspends it doesn't end it.
+   - Memory, estimated (the simulator's encoder is software and needs 180–330 MB at 880×1920,
+     nothing like a phone's): the helper link at most about 6.5 MB (its queues and send window),
+     usually under 1 MB; turned copies up to 9 MB, only while the phone is on its side; the AAC
+     encoder under 1 MB. The hardware encoder's own buffers need a real iPhone to measure against
+     the extension's 50 MB.

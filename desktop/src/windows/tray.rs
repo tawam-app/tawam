@@ -253,9 +253,7 @@ impl Tray {
                     d.connected,
                 );
                 let _ = AppendMenuW(sub, MF_SEPARATOR, 0, PCWSTR::null());
-                // An iPhone sends its camera, not its screen.
-                let screen = d.connected && d.platform != "ios";
-                add(sub, "Show screen", Action::Mirror(id.clone()), screen);
+                add(sub, "Show screen", Action::Mirror(id.clone()), d.connected);
                 add(sub, "Use as webcam", Action::Camera(id), d.connected);
                 let label = HSTRING::from(describe(d, unix_now()));
                 let _ = AppendMenuW(menu, MF_POPUP, sub.0 as usize, &label);

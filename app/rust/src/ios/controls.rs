@@ -53,8 +53,8 @@ pub extern "C" fn tawam_ios_phone_controls_changed(
 }
 
 /// Replaces the command wake callback; `cb` null removes it. The callback
-/// runs on a core thread when a control or a camera command is waiting, and
-/// once at the start so anything already queued is not missed.
+/// runs on a core thread when a control, camera or screen command is
+/// waiting, and once at the start so anything already queued is not missed.
 #[no_mangle]
 pub unsafe extern "C" fn tawam_ios_set_command_callback(
     ctx: *mut std::ffi::c_void,

@@ -44,6 +44,7 @@ bool phoneHas(PhoneFeature feature) {
     PhoneFeature.clipboard ||
     PhoneFeature.files ||
     PhoneFeature.links ||
+    PhoneFeature.mirror ||
     PhoneFeature.webcam ||
     PhoneFeature.controls ||
     PhoneFeature.desktopPower => true,

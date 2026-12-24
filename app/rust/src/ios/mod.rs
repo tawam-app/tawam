@@ -2,10 +2,12 @@
 //! work to the core and returns. No panic crosses this boundary.
 //!
 //! Files, links, clipboard and socket rebind live in [`transfer`]; battery and
-//! phone controls in [`controls`]; the camera as a webcam in [`camera`].
+//! phone controls in [`controls`]; the camera as a webcam in [`camera`]; the
+//! screen, sent by the broadcast extension, in [`screen`].
 
 mod camera;
 mod controls;
+mod screen;
 mod transfer;
 
 use std::collections::HashMap;

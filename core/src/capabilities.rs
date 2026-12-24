@@ -128,14 +128,18 @@ const DESKTOP: &[&str] = &[
 ];
 
 /// What an iPhone does so far, mostly while the app is open. No ringer,
-/// media volume or Do Not Disturb: iOS gives apps none of them. No screen
-/// yet, and never control of it.
+/// media volume or Do Not Disturb: iOS gives apps none of them. The screen
+/// and what apps play come from a broadcast extension over a helper
+/// connection; never control of it.
 const IOS: &[&str] = &[
     CLIPBOARD_TEXT,
     CLIPBOARD_IMAGE,
     CLIPBOARD_SETTINGS,
     FILES,
     LINKS,
+    MIRROR,
+    MIRROR_SOUND,
+    MIRROR_HELPER,
     WEBCAM,
     BATTERY,
     PHONE_RING,
@@ -427,7 +431,9 @@ mod tests {
         assert!(!ios().iter().any(|c| c == PHONE_VOLUME));
         assert!(!ios().iter().any(|c| c == DND));
         assert!(ios().iter().any(|c| c == WEBCAM));
-        assert!(!ios().iter().any(|c| c == MIRROR));
+        assert!(ios().iter().any(|c| c == MIRROR));
+        assert!(ios().iter().any(|c| c == MIRROR_HELPER));
+        assert!(ios().iter().any(|c| c == MIRROR_SOUND));
         assert!(!ios().iter().any(|c| c == MIRROR_CONTROL));
         assert!(!legacy(Platform::Android).iter().any(|c| c == MARKER));
     }
@@ -511,14 +517,17 @@ mod tests {
         });
         assert!(!may_send(&ringer, &desktop, &phone, Role::Desktop));
         assert!(may_send(&ring, &desktop, &phone, Role::Desktop));
-        // The camera, not the screen: an old desktop's screen request isn't
-        // taken, its camera request is.
+        // The camera and the screen. An old desktop's screen request is
+        // taken too, and refused by the app: it can't take a helper.
         let old_desktop = resolved(&hello(ProtoPlatform::Linux, &[]));
         let start = |kind: MediaKind| {
             let mut start = v1::MediaStart::default();
             start.set_kind(kind);
             Body::MediaStart(start)
         };
+        let offer = Body::MediaHelper(v1::MediaHelper::default());
+        assert!(may_send(&offer, &phone, &desktop, Role::Phone));
+        assert!(!may_send(&offer, &phone, &old_desktop, Role::Phone));
         for desktop in [&desktop, &old_desktop] {
             assert!(may_receive(
                 &start(MediaKind::Camera),
@@ -526,7 +535,7 @@ mod tests {
                 desktop,
                 Role::Desktop
             ));
-            assert!(!may_receive(
+            assert!(may_receive(
                 &start(MediaKind::Screen),
                 &phone,
                 desktop,
@@ -666,7 +675,7 @@ mod tests {
         // The screen itself is needed too.
         let no_screen = names(&[MARKER, MIRROR_HELPER]);
         assert!(!may_send(&offer, &no_screen, &desktop, Role::Phone));
-        // Never assumed: no old build lists it, nor the iPhone yet.
+        // Never assumed: no old build lists it. The iPhone does.
         for old in [
             resolved(&hello(ProtoPlatform::Linux, &[])),
             resolved(&hello(ProtoPlatform::Windows, &[])),
@@ -677,7 +686,9 @@ mod tests {
             assert!(!may_receive(&offer, &desktop, &old, Role::Phone));
         }
         assert!(current(Platform::Macos).iter().any(|c| c == MIRROR_HELPER));
-        assert!(!ios().iter().any(|c| c == MIRROR_HELPER));
+        assert!(ios().iter().any(|c| c == MIRROR_HELPER));
+        assert!(may_send(&offer, &ios(), &desktop, Role::Phone));
+        assert!(may_send(&ready, &desktop, &ios(), Role::Desktop));
     }
 
     #[test]

@@ -181,8 +181,6 @@ impl Tray {
     /// A paired phone's submenu: what can be done with it, the live ones
     /// only while it's connected.
     fn phone_menu(&self, d: &crate::dbus::Device) -> MenuItem<Self> {
-        // An iPhone sends its camera, not its screen.
-        let screen = d.connected && d.platform != "ios";
         let item = |label: &str, icon: &str, action: Action, enabled: bool| -> MenuItem<Self> {
             StandardItem {
                 label: label.into(),
@@ -231,7 +229,7 @@ impl Tray {
                     "Show screen",
                     "video-display",
                     Action::Mirror(id.clone()),
-                    screen,
+                    d.connected,
                 ),
                 item(
                     "Use as webcam",
@@ -570,7 +568,7 @@ mod tests {
     }
 
     #[test]
-    fn an_iphone_has_its_camera_but_not_its_screen() {
+    fn an_iphone_has_its_screen_and_camera() {
         let iphone = Device {
             platform: "ios".into(),
             ..phone("iPhone", true, true, 10_000)
@@ -585,7 +583,7 @@ mod tests {
                 .iter()
                 .any(|i| matches!(i, MenuItem::Standard(s) if s.label == label && s.enabled))
         };
-        assert!(!enabled("Show screen"));
+        assert!(enabled("Show screen"));
         assert!(enabled("Use as webcam"));
     }
 

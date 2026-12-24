@@ -229,7 +229,7 @@ impl MirrorSession {
 
 impl PhoneCore {
     pub(super) fn mirror_message(&'static self, body: &Body) {
-        if self.camera_message(body) {
+        if self.camera_message(body) || (self.helper_screen && self.screen_message(body)) {
             return;
         }
         match body {

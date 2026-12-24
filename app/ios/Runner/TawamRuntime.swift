@@ -52,6 +52,7 @@ final class TawamRuntime {
     _ = PhoneFiles.shared.documentsTawam()
     PhoneFiles.shared.moveLeftovers()
     PhoneControls.shared.start()
+    ScreenShare.shared.start()
     BonjourDiscovery.shared.start()
     paths.pathUpdateHandler = { path in
       guard path.status == .satisfied else { return }

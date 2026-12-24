@@ -73,6 +73,12 @@ for that one session ([protocol.md](protocol.md#helper-connections), `core/src/t
   admission has a time limit (15 s for TLS, 10 s for the control stream and first message, 10 s
   for a media stream's header), and a silent connection is dropped after 10 s.
 - **No input.** The desktop never sends input to an iPhone's screen, whatever the helper says.
+- **On the phone.** The app writes the key, with where to connect, only once the desktop has
+  granted it, as one Keychain item in a group only the app and the broadcast extension have (not
+  the App Group, which the share extension has too): this device only, while unlocked, never
+  synced or logged, expiring before the grant. The extension deletes it as it reads it, so a
+  second broadcast finds nothing and ends. The device key's item is named into the app's own
+  group, which the extension doesn't have.
 - **What it can do** if the phone's app is hostile or the key leaks: send video for that one
   session, which the user asked for and watches, until it ends. Nothing more.
 - **Known limit:** QUIC grants a new connection its initial stream credit before the desktop
@@ -118,6 +124,9 @@ for that one session ([protocol.md](protocol.md#helper-connections), `core/src/t
   it) and the boot receiver. The service is not exported.
 - The iPhone share extension never gets the device key and never opens a connection. It streams
   shared files, links and text into an App Group container; the app sends them when it is open.
+- The iPhone broadcast extension never gets the device key, the trusted peers, notifications or
+  the App Group: only the one-session key above, and only for a broadcast the user started from
+  Tawam. It never takes the microphone.
 - Clipboard: copies marked as passwords are never synced automatically, on the desktop
   (`x-kde-passwordManagerHint`, set by KeePassXC and others) or on the phone (Android 13+
   `EXTRA_IS_SENSITIVE`); the user can still send one on purpose from the share sheet or the tile.
@@ -149,6 +158,7 @@ for that one session ([protocol.md](protocol.md#helper-connections), `core/src/t
 | Android | Generated in Rust, then sealed (AES-256-GCM) with a key that lives in the **Android Keystore** and never leaves it: in StrongBox when the phone has one, else in the phone's regular Keystore (the TEE on most phones) (`DeviceKey.kt`). `filesDir/tawam/identity.json` holds only the certificate and the sealed key (IV, ciphertext, tag), in app-private storage excluded from backup (`android:allowBackup="false"`, data extraction rules). A copy of the file is useless off the phone; code running as Tawam on it can still unseal the key. A plain-text key file from an earlier build is deleted unread and a new identity made (pair again). If the Keystore can't seal or unseal the key, the core doesn't start and the home screen says why: no new identity is made over a key it can't unseal | App-private storage, excluded from backup |
 | Linux | **Secret Service**, else a file with mode `0600`: see below | `$XDG_DATA_HOME/tawam/peers.json`, mode `0600` |
 | Windows | Sealed with **DPAPI** for the current user (`CryptProtectData`, never showing UI). `%LOCALAPPDATA%\Tawam\identity.json` holds only the certificate and the sealed key: useless to other users and on other machines, but any program running as the user can unseal it. A plain-text key file from an earlier build is deleted unread and a new identity made (pair again). If DPAPI can't unseal the key, `tawamd` doesn't start | `%LOCALAPPDATA%\Tawam\peers.json`, in the user's own folder |
+| iPhone | Generated in Rust, then sealed (AES-256-GCM) with a random key in the **Keychain** (`DeviceKey.swift`): this device only, after first unlock, not synced, in the app's own access group, which no extension has. Application Support (excluded from backup) holds only the certificate and the sealed key. Unseal never makes a new key: a missing Keychain key stops the core rather than replacing the identity. A screen session's own key is in a second group, shared only with the broadcast extension, for one session (above) | Application Support, excluded from backup |
 | macOS | The **login Keychain**, one generic-password item per state folder. `~/Library/Application Support/Tawam/identity.json` holds only the certificate. If the Keychain can't be read, no longer has the key, or has a key that doesn't go with the certificate, `tawamd` doesn't start: it never makes a new identity while the old one may still be there. There is no plain-text fallback | `~/Library/Application Support/Tawam/peers.json`, mode `0600` |
 
 On Linux, `tawamd` keeps the key in the **Secret Service** (GNOME Keyring, KWallet, KeePassXC…),

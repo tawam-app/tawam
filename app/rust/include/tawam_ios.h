@@ -141,7 +141,7 @@ void tawam_ios_phone_controls_changed(bool torch_available, bool torch,
                                       int32_t brightness, bool ringing);
 
 /* Commands from the core: a wake callback, then drain the queues (controls
- * and the camera). The callback runs on a core thread, maybe two at once
+ * the camera and the screen). The callback runs on a core thread, maybe two at once
  * for different queues; hop to the main queue before UIKit. */
 typedef void (*tawam_ios_wake_fn)(void *ctx);
 
@@ -181,6 +181,27 @@ int32_t tawam_ios_camera_frame(const uint8_t *data, size_t len, int64_t pts_us,
 /* The phone stopped the camera: 1 the user stopped it, 2 they said no,
  * 4 it failed, 5 the app left the screen. */
 void tawam_ios_camera_stopped(int32_t reason);
+
+/* --- The screen, sent by the broadcast extension (ios/screen.rs) --- */
+
+/* Next screen command: true if all three were filled. Kinds: 0 ask the user
+ * (*text the desktop's name), then call tawam_ios_screen_accepted or
+ * tawam_ios_screen_stopped; 1 the desktop is waiting for the extension: save
+ * *text (the record, JSON) for it in the Keychain and show the broadcast
+ * picker; 2 the session is over: wipe the record and end the broadcast.
+ * *text is NULL for 2; free it with tawam_ios_free_secret. */
+bool tawam_ios_take_screen(int32_t *kind, char **text, uint32_t *max_size);
+
+/* The user said yes: the core makes this session's own key and names it to
+ * the desktop. */
+void tawam_ios_screen_accepted(void);
+
+/* The app ended the session: 1 the user stopped it, 2 they said no or didn't
+ * start the broadcast in time, 4 it failed, 5 the app wasn't on screen. */
+void tawam_ios_screen_stopped(int32_t reason);
+
+/* Overwrites, then frees, a string from tawam_ios_take_screen. */
+void tawam_ios_free_secret(char *text);
 
 #ifdef __cplusplus
 }

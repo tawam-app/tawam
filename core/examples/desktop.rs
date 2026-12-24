@@ -12,7 +12,8 @@
 //! H.264 is saved as `--state/camera-N.h264` (Annex B, as it came).
 //! `screen` asks for the phone's screen; a phone that offers a helper
 //! (docs/protocol.md, "Helper connections") is granted one, and the helper's
-//! stream is saved as `--state/screen-N.h264`. `key` and `stop` work on it too.
+//! stream is saved as `--state/screen-N.h264`, its sound as `screen-N.aac`
+//! (ADTS). `key` and `stop` work on it too.
 //!
 //! ```text
 //! cargo run -p tawam-core --example desktop -- --state /tmp/tawam-desk [--port 47120] [--code | --qr HOST]... [--auto-confirm]
@@ -408,8 +409,9 @@ async fn serve_helper(
                 tokio::spawn(save_media(header, stream, path, keyframe));
             }
             HelperEvent::Sound(header, stream) => {
-                println!("helper sound: session {}", short_hex(&header.session_id));
-                media::refuse(stream);
+                let n = streams.load(std::sync::atomic::Ordering::SeqCst).max(1);
+                let path = state.join(format!("screen-{n}.aac"));
+                tokio::spawn(save_sound(header, stream, path));
             }
             HelperEvent::Ended(end) => println!("helper ended: {end:?}"),
         }
@@ -475,6 +477,59 @@ async fn save_media(
     if let Err(e) = result {
         println!("media stream failed: session {session}: {e}");
     }
+    queue.close();
+    let _ = writer.await;
+}
+
+/// Saves a sound stream's AAC to `path` with an ADTS header on each frame,
+/// so players read it as it is.
+async fn save_sound(header: v1::MediaHeader, stream: quinn::RecvStream, path: PathBuf) {
+    let session = short_hex(&header.session_id);
+    println!(
+        "helper sound: session {session}, saving to {}",
+        path.display()
+    );
+    let queue = Arc::new(FrameQueue::new(media::SOUND_QUEUE_LIMIT));
+    let writer = {
+        let queue = queue.clone();
+        tokio::spawn(async move {
+            use std::io::Write;
+            let Ok(mut file) = std::fs::File::create(&path) else {
+                queue.close();
+                return;
+            };
+            let (mut config, mut frames) = (None, 0u64);
+            while let Some(packet) = queue.pop().await {
+                if packet.config {
+                    config = media::SoundConfig::parse(&packet.data);
+                    if let Some(c) = &config {
+                        println!(
+                            "sound config: session {session}, {} Hz, {} ch",
+                            c.rate(),
+                            c.channels
+                        );
+                    }
+                    continue;
+                }
+                let Some(adts) = config
+                    .as_ref()
+                    .and_then(|c| c.adts_header(packet.data.len()))
+                else {
+                    continue;
+                };
+                if file
+                    .write_all(&adts)
+                    .and_then(|()| file.write_all(&packet.data))
+                    .is_err()
+                {
+                    break;
+                }
+                frames += 1;
+            }
+            println!("sound ended: session {session}, {frames} frames");
+        })
+    };
+    let _ = media::receive(stream, &queue, || {}, |_| {}).await;
     queue.close();
     let _ = writer.await;
 }

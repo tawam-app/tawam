@@ -7,6 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A11CE0402F00000100AA0002 /* ScreenRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0402F00000100AA0001 /* ScreenRecord.swift */; };
+		A11CE0402F00000100AA0003 /* ScreenRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0402F00000100AA0001 /* ScreenRecord.swift */; };
+		A11CE0412F00000100AA0002 /* ScreenSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0412F00000100AA0001 /* ScreenSender.swift */; };
+		A11CE0412F00000100AA0003 /* ScreenSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0412F00000100AA0001 /* ScreenSender.swift */; };
+		A11CE0422F00000100AA0002 /* ScreenShare.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0422F00000100AA0001 /* ScreenShare.swift */; };
+		A11CE0432F00000100AA0002 /* ScreenDebugSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0432F00000100AA0001 /* ScreenDebugSender.swift */; };
+		A11CE0442F00000100AA0003 /* SampleHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0442F00000100AA0001 /* SampleHandler.swift */; };
+		A11CE0302F00000100AA0003 /* H264Encoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0302F00000100AA0001 /* H264Encoder.swift */; };
+		A11CE04A2F00000100AA0002 /* BroadcastExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A11CE04A2F00000100AA0001 /* BroadcastExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A11CE04B2F00000100AA0002 /* ScreenShareTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE04B2F00000100AA0001 /* ScreenShareTests.swift */; };
 		A11CE0102F00000100AA0002 /* PhoneFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0102F00000100AA0001 /* PhoneFiles.swift */; };
 		A11CE0112F00000100AA0002 /* PhoneLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0112F00000100AA0001 /* PhoneLinks.swift */; };
 		A11CE0122F00000100AA0002 /* PhoneClipboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11CE0122F00000100AA0001 /* PhoneClipboard.swift */; };
@@ -40,6 +50,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		A11CE05B2F00000100AA0001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A11CE0522F00000100AA0001;
+			remoteInfo = BroadcastExtension;
+		};
 		A11CE01A2F00000100AA0001 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
@@ -64,6 +81,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				A11CE0182F00000100AA0002 /* ShareExtension.appex in Embed App Extensions */,
+				A11CE04A2F00000100AA0002 /* BroadcastExtension.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -81,6 +99,18 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A11CE0402F00000100AA0001 /* ScreenRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenRecord.swift; sourceTree = "<group>"; };
+		A11CE0412F00000100AA0001 /* ScreenSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenSender.swift; sourceTree = "<group>"; };
+		A11CE0422F00000100AA0001 /* ScreenShare.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenShare.swift; sourceTree = "<group>"; };
+		A11CE0432F00000100AA0001 /* ScreenDebugSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenDebugSender.swift; sourceTree = "<group>"; };
+		A11CE0442F00000100AA0001 /* SampleHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleHandler.swift; sourceTree = "<group>"; };
+		A11CE0452F00000100AA0001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A11CE0462F00000100AA0001 /* BroadcastExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BroadcastExtension.entitlements; sourceTree = "<group>"; };
+		A11CE0472F00000100AA0001 /* BroadcastExtension.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = BroadcastExtension.xcconfig; sourceTree = "<group>"; };
+		A11CE0482F00000100AA0001 /* BroadcastExtension-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "BroadcastExtension-Bridging-Header.h"; sourceTree = "<group>"; };
+		A11CE0492F00000100AA0001 /* build_rust.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = build_rust.sh; sourceTree = "<group>"; };
+		A11CE04A2F00000100AA0001 /* BroadcastExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BroadcastExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A11CE04B2F00000100AA0001 /* ScreenShareTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenShareTests.swift; sourceTree = "<group>"; };
 		A11CE0102F00000100AA0001 /* PhoneFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneFiles.swift; sourceTree = "<group>"; };
 		A11CE0112F00000100AA0001 /* PhoneLinks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLinks.swift; sourceTree = "<group>"; };
 		A11CE0122F00000100AA0001 /* PhoneClipboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneClipboard.swift; sourceTree = "<group>"; };
@@ -131,6 +161,13 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		A11CE0582F00000100AA0001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A11CE0202F00000100AA0001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -157,6 +194,28 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		A11CE0502F00000100AA0001 /* ScreenShared */ = {
+			isa = PBXGroup;
+			children = (
+				A11CE0402F00000100AA0001 /* ScreenRecord.swift */,
+				A11CE0412F00000100AA0001 /* ScreenSender.swift */,
+			);
+			path = ScreenShared;
+			sourceTree = "<group>";
+		};
+		A11CE0512F00000100AA0001 /* BroadcastExtension */ = {
+			isa = PBXGroup;
+			children = (
+				A11CE0442F00000100AA0001 /* SampleHandler.swift */,
+				A11CE0452F00000100AA0001 /* Info.plist */,
+				A11CE0462F00000100AA0001 /* BroadcastExtension.entitlements */,
+				A11CE0472F00000100AA0001 /* BroadcastExtension.xcconfig */,
+				A11CE0482F00000100AA0001 /* BroadcastExtension-Bridging-Header.h */,
+				A11CE0492F00000100AA0001 /* build_rust.sh */,
+			);
+			path = BroadcastExtension;
+			sourceTree = "<group>";
+		};
 		A11CE0212F00000100AA0001 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
@@ -191,6 +250,7 @@
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				A11CE0072F00000100AA0001 /* PhoneControlsTests.swift */,
 				A11CE0332F00000100AA0001 /* PhoneCameraTests.swift */,
+				A11CE04B2F00000100AA0001 /* ScreenShareTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -228,6 +288,8 @@
 				97C146EF1CF9000F007C117D /* Products */,
 				A11CE0212F00000100AA0001 /* Shared */,
 				A11CE0222F00000100AA0001 /* ShareExtension */,
+				A11CE0502F00000100AA0001 /* ScreenShared */,
+				A11CE0512F00000100AA0001 /* BroadcastExtension */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				6DF99B2D4609EDDB3F30029F /* Pods */,
 				1F71BD9BC04BAE19AE0EF31F /* Frameworks */,
@@ -240,6 +302,7 @@
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
 				A11CE0192F00000100AA0001 /* ShareExtension.appex */,
+				A11CE04A2F00000100AA0001 /* BroadcastExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -268,6 +331,8 @@
 				A11CE0302F00000100AA0001 /* H264Encoder.swift */,
 				A11CE0312F00000100AA0001 /* CameraSource.swift */,
 				A11CE0322F00000100AA0001 /* PhoneCamera.swift */,
+				A11CE0422F00000100AA0001 /* ScreenShare.swift */,
+				A11CE0432F00000100AA0001 /* ScreenDebugSender.swift */,
 				A11CE0062F00000100AA0001 /* find_phone.wav */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
@@ -278,6 +343,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		A11CE0522F00000100AA0001 /* BroadcastExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A11CE0532F00000100AA0001 /* Build configuration list for PBXNativeTarget "BroadcastExtension" */;
+			buildPhases = (
+				A11CE05A2F00000100AA0001 /* Build Rust library */,
+				A11CE0572F00000100AA0001 /* Sources */,
+				A11CE0582F00000100AA0001 /* Frameworks */,
+				A11CE0592F00000100AA0001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = BroadcastExtension;
+			productName = BroadcastExtension;
+			productReference = A11CE04A2F00000100AA0001 /* BroadcastExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		A11CE01B2F00000100AA0001 /* ShareExtension */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A11CE0232F00000100AA0001 /* Build configuration list for PBXNativeTarget "ShareExtension" */;
@@ -332,6 +415,7 @@
 			);
 			dependencies = (
 				A11CE0262F00000100AA0001 /* PBXTargetDependency */,
+				A11CE05C2F00000100AA0001 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			productName = Runner;
@@ -374,11 +458,19 @@
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
 				A11CE01B2F00000100AA0001 /* ShareExtension */,
+				A11CE0522F00000100AA0001 /* BroadcastExtension */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		A11CE0592F00000100AA0001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A11CE0252F00000100AA0001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -408,6 +500,22 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		A11CE05A2F00000100AA0001 /* Build Rust library */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust library";
+			outputPaths = (
+				"$(TARGET_TEMP_DIR)/rust/libtawam_broadcast.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"$SRCROOT/BroadcastExtension/build_rust.sh\"\n";
+		};
 		3B06AD1E1E4923F5004D2608 /* Thin Binary */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -503,6 +611,17 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		A11CE0572F00000100AA0001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A11CE0442F00000100AA0003 /* SampleHandler.swift in Sources */,
+				A11CE0402F00000100AA0003 /* ScreenRecord.swift in Sources */,
+				A11CE0412F00000100AA0003 /* ScreenSender.swift in Sources */,
+				A11CE0302F00000100AA0003 /* H264Encoder.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		A11CE0242F00000100AA0001 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -519,6 +638,7 @@
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 				A11CE0072F00000100AA0002 /* PhoneControlsTests.swift in Sources */,
 				A11CE0332F00000100AA0002 /* PhoneCameraTests.swift in Sources */,
+				A11CE04B2F00000100AA0002 /* ScreenShareTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -541,6 +661,10 @@
 				A11CE0302F00000100AA0002 /* H264Encoder.swift in Sources */,
 				A11CE0312F00000100AA0002 /* CameraSource.swift in Sources */,
 				A11CE0322F00000100AA0002 /* PhoneCamera.swift in Sources */,
+				A11CE0422F00000100AA0002 /* ScreenShare.swift in Sources */,
+				A11CE0432F00000100AA0002 /* ScreenDebugSender.swift in Sources */,
+				A11CE0402F00000100AA0002 /* ScreenRecord.swift in Sources */,
+				A11CE0412F00000100AA0002 /* ScreenSender.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);
@@ -549,6 +673,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		A11CE05C2F00000100AA0001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A11CE0522F00000100AA0001 /* BroadcastExtension */;
+			targetProxy = A11CE05B2F00000100AA0001 /* PBXContainerItemProxy */;
+		};
 		A11CE0262F00000100AA0001 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = A11CE01B2F00000100AA0001 /* ShareExtension */;
@@ -581,6 +710,99 @@
 /* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
+		A11CE0542F00000100AA0001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A11CE0472F00000100AA0001 /* BroadcastExtension.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BroadcastExtension/BroadcastExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = i386;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(TARGET_TEMP_DIR)/rust/libtawam_broadcast.a",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.tawam.mobile.broadcast;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG BROADCAST_EXTENSION";
+				SWIFT_OBJC_BRIDGING_HEADER = "BroadcastExtension/BroadcastExtension-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A11CE0552F00000100AA0001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A11CE0472F00000100AA0001 /* BroadcastExtension.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BroadcastExtension/BroadcastExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = i386;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(TARGET_TEMP_DIR)/rust/libtawam_broadcast.a",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.tawam.mobile.broadcast;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = BROADCAST_EXTENSION;
+				SWIFT_OBJC_BRIDGING_HEADER = "BroadcastExtension/BroadcastExtension-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A11CE0562F00000100AA0001 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A11CE0472F00000100AA0001 /* BroadcastExtension.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = BroadcastExtension/BroadcastExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				"EXCLUDED_ARCHS[sdk=iphonesimulator*]" = i386;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = BroadcastExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"$(TARGET_TEMP_DIR)/rust/libtawam_broadcast.a",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.tawam.mobile.broadcast;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = BROADCAST_EXTENSION;
+				SWIFT_OBJC_BRIDGING_HEADER = "BroadcastExtension/BroadcastExtension-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
 		A11CE0272F00000100AA0001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A11CE02A2F00000100AA0001 /* ShareExtension.xcconfig */;
@@ -952,6 +1174,16 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		A11CE0532F00000100AA0001 /* Build configuration list for PBXNativeTarget "BroadcastExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A11CE0542F00000100AA0001 /* Debug */,
+				A11CE0552F00000100AA0001 /* Release */,
+				A11CE0562F00000100AA0001 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		A11CE0232F00000100AA0001 /* Build configuration list for PBXNativeTarget "ShareExtension" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

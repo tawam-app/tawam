@@ -6,5 +6,10 @@
 	<array>
 		<string>group.app.tawam.mobile</string>
 	</array>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)app.tawam.mobile</string>
+		<string>$(AppIdentifierPrefix)app.tawam.mobile.screen</string>
+	</array>
 </dict>
 </plist>

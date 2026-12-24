@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>TawamKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)app.tawam.mobile</string>
+	<key>TawamScreenKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)app.tawam.mobile.screen</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSBonjourServices</key>

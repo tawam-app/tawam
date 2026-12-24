@@ -6,8 +6,8 @@ import 'package:tawam/src/system.dart';
 import 'package:tawam/src/ui.dart';
 
 /// The phone's switches for screen mirroring, for control from the desktop's
-/// mirror window, and for the camera as the desktop's webcam. On iPhone,
-/// only the camera's.
+/// mirror window, and for the camera as the desktop's webcam. An iPhone
+/// can't be controlled, so it has no control switch.
 class PhoneMirrorCard extends StatefulWidget {
   const PhoneMirrorCard({super.key});
 
@@ -173,7 +173,10 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
   Widget build(BuildContext context) {
     final mirror = phoneHas(PhoneFeature.mirror);
     final needsService =
-        (_enabled ?? false) && (_control ?? false) && _serviceOn == false;
+        !phoneOnIos &&
+        (_enabled ?? false) &&
+        (_control ?? false) &&
+        _serviceOn == false;
     return Card(
       key: const Key('phone-mirror-card'),
       child: Padding(
@@ -199,8 +202,10 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     SwitchListTile(
       key: const Key('phone-mirror'),
       title: const Text('Let your desktop show this screen'),
-      subtitle: const Text(
-        'Your desktop asks first, and Android asks you each time',
+      subtitle: Text(
+        phoneOnIos
+            ? 'Your desktop asks first, and you say yes here each time'
+            : 'Your desktop asks first, and Android asks you each time',
       ),
       value: _enabled ?? false,
       onChanged: _enabled == null ? null : _set,
@@ -208,10 +213,13 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     SwitchListTile(
       key: const Key('phone-sound'),
       title: const Text('Send the phone’s sound'),
-      subtitle: const Text(
-        'What apps are playing, while you show this screen. Android 10 '
-        'or newer. Android calls its permission “microphone”, but '
-        'Tawam never uses the microphone.',
+      subtitle: Text(
+        phoneOnIos
+            ? 'What apps are playing, while you show this screen. Never the '
+                  'microphone.'
+            : 'What apps are playing, while you show this screen. Android 10 '
+                  'or newer. Android calls its permission “microphone”, but '
+                  'Tawam never uses the microphone.',
       ),
       value: (_enabled ?? false) && (_sound ?? false) && !_soundBlocked,
       onChanged: _sound == null || !(_enabled ?? false) || _soundBlocked
@@ -225,15 +233,18 @@ class _PhoneMirrorCardState extends State<PhoneMirrorCard>
             'Android doesn’t allow it: Tawam needs the permission '
             'Android calls “microphone” (in App info, Permissions).',
       ),
-    SwitchListTile(
-      key: const Key('phone-control'),
-      title: const Text('Let your desktop control this screen'),
-      subtitle: const Text(
-        'Tap, swipe and type from the mirror window while you show it',
+    if (!phoneOnIos)
+      SwitchListTile(
+        key: const Key('phone-control'),
+        title: const Text('Let your desktop control this screen'),
+        subtitle: const Text(
+          'Tap, swipe and type from the mirror window while you show it',
+        ),
+        value: (_enabled ?? false) && (_control ?? false),
+        onChanged: _control == null || !(_enabled ?? false)
+            ? null
+            : _setControl,
       ),
-      value: (_enabled ?? false) && (_control ?? false),
-      onChanged: _control == null || !(_enabled ?? false) ? null : _setControl,
-    ),
     if (needsService)
       ListTile(
         key: const Key('phone-control-service'),

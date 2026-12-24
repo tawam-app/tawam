@@ -406,7 +406,7 @@ final class PhoneCamera {
 }
 
 /// A little more time after leaving the screen. Main thread.
-private final class BackgroundTask {
+final class BackgroundTask {
   private var id = UIBackgroundTaskIdentifier.invalid
 
   init() {
