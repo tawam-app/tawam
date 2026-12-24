@@ -715,3 +715,69 @@ async fn upgrading_a_one_desktop_install_keeps_every_switch() {
     assert_eq!(core.desktop_settings(&b.id).unwrap(), Settings::default());
     stop(core).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pairing_again_with_a_paired_desktop_says_so_and_keeps_it() {
+    let _serial = SERIAL.lock().await;
+    drain();
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let mut states = subscribe();
+    let mut a = Desk::pair(core, "A").await;
+    let invite = a
+        .hub
+        .desktop()
+        .open_pairing(vec![IpAddr::from([127, 0, 0, 1])])
+        .unwrap();
+    let error = core.pair_with_link(&invite.to_uri()).await.unwrap_err();
+    assert_eq!(error.to_string(), "this phone is already paired with A");
+    // The attempt may have taken the place of the link's connection.
+    core.nudge("test");
+    wait_for(&mut states, |s| connected(s) == [true]).await;
+    a.connected().await;
+    // Said again on reconnecting, if it did; either way it gets through.
+    post(core, 1);
+    assert_eq!(a.next(note_of).await, (true, key(1)));
+    stop(core).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn one_desktop_too_many_is_refused_and_not_kept() {
+    let _serial = SERIAL.lock().await;
+    drain();
+    let dir = tempfile::tempdir().unwrap();
+    let core = open(dir.path());
+    let mut desks = Vec::new();
+    for name in ["1", "2", "3", "4", "5", "6", "7", "8"] {
+        desks.push(Desk::pair(core, name).await);
+    }
+    assert_eq!(desks.len(), MAX_DESKTOPS);
+    let other_dir = tempfile::tempdir().unwrap();
+    let other = Desktop::bind(
+        DeviceIdentity::generate().unwrap(),
+        TrustStore::open(other_dir.path().join("peers.json")).unwrap(),
+        LocalInfo::new("9", Platform::Linux),
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+    )
+    .unwrap();
+    let address = format!("127.0.0.1:{}", other.local_addr().unwrap().port());
+    let code = other.open_code_pairing();
+    let (hub, _events) =
+        DesktopHub::spawn(Arc::new(other), LinkConfig::default(), Outbox::in_memory());
+    // Only pairing tells which desktop a code is for, so it's undone after.
+    assert!(core
+        .pair_with_code(&[address], code.as_str())
+        .await
+        .is_err());
+    tokio::time::timeout(SOON, async {
+        while core.phone.trusted_peers().len() > MAX_DESKTOPS
+            || !hub.desktop().trusted_peers().is_empty()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("both sides forget it");
+    assert_eq!(state().desktops.len(), MAX_DESKTOPS);
+    stop(core).await;
+}

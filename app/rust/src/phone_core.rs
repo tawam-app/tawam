@@ -1313,11 +1313,18 @@ impl PhoneCore {
         let invite = PairingInvite::parse(link).context("not a Tawam pairing code")?;
         // The link names the desktop, so a full phone needn't bother it.
         self.check_room(&self.lock_links(), &invite.desktop_id)?;
+        let desktop = invite.desktop_id;
         let phone = self.phone.clone();
         let result = self
             .runtime
             .spawn(async move { anyhow::Ok(phone.pair_with_invite(&invite).await?) })
             .await?;
+        // A desktop that still knows this phone takes it as reconnecting, and
+        // ends the pairing. Only one that forgot it can be paired again.
+        let known = self.lock_links().get(&desktop).map(|c| c.name().to_owned());
+        if let (Err(_), Some(name)) = (&result, known) {
+            bail!("this phone is already paired with {name}");
+        }
         self.paired(result).await
     }
 
