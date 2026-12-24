@@ -203,7 +203,7 @@ final class RunnerTests: XCTestCase {
     }
     XCTAssertEqual(ids(nil, []), ["one", "two", "three", "four"])
     XCTAssertEqual(ids("three", []), ["three", "one", "two", "four"])
-    XCTAssertEqual(ids("three", ["four", "two"]), ["three", "two", "four", "one"])
+    XCTAssertEqual(ids("three", ["four", "two"]), ["two", "four", "three", "one"])
     XCTAssertEqual(ids("gone", ["four"]), ["four", "one", "two", "three"])
   }
 

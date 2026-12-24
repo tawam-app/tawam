@@ -164,12 +164,12 @@ enum ShareQueue {
     try? Data(id.utf8).write(to: lastURL(container), options: .atomic)
   }
 
-  /// The order to offer desktops in: the last one picked, then those
-  /// connected (only the app knows), then the rest as paired.
+  /// The order to offer desktops in: those connected (only the app knows),
+  /// then the rest; in each, the last one picked first, then as paired.
   static func ordered(
     _ desktops: [Desktop], last: String?, connected: Set<String> = []
   ) -> [Desktop] {
-    let rank = { (d: Desktop) in d.id == last ? 0 : connected.contains(d.id) ? 1 : 2 }
+    let rank = { (d: Desktop) in (connected.contains(d.id) ? 0 : 2) + (d.id == last ? 0 : 1) }
     return desktops.enumerated()
       .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
       .map(\.element)
