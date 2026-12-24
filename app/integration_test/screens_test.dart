@@ -145,6 +145,14 @@ PhoneState phone(
   ],
 );
 
+/// Three desktops, with made-up names: one together, one away, one that
+/// doesn't answer this phone.
+PhoneState severalDesktops() => phoneWith([
+  pairedDesktop(0, name: 'Workstation', power: true),
+  pairedDesktop(1, name: 'Studio Mac', link: LinkState.searching, attempt: 5),
+  pairedDesktop(2, name: 'Living room PC', link: LinkState.refused),
+]);
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final api = FakeRustLibApi();
@@ -280,6 +288,37 @@ void main() {
     api.onboarded = false;
     await shoot(tester, 'phone-onboarding', phoneSize, phoneApp);
     api.onboarded = true;
+  });
+
+  testWidgets('phone with several desktops', (tester) async {
+    api.onboarded = true;
+    api.current = severalDesktops();
+    // Not pumpAndSettle: the dots behind never come to rest.
+    Future<void> Function(WidgetTester) tap(String key) =>
+        (tester) => tester.tap(find.byKey(Key(key)));
+
+    await shoot(tester, 'phone-several', phoneSize, phoneApp);
+    await shoot(
+      tester,
+      'phone-desktop-page',
+      const Size(393, 1100),
+      phoneApp,
+      act: tap('desktop-card-d0'),
+    );
+    await shoot(
+      tester,
+      'phone-choose-desktop',
+      phoneSize,
+      phoneApp,
+      act: tap('send-files'),
+    );
+    await shoot(
+      tester,
+      'phone-settings-several',
+      phoneSize,
+      phoneApp,
+      act: openSettings,
+    );
   });
 
   testWidgets('desktop', (tester) async {
