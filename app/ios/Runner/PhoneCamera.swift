@@ -82,7 +82,7 @@ final class PhoneCamera {
   /// The user is being asked (or iOS asks for the camera).
   private var asking = false
   private var running = false
-  private var alert: UIAlertController?
+  private var alert: AlertWindow?
   private var source: CameraSource?
   private let slot = EncoderSlot()
   private var opened: CameraOpened?
@@ -161,21 +161,21 @@ final class PhoneCamera {
       message: "As a webcam for its video calls. Keep Tawam open while it’s on.",
       preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "Not now", style: .cancel) { [weak self] _ in
+      self?.alert?.close()
       self?.alert = nil
       self?.declined()
     })
     alert.addAction(UIAlertAction(title: "Start camera", style: .default) { [weak self] _ in
+      self?.alert?.close()
       self?.alert = nil
       self?.allowed()
     })
     alert.preferredAction = alert.actions.last
-    guard let root = Self.topViewController() else {
+    self.alert = AlertWindow(alert)
+    if self.alert == nil {
       asking = false
       report(Self.stopFailed)
-      return
     }
-    self.alert = alert
-    root.present(alert, animated: true)
   }
 
   /// The user said yes: iOS asks for the camera the first time.
@@ -314,7 +314,7 @@ final class PhoneCamera {
     if asking {
       asking = false
       // At once: another question may be about to go up.
-      alert?.dismiss(animated: false)
+      alert?.close()
       alert = nil
       if let reason { report(reason) }
       return
@@ -406,6 +406,31 @@ final class PhoneCamera {
       ]
     }
   #endif
+}
+
+/// A question in a window of its own: it shows above the camera's and the
+/// broadcast picker's screens, which may belong to another desktop, and taking
+/// it down leaves any other question up. Each action must `close` it.
+final class AlertWindow {
+  private let window: UIWindow
+
+  init?(_ alert: UIAlertController) {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    guard let scene = scenes.first(where: { $0.activationState == .foregroundActive })
+      ?? scenes.first
+    else { return nil }
+    window = UIWindow(windowScene: scene)
+    window.windowLevel = .alert + 2
+    window.rootViewController = UIViewController()
+    window.isHidden = false
+    window.rootViewController?.present(alert, animated: true)
+  }
+
+  func close() {
+    // At once: another question may be about to go up.
+    window.rootViewController?.dismiss(animated: false)
+    window.isHidden = true
+  }
 }
 
 /// A little more time after leaving the screen. Main thread.

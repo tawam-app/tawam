@@ -6,31 +6,31 @@ import UIKit
 final class PhoneLinks {
   static let shared = PhoneLinks()
 
-  private var pending: [URL] = []
+  private var pending: [(url: URL, desktop: String)] = []
   private var offering = false
 
   /// 0 sent, 1 queued, 2 not a link, 3 not paired, 4 failed.
-  func send(_ text: String) -> Int32 {
-    PairedDesktop.firstID.withCString { id in
+  func send(_ text: String, to desktop: String) -> Int32 {
+    desktop.withCString { id in
       text.withCString { tawam_ios_send_link(id, $0) }
     }
   }
 
-  func received(_ url: String) {
+  func received(_ url: String, from desktop: String) {
     guard let parsed = URL(string: url) else { return }
     if UIApplication.shared.applicationState == .active {
       UIApplication.shared.open(parsed)
     } else {
-      pending.append(parsed)
+      pending.append((parsed, desktop))
     }
   }
 
   /// The app came to the front: offer what arrived while away, one by one.
   func offerPending() {
     guard !offering, !pending.isEmpty, let host = Self.root() else { return }
-    let url = pending.removeFirst()
+    let (url, desktop) = pending.removeFirst()
     let alert = UIAlertController(
-      title: "Link from your desktop",
+      title: "Link from \(desktop.isEmpty ? "your desktop" : desktop)",
       message: url.absoluteString,
       preferredStyle: .alert
     )
