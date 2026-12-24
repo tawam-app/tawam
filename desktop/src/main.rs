@@ -480,13 +480,20 @@ impl Instance {
         }
     }
 
-    /// Clipboard and files, honest logs for what this slice can't do, then
-    /// the interface on the private Unix socket.
+    /// Notifications, media, files, honest logs for what this slice can't
+    /// do, then the interface on the private Unix socket.
     async fn serve(&self, daemon: &Arc<Daemon>, state: &std::path::Path) -> Result<(), String> {
         if let Err(e) = daemon.show_macos(state.join("icons")) {
             daemon.log(format!("phones' notifications won't show: {e}"));
         }
-        daemon.log("no media control: media players aren't on this Mac yet");
+        match tawam_desktop::mpris::Players::open().await {
+            Ok(players) => daemon.serve_media(&players, state),
+            Err(e) => daemon.log(format!("no media control: {e}")),
+        }
+        daemon.log(
+            "the Mac's own players can't go to phones or pause for calls: macOS has no public \
+             way to see them",
+        );
         daemon.log("Do Not Disturb won't be mirrored: it isn't on this Mac yet");
         daemon.serve_files(
             state.join("transfers"),

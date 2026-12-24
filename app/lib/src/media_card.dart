@@ -12,7 +12,11 @@ enum _OnCall { pause, turnDown, nothing }
 /// The desktop's media switches (docs/media.md): pausing or turning down for
 /// the phone's calls, and showing what plays here on the phone.
 class DesktopMediaCard extends StatefulWidget {
-  const DesktopMediaCard({super.key});
+  const DesktopMediaCard({super.key, this.macos});
+
+  /// Whether this is a Mac, which can't see or pause its own players; tests
+  /// set it.
+  final bool? macos;
 
   @override
   State<DesktopMediaCard> createState() => _DesktopMediaCardState();
@@ -69,6 +73,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final macos = widget.macos ?? Platform.isMacOS;
     final s = _settings;
     final onCall = s == null || !s.pauseForCalls
         ? (s == null ? _OnCall.pause : _OnCall.nothing)
@@ -82,12 +87,13 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const CardTitle(Icons.music_note_rounded, 'Music and calls'),
-            if (Platform.isMacOS)
+            if (macos)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Text(
-                  'Music and calls aren’t on this Mac yet: Tawam can’t see '
-                  'what other apps play, or pause them.',
+                  'Tawam can’t see what this Mac’s apps play: macOS has no '
+                  'public way to. So it can’t pause them for calls or show '
+                  'them on your phone, only turn the Mac down.',
                   key: const Key('desktop-media-macos'),
                   style: textTheme.bodyMedium,
                 ),
@@ -114,13 +120,17 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                 child: SegmentedButton<_OnCall>(
                   key: const Key('desktop-media-on-call'),
                   showSelectedIcon: false,
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: _OnCall.pause,
-                      icon: Icon(Icons.pause_rounded),
-                      label: Text('Pause', key: Key('desktop-media-pause')),
+                      enabled: !macos,
+                      icon: const Icon(Icons.pause_rounded),
+                      label: const Text(
+                        'Pause',
+                        key: Key('desktop-media-pause'),
+                      ),
                     ),
-                    ButtonSegment(
+                    const ButtonSegment(
                       value: _OnCall.turnDown,
                       icon: Icon(Icons.volume_down_rounded),
                       label: Text(
@@ -128,7 +138,7 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
                         key: Key('desktop-media-turn-down'),
                       ),
                     ),
-                    ButtonSegment(
+                    const ButtonSegment(
                       value: _OnCall.nothing,
                       icon: Icon(Icons.music_note_rounded),
                       label: Text(
@@ -155,7 +165,17 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
               ),
             ),
             const SizedBox(height: 4),
-            if (onCall == _OnCall.pause)
+            if (onCall == _OnCall.pause && macos)
+              Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 8),
+                child: Text(
+                  'A Mac can’t pause other apps, so nothing happens: pick '
+                  'Turn down.',
+                  key: const Key('desktop-media-no-pause'),
+                  style: textTheme.bodySmall,
+                ),
+              )
+            else if (onCall == _OnCall.pause)
               SwitchListTile(
                 key: const Key('desktop-media-resume'),
                 title: const Text('Play again after the call'),
@@ -204,7 +224,13 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
               Padding(
                 padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
                 child: Text(
-                  s.turnDownAvailable
+                  macos && s.turnDownAvailable
+                      ? 'Once you answer, not while it rings. Of the Mac’s '
+                            'whole volume, and back up after the call. If you '
+                            'change it meanwhile, it stays where you put it.'
+                      : macos
+                      ? 'Tawam can’t reach this Mac’s output volume.'
+                      : s.turnDownAvailable
                       ? 'Once you answer, not while it rings. Of each '
                             'app’s own volume, and back up after the call. An '
                             'app you turn up or down meanwhile stays where '
@@ -222,17 +248,24 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
             SwitchListTile(
               key: const Key('desktop-media-share'),
               title: const Text('Show what’s playing here on your phone'),
-              subtitle: const Text(
-                'A media notification on the phone, with play, pause and skip',
+              subtitle: Text(
+                macos
+                    ? 'Not on a Mac: Tawam can’t see what its apps play'
+                    : 'A media notification on the phone, with play, pause '
+                          'and skip',
               ),
-              value: s?.share ?? true,
-              onChanged: s == null ? null : (v) => _change(share: v),
+              value: !macos && (s?.share ?? true),
+              onChanged: s == null || macos ? null : (v) => _change(share: v),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Text(
-                'What your phone plays shows here as a player of its own: '
-                'your media keys and the desktop’s media controls reach it.',
+                macos
+                    ? 'What your phone plays shows in Control Center’s Now '
+                          'Playing, with play, pause, skip and seek.'
+                    : 'What your phone plays shows here as a player of its '
+                          'own: your media keys and the desktop’s media '
+                          'controls reach it.',
                 style: textTheme.bodySmall,
               ),
             ),

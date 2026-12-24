@@ -145,8 +145,10 @@ const IOS: &[&str] = &[
     DESKTOP_POWER,
 ];
 
-/// What the Mac desktop does so far: no media players, Do Not Disturb or
-/// video yet. Each is added here when it works.
+/// What the Mac desktop does so far: the phone's players, but not the Mac's
+/// own (macOS has no public way to see them); no Do Not Disturb yet. The
+/// webcam shows in its window only: no virtual camera for other apps yet.
+/// Each is added here when it works.
 const MACOS: &[&str] = &[
     NOTIFY,
     NOTIFY_REPLY,
@@ -155,7 +157,13 @@ const MACOS: &[&str] = &[
     CLIPBOARD_SETTINGS,
     FILES,
     LINKS,
+    MEDIA_PHONE,
     CALL,
+    MIRROR,
+    MIRROR_CONTROL,
+    MIRROR_SOUND,
+    MIRROR_HELPER,
+    WEBCAM,
     BATTERY,
     PHONE_RING,
     PHONE_RINGER,
@@ -555,7 +563,24 @@ mod tests {
         let mac = current(Platform::Macos);
         assert!(both_support(&phone, &mac, FILES));
         assert!(both_support(&phone, &mac, NOTIFY_REPLY));
-        assert!(!both_support(&phone, &mac, MIRROR));
+        assert!(both_support(&phone, &mac, MIRROR));
+        assert!(both_support(&phone, &mac, MIRROR_CONTROL));
+        assert!(both_support(&phone, &mac, MIRROR_SOUND));
+        assert!(both_support(&phone, &mac, WEBCAM));
+        assert!(both_support(&phone, &mac, MEDIA_PHONE));
+        assert!(!both_support(&phone, &mac, MEDIA_DESKTOP));
+        assert!(!both_support(&phone, &mac, DND));
+        // The phone's players go to the Mac; the Mac has none to send.
+        let players = Body::MediaPlayers(v1::MediaPlayers::default());
+        let command = Body::MediaCommand(v1::MediaCommand::default());
+        assert!(may_send(&players, &phone, &mac, Role::Phone));
+        assert!(may_send(&command, &mac, &phone, Role::Desktop));
+        assert!(!may_send(&players, &mac, &phone, Role::Desktop));
+        assert!(!may_send(&command, &phone, &mac, Role::Phone));
+        // A released Android phone (no list) gets them too.
+        let old = resolved(&hello(ProtoPlatform::Android, &[]));
+        assert!(both_support(&old, &mac, MIRROR_SOUND));
+        assert!(both_support(&old, &mac, MEDIA_PHONE));
     }
 
     #[test]
@@ -641,7 +666,7 @@ mod tests {
         // The screen itself is needed too.
         let no_screen = names(&[MARKER, MIRROR_HELPER]);
         assert!(!may_send(&offer, &no_screen, &desktop, Role::Phone));
-        // Never assumed: no old build lists it, nor the Mac or iPhone yet.
+        // Never assumed: no old build lists it, nor the iPhone yet.
         for old in [
             resolved(&hello(ProtoPlatform::Linux, &[])),
             resolved(&hello(ProtoPlatform::Windows, &[])),
@@ -651,7 +676,7 @@ mod tests {
             assert!(!may_send(&ready, &desktop, &old, Role::Desktop));
             assert!(!may_receive(&offer, &desktop, &old, Role::Phone));
         }
-        assert!(!current(Platform::Macos).iter().any(|c| c == MIRROR_HELPER));
+        assert!(current(Platform::Macos).iter().any(|c| c == MIRROR_HELPER));
         assert!(!ios().iter().any(|c| c == MIRROR_HELPER));
     }
 

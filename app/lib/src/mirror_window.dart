@@ -13,7 +13,7 @@ import 'package:tawam/src/rust/api/desktop.dart';
 /// The whole of a mirror window (`tawam --mirror ID`): asks phone [id] to show
 /// its screen (it asks its user), then shows it. tawamd hands over the video
 /// as a pipe; the runner decodes it into a texture (linux/runner/mirror.cc,
-/// windows/runner/mirror.cpp).
+/// windows/runner/mirror.cpp, macos/Runner/MirrorChannel.swift).
 /// Closing the window ends it. When the phone allows control, the mouse
 /// taps and swipes on it (right click is Back, middle click Home), the
 /// keyboard types into it, and a bar has its buttons.
@@ -27,6 +27,7 @@ class MirrorWindow extends StatefulWidget {
     this.startSound = _startSound,
     this.stats = mirrorStats,
     this.channel = const MethodChannel('tawam/mirror'),
+    this.macos,
   });
 
   /// The phone's device ID.
@@ -47,6 +48,9 @@ class MirrorWindow extends StatefulWidget {
 
   /// The runner's decoder.
   final MethodChannel channel;
+
+  /// Whether this is a Mac (⌘V pastes, other wheel steps); tests set it.
+  final bool? macos;
 
   static Future<int> _start(String id) => startMirror(id: id);
   static Future<void> _stop() => stopMirror();
@@ -72,6 +76,8 @@ class _MirrorWindowState extends State<MirrorWindow> {
   String? _error;
 
   var _starting = false;
+
+  bool get _macos => widget.macos ?? Platform.isMacOS;
 
   /// Input goes to tawamd one call at a time, in order.
   Future<void> _sent = Future.value();
@@ -310,9 +316,11 @@ class _MirrorWindowState extends State<MirrorWindow> {
   void _signal(PointerSignalEvent e, Size size) {
     if (!_control || e is! PointerScrollEvent) return;
     final at = _fraction(e.localPosition, size);
-    // Flutter's Linux embedder gives about 53 pixels a wheel notch.
-    final dx = e.scrollDelta.dx / 53;
-    final dy = e.scrollDelta.dy / 53;
+    // Pixels a wheel notch: about 53 from Flutter's Linux embedder, 40 a
+    // line from its macOS one.
+    final notch = _macos ? 40 : 53;
+    final dx = e.scrollDelta.dx / notch;
+    final dy = e.scrollDelta.dy / notch;
     _send(() => mirrorScroll(x: at.dx, y: at.dy, dx: dx, dy: dy));
   }
 
@@ -335,7 +343,8 @@ class _MirrorWindowState extends State<MirrorWindow> {
       _send(() => mirrorKey(name: key));
       return KeyEventResult.handled;
     }
-    if (keyboard.isControlPressed && e.logicalKey == LogicalKeyboardKey.keyV) {
+    final paste = _macos ? keyboard.isMetaPressed : keyboard.isControlPressed;
+    if (paste && e.logicalKey == LogicalKeyboardKey.keyV) {
       _send(() async {
         final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
         if (text != null && text.isNotEmpty) await mirrorText(text: text);

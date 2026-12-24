@@ -89,6 +89,17 @@ sequenceDiagram
   or full range, as the stream says) for a Flutter pixel-buffer texture. A message from the
   decoder's thread reaches Dart through the window's message queue.
 
+- **macOS (`app/macos/Runner/MirrorChannel.swift` and the files beside it).** The window reaches
+  `tawamd` over peer-to-peer D-Bus on a private Unix socket (`desktop/src/macos/ipc.rs`), which
+  passes the pipe's file descriptor as on Linux (`desktop/tests/mirror_macos.rs`). A thread reads
+  the pipe, finds where each frame ends (the access unit delimiters `tawamd` writes after it) and
+  hands it to VideoToolbox, which decodes it at once into an IOSurface `CVPixelBuffer`; vImage
+  turns it when asked, and the newest one is the Flutter texture, so a late frame is replaced, not
+  queued. Every length in the stream is checked, and a stream that won't decode ends with an error.
+  The sound is AAC into an AudioQueue, at most 5 frames (about 107 ms) queued; more are dropped.
+  One window per phone: a lock file in `$TMPDIR` holds the window's PID, which a second one brings
+  up instead.
+
 ## Why these choices
 
 - **The window decodes, not `tawamd`.** Frames never cross D-Bus, and `tawamd` stays small and
@@ -97,7 +108,8 @@ sequenceDiagram
 - **A window of its own** (another process of the same app, like the reply window): Flutter on
   Linux has one window per process, and the main window stays usable. One per phone: the mirror
   and camera windows hold a name of their own for their phone (a session-bus name on Linux, a
-  named mutex on Windows; `app/linux/runner/my_application.cc`, `app/windows/runner/main.cpp`),
+  named mutex on Windows, a locked file on macOS; `app/linux/runner/my_application.cc`,
+  `app/windows/runner/main.cpp`, `app/macos/Runner/MediaWindowLock.swift`),
   so clicking "Show screen" again brings the open window up instead of opening another and
   restarting the phone's session.
 - **H.264 only**: every Android encoder has it, and every desktop can decode it. H.265
@@ -218,7 +230,7 @@ a second track; silencing it in the window doesn't silence the recording.
   in QUIC's send buffer before the phone's queue notices and drops frames.
 - Apps that block capture (banking, DRM video) show black.
 - Sound plays on both phone and desktop; Android can't silence the phone from here without shell
-  rights. On Windows up to about 160 ms of sound can queue.
+  rights. On Windows up to about 160 ms of sound can queue, on macOS about 107 ms.
 - A still screen's keyframe can be up to about a second old, so a recording's sound may start that
   much after its picture.
 - The desktop asks; the phone can't start it from its side.
@@ -235,3 +247,5 @@ cargo run -p tawam-core --example phone -- --state DIR script 127.0.0.1 600 scre
 ```
 
 Then **Show its screen** in the window. `desktop/tests/mirror.rs` covers the relay without a window, and `desktop/tests/phone_controls.rs` the sound's.
+`control:ready` makes the dev phone take taps and typing and print them, and `camera:FILE` (with
+`rotation:DEGREES`) answers camera requests.

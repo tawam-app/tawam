@@ -1,8 +1,8 @@
 # Phone as webcam
 
 Status: **current as of 1.0.** On Linux the desktop shows the phone's camera to other apps
-through v4l2loopback, on Windows as a DirectShow camera. The phone side and the stream follow
-[mirroring.md](mirroring.md).
+through v4l2loopback, on Windows as a DirectShow camera. On macOS it shows in the camera window
+only, for now. The phone side and the stream follow [mirroring.md](mirroring.md).
 
 Related: [mirroring.md](mirroring.md) (the same media stream), [protocol.md](protocol.md),
 [architecture.md](architecture.md).
@@ -145,6 +145,12 @@ refused at once and the window says so. Screen mirroring can run at the same tim
   picture comes back when a window sends again (no reopening the camera). Tried in Chrome on
   Windows 10: 1280×720 at 30 a second, mirroring and switching cameras carried through.
 
+- **macOS (`app/macos/Runner/MirrorChannel.swift`).** The camera window decodes and turns the
+  picture as the mirror window does, and shows it; switching cameras and mirroring work. There's
+  no camera for other apps yet: that's a CoreMediaIO camera extension, which needs a signed app
+  and the user's approval (phase 4 of [ios-macos.md](ios-macos.md)). The window says other apps
+  can't use it.
+
 ## Setup from the window
 
 **Install** (`app/lib/src/camera_setup.dart`) runs one script as root with `pkexec`; the desktop asks
@@ -208,6 +214,7 @@ fight; then setup adds our device to the loaded module with `v4l2loopback-ctl ad
   no PipeWire camera node.
 - On Windows only apps that list DirectShow cameras see it (browsers, Zoom, OBS), not Media
   Foundation-only ones such as Windows' Camera app.
+- On macOS no other app sees it yet.
 
 ## Open questions
 

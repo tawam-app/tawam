@@ -45,6 +45,10 @@ const ADMIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Time a media stream's header has to arrive.
 const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Longest a control message waits for a helper that doesn't read, so it
+/// can't put off a stop or the end of its grant.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Longest a graceful close waits for the other side to read the last
 /// message and hang up.
 const LINGER: Duration = Duration::from_millis(500);
@@ -147,7 +151,10 @@ pub(super) async fn admit(
         request_keyframe: true,
         ..Default::default()
     };
-    framing::write_frame(&mut send, &envelope(Body::MediaControl(hello))).await?;
+    let hello = envelope(Body::MediaControl(hello));
+    tokio::time::timeout(WRITE_TIMEOUT, framing::write_frame(&mut send, &hello))
+        .await
+        .map_err(|_| TransportError::Timeout)??;
     Ok(HelperConnection {
         guard,
         send,
@@ -262,7 +269,11 @@ impl HelperConnection {
         let (mut video, mut sound) = (false, false);
         let expires_at = tokio::time::Instant::from_std(claim.expires_at);
         let write = async |send: &mut SendStream, body: Body| {
-            framing::write_frame(send, &envelope(body)).await.is_ok()
+            matches!(
+                tokio::time::timeout(WRITE_TIMEOUT, framing::write_frame(send, &envelope(body)))
+                    .await,
+                Ok(Ok(()))
+            )
         };
 
         let mut next = Some(HelperEvent::Info(first));

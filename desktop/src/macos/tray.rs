@@ -218,16 +218,14 @@ fn run_action(action: Action) {
             }
         }
         Action::Mirror(id) => {
-            daemon.log(format!(
-                "menu bar: showing a phone's screen isn't on this Mac yet ({id})"
-            ));
-            daemon.open_window();
+            if let Err(e) = daemon.open_mirror(&id) {
+                daemon.log(format!("menu bar: can't show the screen: {e}"));
+            }
         }
         Action::Camera(id) => {
-            daemon.log(format!(
-                "menu bar: using a phone as a webcam isn't on this Mac yet ({id})"
-            ));
-            daemon.open_window();
+            if let Err(e) = daemon.open_camera(&id) {
+                daemon.log(format!("menu bar: can't use the camera: {e}"));
+            }
         }
         Action::Quit => {
             if let Some(quit) = QUIT.get() {
@@ -271,8 +269,7 @@ impl MenuTarget {
     }
 }
 
-/// The menu for `state`, matching Linux and Windows. Screen and camera stay
-/// listed but disabled: they aren't on this Mac yet.
+/// The menu for `state`, matching Linux and Windows.
 pub fn menu_items(state: &State, now: u64) -> Vec<Item> {
     let mut items = Vec::new();
     for d in &state.devices {
@@ -322,6 +319,8 @@ pub fn menu_items(state: &State, now: u64) -> Vec<Item> {
 
 fn phone_menu(d: &crate::dbus::Device) -> Vec<Item> {
     let id = d.id.clone();
+    // An iPhone sends its camera, not its screen.
+    let screen = d.connected && d.platform != "ios";
     vec![
         Item::Action {
             label: "Send files…".into(),
@@ -347,12 +346,12 @@ fn phone_menu(d: &crate::dbus::Device) -> Vec<Item> {
         Item::Action {
             label: "Show screen".into(),
             action: Action::Mirror(id.clone()),
-            enabled: false,
+            enabled: screen,
         },
         Item::Action {
             label: "Use as webcam".into(),
             action: Action::Camera(id),
-            enabled: false,
+            enabled: d.connected,
         },
     ]
 }
@@ -445,11 +444,26 @@ mod tests {
                     i,
                     Item::Action {
                         label,
-                        enabled: false,
-                        ..
+                        enabled: true,
+                        action: Action::Mirror(_),
                     } if label == "Show screen"
                 )));
+                assert!(items.iter().any(|i| matches!(
+                    i,
+                    Item::Action {
+                        label,
+                        enabled: true,
+                        action: Action::Camera(_),
+                    } if label == "Use as webcam"
+                )));
             }
+            other => panic!("{other:?}"),
+        }
+        match &items[1] {
+            Item::Phone { items, .. } => assert!(items.iter().any(|i| matches!(
+                i,
+                Item::Action { label, enabled: false, .. } if label == "Show screen"
+            ))),
             other => panic!("{other:?}"),
         }
         assert!(items.iter().any(|i| matches!(
@@ -460,5 +474,18 @@ mod tests {
             i,
             Item::Action { label, .. } if label == "Open Tawam"
         )));
+    }
+
+    #[test]
+    fn an_iphone_has_a_camera_but_no_screen_yet() {
+        let mut iphone = phone("iPhone", true, true, 10_000);
+        iphone.platform = "ios".into();
+        let items = phone_menu(&iphone);
+        for (label, works) in [("Show screen", false), ("Use as webcam", true)] {
+            assert!(items.iter().any(|i| matches!(
+                i,
+                Item::Action { label: l, enabled, .. } if l == label && *enabled == works
+            )));
+        }
     }
 }

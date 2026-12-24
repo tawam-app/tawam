@@ -680,7 +680,7 @@ pub async fn serve(daemon: Arc<Daemon>, connection: &Connection) -> zbus::Result
             },
         )
         .await?;
-    forward_signals(daemon, connection).await
+    forward_signals(daemon, connection).await.map(drop)
 }
 
 /// Serves `daemon` on a connection still being built (Windows and macOS: one
@@ -695,12 +695,29 @@ pub(crate) fn serve_on(
     builder.serve_at(OBJECT_PATH, DaemonInterface { daemon })
 }
 
+/// Sends signals to one client (Windows and macOS) until it goes.
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) async fn serve_client(daemon: Arc<Daemon>, connection: &Connection) -> zbus::Result<()> {
+    use futures_util::StreamExt;
+
+    let signals = forward_signals(daemon, connection).await?;
+    // The stream ends when the client goes; until then it only watches.
+    let mut messages = zbus::MessageStream::from(connection);
+    while let Some(Ok(_)) = messages.next().await {}
+    for task in signals {
+        task.abort();
+    }
+    Ok(())
+}
+
 /// Sends `Changed`, `TransfersChanged` and `DevicePaired` on `connection`,
-/// where the interface is served.
-pub(crate) async fn forward_signals(
+/// where the interface is served. Returns the tasks that do: each holds the
+/// connection open until its next signal fails, so abort them once a client
+/// goes.
+async fn forward_signals(
     daemon: Arc<Daemon>,
     connection: &Connection,
-) -> zbus::Result<()> {
+) -> zbus::Result<[tokio::task::AbortHandle; 3]> {
     let server = connection.object_server();
     let iface = server.interface::<_, DaemonInterface>(OBJECT_PATH).await?;
 
@@ -708,7 +725,7 @@ pub(crate) async fn forward_signals(
     // per client (`ipc`), and clients come and go.
     let emitter = iface.signal_emitter().clone();
     let mut changes = daemon.subscribe();
-    tokio::spawn(async move {
+    let state = tokio::spawn(async move {
         while changes.changed().await.is_ok() {
             if DaemonInterface::changed(&emitter).await.is_err() {
                 break;
@@ -718,7 +735,7 @@ pub(crate) async fn forward_signals(
 
     let emitter = iface.signal_emitter().clone();
     let mut transfers = daemon.subscribe_transfers();
-    tokio::spawn(async move {
+    let transferring = tokio::spawn(async move {
         while transfers.changed().await.is_ok() {
             if DaemonInterface::transfers_changed(&emitter).await.is_err() {
                 break;
@@ -728,7 +745,7 @@ pub(crate) async fn forward_signals(
 
     let emitter = iface.signal_emitter().clone();
     let mut paired = daemon.subscribe_paired();
-    tokio::spawn(async move {
+    let pairing = tokio::spawn(async move {
         while paired.changed().await.is_ok() {
             let device = paired.borrow_and_update().clone();
             if let Some(device) = device
@@ -740,5 +757,9 @@ pub(crate) async fn forward_signals(
             }
         }
     });
-    Ok(())
+    Ok([
+        state.abort_handle(),
+        transferring.abort_handle(),
+        pairing.abort_handle(),
+    ])
 }

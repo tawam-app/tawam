@@ -54,21 +54,29 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
   with the headless phone on an unsigned build: pairing, files, phone notifications reaching
   Notification Center and removed when the phone removes them, the window restarting `tawamd`.
   The file chooser opens and leaves the rest running. Not clicked by anyone yet: the menu bar's
-  entries, a notification's buttons and typed reply, picking and dropping files. Not yet: media,
-  Do Not Disturb, video, and starting at login, which needs a signed app.
+  entries, a notification's buttons and typed reply, picking and dropping files. Not yet:
+  Do Not Disturb, and starting at login, which needs a signed app.
+- Phase 3, video and media with Android. The Mac window shows the phone's screen with its sound,
+  taps, typing and buttons, and its camera (in the window only: no camera for other apps until
+  phase 4). The phone's players show in Now Playing; the Mac turns its whole volume down for calls
+  but can't pause or show its own players (no public API). Seen with the headless phone on an
+  unsigned debug build: the decoded screen and camera pictures saved from the window, the camera
+  turned and mirrored, Home and Back reaching the phone, and 10 sessions in one window and 10
+  windows opened and closed leaving no extra threads, files or processes. Not tried: a real
+  phone, Now Playing showing and its buttons, scrolling and typing on the real window, recording.
 - Phase 4, the iPhone's camera as a webcam, on the simulator with a drawn picture in place of the
   camera (it has none), against the `desktop` example (`scripts/ios-camera-e2e.py`): the user
   saying no, H.264 arriving and decoding to the right picture, switching cameras, a keyframe
   asked for, a second request taking over, stopping from either side, the app leaving the screen
-  (and a request while it's away), and the link lost. Linux and Windows enable only the webcam for
-  an iPhone. Not tried: a real camera, the consent and permission prompts by hand, rotation on a
-  held phone, a Linux or Windows window showing it.
-- Phase 4, the iPhone's screen (decision 9): the core and Linux/Windows `tawamd` half. Grants,
+  (and a request while it's away), and the link lost. Linux, Windows and macOS enable only the
+  webcam for an iPhone. Not tried: a real camera, the consent and permission prompts by hand,
+  rotation on a held phone, a Linux, Windows or Mac window showing it.
+- Phase 4, the iPhone's screen (decision 9): the core and `tawamd` half. Grants,
   the `tawam-media/1` connection, the helper's client half in the core and `tawamd` showing a
   helper's screen in the usual window, tested in `core/tests/media_helper.rs` and
   `desktop/tests/helper_mirror.rs`, and by hand with the headless phone's `helper-screen:` step.
-  Not built: the broadcast extension, the iPhone app's side and the Mac's (`IOS` and `MACOS` don't
-  list the screen yet).
+  Not built: the broadcast extension and the iPhone app's side (`IOS` doesn't list the screen
+  yet).
 - Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
   ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
   for Keychain access again.

@@ -662,16 +662,12 @@ pub async fn set_desktop_links(choice: LinkChoice) -> anyhow::Result<()> {
 pub async fn open_mirror(id: String) -> anyhow::Result<()> {
     #[cfg(windows)]
     tawam_desktop::ipc::let_daemon_take_focus();
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.open_mirror(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
-        anyhow::bail!(if cfg!(target_os = "macos") {
-            "screen mirroring isn’t on this Mac yet"
-        } else {
-            "no desktop daemon on this platform"
-        })
+        anyhow::bail!("no desktop daemon on this platform")
     }
 }
 
@@ -680,7 +676,7 @@ pub async fn open_mirror(id: String) -> anyhow::Result<()> {
 /// session. On Windows, a pipe handle the same way, which gives a frame per
 /// read. `DesktopState.mirror` says how it goes.
 pub async fn start_mirror(id: String) -> anyhow::Result<i32> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::fd::IntoRawFd;
         let fd = daemon::call(move |p| async move { p.start_mirror(&id).await }).await?;
@@ -691,7 +687,7 @@ pub async fn start_mirror(id: String) -> anyhow::Result<i32> {
         let name = daemon::call(move |p| async move { p.start_mirror(&id).await }).await?;
         media_handle(&name)
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
         anyhow::bail!("screen mirroring isn't on this platform")
@@ -701,7 +697,7 @@ pub async fn start_mirror(id: String) -> anyhow::Result<i32> {
 /// The running screen session's sound: a file descriptor (a handle on Windows)
 /// as `start_mirror` returns, with AAC with ADTS headers coming out of it.
 pub async fn start_mirror_sound() -> anyhow::Result<i32> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::fd::IntoRawFd;
         let fd = daemon::call(|p| async move { p.mirror_sound_pipe().await }).await?;
@@ -712,7 +708,7 @@ pub async fn start_mirror_sound() -> anyhow::Result<i32> {
         let name = daemon::call(|p| async move { p.mirror_sound_pipe().await }).await?;
         media_handle(&name)
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         anyhow::bail!("screen mirroring isn't on this platform")
     }
@@ -731,9 +727,9 @@ fn media_handle(name: &str) -> anyhow::Result<i32> {
 /// Starts saving the running screen session to an MP4; `stamp` is the date and
 /// time for its name.
 pub async fn start_mirror_recording(stamp: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.start_mirror_recording(&stamp).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = stamp;
         anyhow::bail!("no desktop daemon on this platform")
@@ -753,26 +749,26 @@ pub struct MirrorStats {
 }
 
 pub async fn mirror_stats() -> anyhow::Result<MirrorStats> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.mirror_stats().await })
         .await
         .map(|(fps, kbps, late_ms)| MirrorStats { fps, kbps, late_ms });
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// Stops saving it; the file, or empty if nothing went in.
 pub async fn stop_mirror_recording() -> anyhow::Result<String> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(|p| async move { p.stop_mirror_recording().await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 pub async fn stop_mirror() -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.stop_mirror().await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
@@ -780,16 +776,12 @@ pub async fn stop_mirror() -> anyhow::Result<()> {
 pub async fn open_camera(id: String) -> anyhow::Result<()> {
     #[cfg(windows)]
     tawam_desktop::ipc::let_daemon_take_focus();
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.open_camera(&id).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = id;
-        anyhow::bail!(if cfg!(target_os = "macos") {
-            "using a phone as a webcam isn’t on this Mac yet"
-        } else {
-            "no desktop daemon on this platform"
-        })
+        anyhow::bail!("no desktop daemon on this platform")
     }
 }
 
@@ -797,7 +789,7 @@ pub async fn open_camera(id: String) -> anyhow::Result<()> {
 /// phone's choice). Returns a file descriptor (a handle on Windows) as `start_mirror` does.
 /// `DesktopState.camera` says how it goes.
 pub async fn start_camera(id: String, facing: String) -> anyhow::Result<i32> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         use std::os::fd::IntoRawFd;
         let fd = daemon::call(move |p| async move { p.start_camera(&id, &facing).await }).await?;
@@ -808,7 +800,7 @@ pub async fn start_camera(id: String, facing: String) -> anyhow::Result<i32> {
         let name = daemon::call(move |p| async move { p.start_camera(&id, &facing).await }).await?;
         media_handle(&name)
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (id, facing);
         anyhow::bail!("the phone's camera isn't on this platform")
@@ -817,17 +809,17 @@ pub async fn start_camera(id: String, facing: String) -> anyhow::Result<i32> {
 
 /// Ends the camera session.
 pub async fn stop_camera() -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.stop_camera().await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     anyhow::bail!("no desktop daemon on this platform")
 }
 
 /// Switches the running camera session to camera `facing`, "back" or "front".
 pub async fn camera_facing(facing: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.camera_facing(&facing).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = facing;
         anyhow::bail!("no desktop daemon on this platform")
@@ -838,9 +830,9 @@ pub async fn camera_facing(facing: String) -> anyhow::Result<()> {
 /// at (`x`, `y`), fractions of the picture. Ignored unless
 /// `MirrorState.control` is "ready"; so are the other inputs.
 pub async fn mirror_pointer(action: String, x: f64, y: f64) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.mirror_pointer(&action, x, y).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (action, x, y);
         anyhow::bail!("no desktop daemon on this platform")
@@ -849,9 +841,9 @@ pub async fn mirror_pointer(action: String, x: f64, y: f64) -> anyhow::Result<()
 
 /// The mouse wheel at (`x`, `y`): `dx`, `dy` in notches, positive = right, down.
 pub async fn mirror_scroll(x: f64, y: f64, dx: f64, dy: f64) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.mirror_scroll(x, y, dx, dy).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = (x, y, dx, dy);
         anyhow::bail!("no desktop daemon on this platform")
@@ -861,9 +853,9 @@ pub async fn mirror_scroll(x: f64, y: f64, dx: f64, dy: f64) -> anyhow::Result<(
 /// One of the phone's buttons: "back", "home", "recents", "notifications" or
 /// "quick-settings".
 pub async fn mirror_button(name: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.mirror_button(&name).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = name;
         anyhow::bail!("no desktop daemon on this platform")
@@ -872,9 +864,9 @@ pub async fn mirror_button(name: String) -> anyhow::Result<()> {
 
 /// Text typed into the phone's focused field.
 pub async fn mirror_text(text: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.mirror_text(&text).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = text;
         anyhow::bail!("no desktop daemon on this platform")
@@ -884,9 +876,9 @@ pub async fn mirror_text(text: String) -> anyhow::Result<()> {
 /// Turns the phone's backlight to its lowest, or back; the picture doesn't
 /// change. `MirrorState.dimmed` follows.
 pub async fn mirror_dim(dim: bool) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.mirror_dim(dim).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = dim;
         anyhow::bail!("no desktop daemon on this platform")
@@ -895,9 +887,9 @@ pub async fn mirror_dim(dim: bool) -> anyhow::Result<()> {
 
 /// An editing key: "enter", "backspace", "delete", "left" or "right".
 pub async fn mirror_key(name: String) -> anyhow::Result<()> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     return daemon::call(move |p| async move { p.mirror_key(&name).await }).await;
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = name;
         anyhow::bail!("no desktop daemon on this platform")
@@ -1384,8 +1376,6 @@ mod daemon {
     /// `caps` are the devices' capabilities, in order.
     fn desktop_state(state: State, caps: &[Vec<String>]) -> DesktopState {
         use tawam_core::capabilities as cap;
-        // Not on a Mac yet.
-        let video = !cfg!(target_os = "macos");
         DesktopState {
             running: true,
             short_id: state.short_id,
@@ -1397,8 +1387,8 @@ mod daemon {
                 .into_iter()
                 .zip(caps)
                 .map(|(d, caps)| PairedPhone {
-                    can_mirror: video && phone_does(caps, &d.platform, cap::MIRROR),
-                    can_webcam: video && phone_does(caps, &d.platform, cap::WEBCAM),
+                    can_mirror: phone_does(caps, &d.platform, cap::MIRROR),
+                    can_webcam: phone_does(caps, &d.platform, cap::WEBCAM),
                     id: d.id,
                     short_id: d.short_id,
                     name: d.name,

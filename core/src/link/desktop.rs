@@ -256,16 +256,21 @@ impl DesktopHub {
         if !self.may_send(peer, &body) {
             return false;
         }
+        // Noted before it goes, so the phone's answer never comes first.
         let asked = match &body {
-            Body::MediaStart(start) => Some((start.session_id.clone(), start.kind())),
+            Body::MediaStart(start) => {
+                self.desktop
+                    .media_asked(peer, &start.session_id, start.kind());
+                Some(start.session_id.clone())
+            }
             _ => None,
         };
         let sent = self
             .peers()
             .get(peer)
             .is_some_and(|h| h.commands.send(PeerCommand::Send(body)).is_ok());
-        if let Some((session_id, kind)) = asked.filter(|_| sent) {
-            self.desktop.media_asked(peer, &session_id, kind);
+        if let Some(session_id) = asked.filter(|_| !sent) {
+            self.desktop.end_media_session(peer, &session_id);
         }
         sent
     }
