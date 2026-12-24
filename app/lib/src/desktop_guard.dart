@@ -50,8 +50,9 @@ class _WhilePairedState extends State<WhilePaired> {
   var _leaving = false;
 
   void _leave() {
+    if (!mounted) return;
     final route = ModalRoute.of(context);
-    if (!mounted || route == null || !route.isActive) return;
+    if (route == null || !route.isActive) return;
     final name = _desktop?.info.name;
     final messenger = ScaffoldMessenger.maybeOf(context);
     Navigator.of(context)

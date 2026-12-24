@@ -777,7 +777,10 @@ class _PairDialogState extends State<PairDialog> {
         child: _choosing
             ? PhoneStateBuilder(
                 builder: (context, state) => _desktopList(context, {
-                  for (final d in state.desktops) d.info.shortId,
+                  // One that refuses may have forgotten this phone: pairing
+                  // again is the way back.
+                  for (final d in state.desktops)
+                    if (d.link != LinkState.refused) d.info.shortId,
                 }),
               )
             : _codeForm(context),

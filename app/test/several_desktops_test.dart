@@ -472,6 +472,29 @@ void main() {
     expect(find.text('Enter the code'), findsOneWidget);
   });
 
+  testWidgets('pairing: a desktop that refuses can be paired again', (
+    tester,
+  ) async {
+    await pumpPhone(tester, [
+      pairedDesktop(0),
+      pairedDesktop(1, link: LinkState.refused),
+    ]);
+    await tester.tap(find.byKey(const Key('pair-another')));
+    await frames(tester);
+    api.nearby.add(const [
+      NearbyDesktop(
+        shortId: 'DESK-0001-ABCD-EFGH',
+        name: 'Desktop 1',
+        addresses: ['10.0.0.1:1'],
+      ),
+    ]);
+    await frames(tester);
+    expect(find.textContaining('· Paired'), findsNothing);
+    await tester.tap(find.byKey(const Key('nearby-DESK-0001-ABCD-EFGH')));
+    await frames(tester);
+    expect(find.text('Enter the code'), findsOneWidget);
+  });
+
   for (final (error, shown) in [
     (
       'this phone is already paired with Laptop',
