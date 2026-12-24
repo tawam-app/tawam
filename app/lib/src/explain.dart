@@ -50,7 +50,7 @@ class Explanation {
       'See, answer and dismiss your phone’s notifications from your desktop. '
           'For that, Tawam reads the notifications your apps show: the app, '
           'the title, the text and its reply buttons.',
-      'They go only to your paired desktop, over your own network, encrypted. '
+      'They go only to desktops you pair, over your own network, encrypted. '
           'Tawam keeps none of them and sends them nowhere else. Password '
           'managers, banking apps and one-time codes stay hidden unless you '
           'show them.',

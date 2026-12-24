@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/brand.dart';
-import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/phone_features.dart';
@@ -406,15 +405,17 @@ class _DesktopFilesCardState extends State<DesktopFilesCard> {
 /// The phone's file settings: the receive switch, and how to send. Progress
 /// shows in Android's notifications.
 class PhoneFilesCard extends StatefulWidget {
-  const PhoneFilesCard({super.key});
+  const PhoneFilesCard({super.key, required this.desktopId});
+
+  /// The desktop these switches are about.
+  final String desktopId;
 
   @override
   State<PhoneFilesCard> createState() => _PhoneFilesCardState();
 }
 
 class _PhoneFilesCardState extends State<PhoneFilesCard> {
-  /// The desktop these switches are about.
-  final _desktop = firstDesktopId;
+  String get _desktop => widget.desktopId;
 
   bool? _receive;
 
@@ -548,13 +549,23 @@ class _PhoneTransfersCardState extends State<PhoneTransfersCard> {
     final detail = t['detail'] as String? ?? '';
     final files = t['files'] as int? ?? 1;
     final what = files > 1 ? '$files files' : '${t['name']}';
+    final side = _otherSide(t);
     final text = detail.isNotEmpty
         ? detail
-        : t['incoming'] == true
-        ? 'Received $what'
-        : 'Sent $what';
+        : [
+            t['incoming'] == true ? 'Received $what' : 'Sent $what',
+            ?side,
+          ].join(' · ');
     ScaffoldMessenger.maybeOf(context)
         ?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// "To Workstation" or "From Laptop": worth saying only with several
+  /// paired.
+  String? _otherSide(Map<Object?, Object?> t) {
+    final name = t['desktop'] as String?;
+    if (name == null || phoneState().desktops.length < 2) return null;
+    return t['incoming'] == true ? 'From $name' : 'To $name';
   }
 
   @override
@@ -574,11 +585,17 @@ class _PhoneTransfersCardState extends State<PhoneTransfersCard> {
             ListTile(
               key: Key('phone-transfer-${t['id']}'),
               title: Text('${t['name']}'),
-              subtitle: LinearProgressIndicator(
-                value: (t['total'] as int? ?? 0) == 0
-                    ? null
-                    : ((t['done'] as num?)?.toDouble() ?? 0) /
-                          ((t['total'] as num?)?.toDouble() ?? 1),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_otherSide(t) case final side?) Text(side),
+                  LinearProgressIndicator(
+                    value: (t['total'] as int? ?? 0) == 0
+                        ? null
+                        : ((t['done'] as num?)?.toDouble() ?? 0) /
+                              ((t['total'] as num?)?.toDouble() ?? 1),
+                  ),
+                ],
               ),
               trailing: IconButton(
                 key: Key('phone-cancel-${t['id']}'),
@@ -615,11 +632,15 @@ class _ReceivedFilesState extends State<_ReceivedFiles> {
   @override
   Widget build(BuildContext context) {
     if (_files.isEmpty) return const SizedBox.shrink();
+    final several = phoneState().desktops.length > 1;
     return Column(
       children: [
         for (final file in _files)
           ListTile(
             title: Text('${file['name']}'),
+            subtitle: several && file['desktop'] != null
+                ? Text('From ${file['desktop']}')
+                : null,
             trailing: TextButton(
               onPressed: () =>
                   AndroidSystem.shareFile(file['path'] as String? ?? ''),

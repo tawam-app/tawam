@@ -41,7 +41,10 @@ void main() {
     expect(phoneState().desktops.firstOrNull?.link, LinkState.connected);
 
     final sent = await tester.runAsync(
-      () => AndroidSystem.sendLink('https://example.com/tawam-e2e'),
+      () => AndroidSystem.sendLink(
+        phoneState().desktops.first.info.id,
+        'https://example.com/tawam-e2e',
+      ),
     );
     expect(sent, 0, reason: 'LinkSend.Sent');
 

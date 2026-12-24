@@ -3,7 +3,6 @@ import 'dart:ui' show AppExitType;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/phone_features.dart';
@@ -107,15 +106,17 @@ class _DesktopLinksCardState extends State<DesktopLinksCard> {
 /// The phone's link setting: whether links from the desktop show as
 /// notifications to tap, and how to send one.
 class PhoneLinksCard extends StatefulWidget {
-  const PhoneLinksCard({super.key});
+  const PhoneLinksCard({super.key, required this.desktopId});
+
+  /// The desktop these switches are about.
+  final String desktopId;
 
   @override
   State<PhoneLinksCard> createState() => _PhoneLinksCardState();
 }
 
 class _PhoneLinksCardState extends State<PhoneLinksCard> {
-  /// The desktop these switches are about.
-  final _desktop = firstDesktopId;
+  String get _desktop => widget.desktopId;
 
   bool? _receive;
 

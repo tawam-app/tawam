@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'package:tawam/src/brand.dart';
-import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
@@ -12,7 +11,10 @@ import 'package:tawam/src/ui.dart';
 /// Settings on the phone: whether the desktop may ring it and set its
 /// controls, and Android's permission for brightness.
 class PhoneControlsCard extends StatefulWidget {
-  const PhoneControlsCard({super.key});
+  const PhoneControlsCard({super.key, required this.desktopId});
+
+  /// The desktop these switches are about.
+  final String desktopId;
 
   @override
   State<PhoneControlsCard> createState() => _PhoneControlsCardState();
@@ -20,8 +22,7 @@ class PhoneControlsCard extends StatefulWidget {
 
 class _PhoneControlsCardState extends State<PhoneControlsCard>
     with WidgetsBindingObserver {
-  /// The desktop these switches are about.
-  final _desktop = firstDesktopId;
+  String get _desktop => widget.desktopId;
 
   bool? _enabled;
   bool? _brightness;

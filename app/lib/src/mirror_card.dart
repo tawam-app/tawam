@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
@@ -10,7 +9,10 @@ import 'package:tawam/src/ui.dart';
 /// mirror window, and for the camera as the desktop's webcam. An iPhone
 /// can't be controlled, so it has no control switch.
 class PhoneMirrorCard extends StatefulWidget {
-  const PhoneMirrorCard({super.key});
+  const PhoneMirrorCard({super.key, required this.desktopId});
+
+  /// The desktop these switches are about.
+  final String desktopId;
 
   @override
   State<PhoneMirrorCard> createState() => _PhoneMirrorCardState();
@@ -18,8 +20,7 @@ class PhoneMirrorCard extends StatefulWidget {
 
 class _PhoneMirrorCardState extends State<PhoneMirrorCard>
     with WidgetsBindingObserver {
-  /// The desktop these switches are about.
-  final _desktop = firstDesktopId;
+  String get _desktop => widget.desktopId;
 
   bool? _enabled;
   bool? _sound;

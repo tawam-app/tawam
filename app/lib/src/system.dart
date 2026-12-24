@@ -159,18 +159,23 @@ abstract final class AndroidSystem {
   static Future<void> shareText(String text, {required String subject}) =>
       _call<void>('shareText', {'text': text, 'subject': subject});
 
-  /// Sends what's on the clipboard to the desktop (Android lets Tawam read
+  /// Sends what's on the clipboard to every desktop (Android lets Tawam read
   /// it now, while its window has focus). Android shows how it went.
   /// The iPhone returns what to tell the user.
   static Future<String?> sendClipboard() => _call<String>('sendClipboard');
 
-  /// Opens the file picker and sends what's picked to the desktop.
-  static Future<String?> pickAndSendFiles() =>
-      _call<String>('pickAndSendFiles');
+  /// Opens the file picker and sends what's picked to one desktop.
+  static Future<String?> pickAndSendFiles(String desktopId) =>
+      _call<String>('pickAndSendFiles', {'desktop': desktopId});
 
-  /// Sends a link (or text that holds one) to the desktop. iPhone only;
+  /// Sends a link (or text that holds one) to one desktop. iPhone only;
   /// Android shares from the share sheet.
-  static Future<int?> sendLink(String text) => _call<int>('sendLink', text);
+  static Future<int?> sendLink(String desktopId, String text) =>
+      _call<int>('sendLink', {'desktop': desktopId, 'text': text});
+
+  /// The desktop files or a link last went to; the platform keeps it, as its
+  /// share sheet uses it too.
+  static Future<String?> lastDesktop() => _call<String>('lastDesktop');
 
   /// Cancels a transfer by id.
   static Future<void> cancelTransfer(String id) =>

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/ui.dart';
@@ -279,15 +278,17 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
 
 /// The phone's media switch: whether what it plays shows on the desktop.
 class PhoneMediaCard extends StatefulWidget {
-  const PhoneMediaCard({super.key});
+  const PhoneMediaCard({super.key, required this.desktopId});
+
+  /// The desktop these switches are about.
+  final String desktopId;
 
   @override
   State<PhoneMediaCard> createState() => _PhoneMediaCardState();
 }
 
 class _PhoneMediaCardState extends State<PhoneMediaCard> {
-  /// The desktop these switches are about.
-  final _desktop = firstDesktopId;
+  String get _desktop => widget.desktopId;
 
   bool? _share;
 

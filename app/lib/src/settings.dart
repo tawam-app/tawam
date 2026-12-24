@@ -5,12 +5,13 @@ import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/clipboard_card.dart';
 import 'package:tawam/src/controls_card.dart';
-import 'package:tawam/src/diagnostics.dart';
+import 'package:tawam/src/desktop_features.dart';
+import 'package:tawam/src/desktop_guard.dart';
+import 'package:tawam/src/desktop_page.dart';
 import 'package:tawam/src/files_card.dart';
 import 'package:tawam/src/links_card.dart';
 import 'package:tawam/src/media_card.dart';
 import 'package:tawam/src/maker_settings.dart';
-import 'package:tawam/src/mirror_card.dart';
 import 'package:tawam/src/notifications_card.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
@@ -33,127 +34,66 @@ class PhoneSettingsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return _SettingsScaffold(
       title: 'Settings',
-      child: StreamBuilder<PhoneState>(
-        stream: watchPhoneState(),
-        initialData: phoneState(),
-        builder: (context, snapshot) {
-          final state = snapshot.requireData;
-          final desktop = state.desktops.firstOrNull?.info;
+      child: PhoneStateBuilder(
+        builder: (context, state) {
+          final desktops = state.desktops;
+          // With one paired, its switches are here; with several, on each
+          // desktop's page.
+          final only = desktops.length == 1 ? desktops.single.info : null;
+          final several = desktops.length > 1;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: Space.s),
+              if (several) const SectionHeader('Desktops'),
               SettingsGroup(
                 children: [
-                  if (desktop == null)
+                  if (desktops.isEmpty)
                     const SettingsEntry(
                       key: Key('settings-desktop'),
                       icon: Icons.computer_rounded,
                       title: 'Not paired yet',
                       summary: 'Pair from the main screen',
-                    )
-                  else
+                    ),
+                  if (only != null)
                     SettingsEntry(
                       key: const Key('settings-desktop'),
                       icon: Icons.computer_rounded,
-                      title: desktop.name,
+                      title: only.name,
                       summary: 'Paired desktop · check, unpair',
-                      page: () => _PairedDesktopPage(desktop: desktop),
+                      onTap: () => openDesktop(context, only, features: false),
                     ),
+                  if (several)
+                    for (final d in desktops)
+                      SettingsEntry(
+                        key: Key('settings-desktop-${d.info.id}'),
+                        icon: Icons.computer_rounded,
+                        title: d.info.name,
+                        summary: 'Switches, check, unpair',
+                        onTap: () => openDesktop(context, d.info),
+                      ),
                 ],
               ),
-              if (desktop != null && phoneFeaturesReady) ...[
-                const SectionHeader('Features'),
-                SettingsGroup(
-                  children: [
-                    if (phoneHas(PhoneFeature.notifications))
+              if (desktops.isNotEmpty && phoneFeaturesReady) ...[
+                if (only != null) ...[
+                  const SectionHeader('Features'),
+                  SettingsGroup(
+                    children: desktopFeatureEntries(only, appRules: true),
+                  ),
+                ] else if (phoneHas(PhoneFeature.notifications)) ...[
+                  const SectionHeader('For every desktop'),
+                  SettingsGroup(
+                    children: [
                       SettingsEntry(
                         key: const Key('settings-notifications'),
                         icon: Icons.notifications_rounded,
                         title: 'Notifications',
-                        summary: 'Which apps, Do Not Disturb',
+                        summary: 'Which apps, hiding codes',
                         page: () => const PhoneNotificationsCard(),
                       ),
-                    if (phoneHas(PhoneFeature.clipboard))
-                      SettingsEntry(
-                        key: const Key('settings-clipboard'),
-                        icon: Icons.content_paste_rounded,
-                        title: 'Clipboard',
-                        summary: 'Copy here, paste on your desktop',
-                        page: () => ClipboardCard(
-                          load: () => clipboardSettings(desktopId: desktop.id),
-                          save: (s) => setClipboardSettings(
-                            desktopId: desktop.id,
-                            settings: s,
-                          ),
-                          changes: watchClipboardSettings(
-                            desktopId: desktop.id,
-                          ),
-                          here: 'phone',
-                          there: 'desktop',
-                          hint: phoneOnIos
-                              ? 'iPhone lets Tawam read the clipboard only '
-                                    'when you tap Paste. Copies from your '
-                                    'desktop land here while Tawam is open.'
-                              : 'Android lets Tawam read the clipboard only '
-                                    'while it’s open. To send a copy anytime, share '
-                                    'it to “Send to desktop”, or use the “Send '
-                                    'clipboard” quick-settings tile or notification '
-                                    'button.',
-                        ),
-                      ),
-                    if (phoneHas(PhoneFeature.files))
-                      SettingsEntry(
-                        key: const Key('settings-files'),
-                        icon: Icons.folder_rounded,
-                        title: 'Files',
-                        summary: 'Taking files your desktop sends',
-                        page: () => const PhoneFilesCard(),
-                      ),
-                    if (phoneHas(PhoneFeature.links))
-                      SettingsEntry(
-                        key: const Key('settings-links'),
-                        icon: Icons.link_rounded,
-                        title: 'Links',
-                        summary: 'Links your desktop sends',
-                        page: () => const PhoneLinksCard(),
-                      ),
-                    if (phoneHas(PhoneFeature.media))
-                      SettingsEntry(
-                        key: const Key('settings-media'),
-                        icon: Icons.music_note_rounded,
-                        title: 'Music and calls',
-                        summary: 'What’s playing, shown on your desktop',
-                        page: () => const PhoneMediaCard(),
-                      ),
-                    if (phoneHas(PhoneFeature.mirror))
-                      SettingsEntry(
-                        key: const Key('settings-mirror'),
-                        icon: Icons.screen_share_rounded,
-                        title: 'Screen and camera',
-                        summary: 'Mirroring, the camera as a webcam',
-                        page: () => const PhoneMirrorCard(),
-                      )
-                    else if (phoneHas(PhoneFeature.webcam))
-                      SettingsEntry(
-                        key: const Key('settings-mirror'),
-                        icon: Icons.videocam_rounded,
-                        title: 'Camera',
-                        summary: 'The camera as a webcam',
-                        page: () => const PhoneMirrorCard(),
-                      ),
-                    if (phoneHas(PhoneFeature.controls))
-                      SettingsEntry(
-                        key: const Key('settings-controls'),
-                        icon: Icons.tune_rounded,
-                        title: 'Phone controls',
-                        summary: phoneHas(PhoneFeature.ringer)
-                            ? 'Ring, volume, flashlight'
-                            : 'Ring, flashlight, brightness',
-                        page: () => const PhoneControlsCard(),
-                      ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 if (!phoneOnIos) ...[
                   const SectionHeader('System'),
                   SettingsGroup(
@@ -204,55 +144,6 @@ class PhoneSettingsPage extends StatelessWidget {
         },
       ),
     );
-  }
-}
-
-/// The paired desktop's page: the connection check, and unpairing.
-class _PairedDesktopPage extends StatelessWidget {
-  const _PairedDesktopPage({required this.desktop});
-
-  final DesktopInfo desktop;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      child: Column(
-        children: [
-          ListTile(
-            leading: const Icon(Icons.computer_rounded),
-            title: Text(desktop.name),
-            subtitle: Text(desktop.shortId),
-          ),
-          ListTile(
-            key: const Key('settings-diagnostics'),
-            leading: const Icon(Icons.network_check_rounded),
-            title: const Text('Connection check'),
-            subtitle: const Text(
-              'Why isn’t it connecting? Find out what’s wrong',
-            ),
-            onTap: () => openDiagnostics(context, desktop),
-          ),
-          ListTile(
-            key: const Key('unpair'),
-            leading: Icon(
-              Icons.link_off_rounded,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            title: const Text('Unpair'),
-            subtitle: const Text('Both devices forget each other'),
-            onTap: () => _confirmUnpair(context),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _confirmUnpair(BuildContext context) async {
-    final navigator = Navigator.of(context);
-    if (!await confirmUnpair(context, desktop.name)) return;
-    await unpair(desktopId: desktop.id);
-    // Nothing left on this page.
-    navigator.pop();
   }
 }
 
@@ -416,12 +307,41 @@ class SettingsEntry extends StatelessWidget {
     required this.title,
     required this.summary,
     this.page,
+    this.onTap,
+    this.desktop,
   });
 
   final IconData icon;
   final String title;
   final String summary;
   final Widget Function()? page;
+
+  /// Instead of [page], for a row that opens its own way.
+  final VoidCallback? onTap;
+
+  /// The desktop [page] is about: it closes if that one is unpaired.
+  final DesktopInfo? desktop;
+
+  Widget _pageFor(Widget Function() page) {
+    Widget scaffold(String? subtitle) => _SettingsScaffold(
+      title: title,
+      subtitle: subtitle,
+      child: InSettingsPage(
+        child: Padding(
+          padding: const EdgeInsets.only(top: Space.s),
+          child: page(),
+        ),
+      ),
+    );
+    final desktop = this.desktop;
+    if (desktop == null) return scaffold(null);
+    return WhilePaired(
+      desktopId: desktop.id,
+      // Named only where it could be another one.
+      builder: (context, paired) =>
+          scaffold(phoneState().desktops.length > 1 ? paired.info.name : null),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -439,22 +359,11 @@ class SettingsEntry extends StatelessWidget {
         child: Icon(icon, size: 22, color: scheme.onPrimaryContainer),
       ),
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(summary, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(summary, maxLines: 3, overflow: TextOverflow.ellipsis),
       onTap: page == null
-          ? null
-          : () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => _SettingsScaffold(
-                  title: title,
-                  child: InSettingsPage(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: Space.s),
-                      child: page(),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          ? onTap
+          : () => Navigator.of(context)
+                .push(MaterialPageRoute<void>(builder: (_) => _pageFor(page))),
     );
   }
 }
@@ -473,6 +382,7 @@ Future<bool> confirmUnpair(BuildContext context, String name) async {
   final yes = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true,
       title: Text('Unpair $name?'),
       content: const Text(
         'Both devices forget each other. To connect again, pair again.',
@@ -493,15 +403,34 @@ Future<bool> confirmUnpair(BuildContext context, String name) async {
 }
 
 class _SettingsScaffold extends StatelessWidget {
-  const _SettingsScaffold({required this.title, required this.child});
+  const _SettingsScaffold({
+    required this.title,
+    required this.child,
+    this.subtitle,
+  });
 
   final String title;
+  final String? subtitle;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: subtitle == null
+            ? Text(title)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: const TextStyle(fontSize: 20)),
+                  Text(
+                    subtitle!,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
         child: Center(

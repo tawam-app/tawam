@@ -3,12 +3,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/brand.dart';
-import 'package:tawam/src/controls_card.dart';
+import 'package:tawam/src/desktop_card.dart';
+import 'package:tawam/src/desktop_chooser.dart';
+import 'package:tawam/src/desktop_guard.dart';
+import 'package:tawam/src/desktop_page.dart';
+import 'package:tawam/src/desktop_status.dart';
 import 'package:tawam/src/diagnostics.dart';
 import 'package:tawam/src/explain.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/pair_band.dart';
 import 'package:tawam/src/files_card.dart';
+import 'package:tawam/src/link_dialog.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/scan_screen.dart';
@@ -17,22 +22,9 @@ import 'package:tawam/src/tawam_mark.dart';
 import 'package:tawam/src/time_ago.dart';
 import 'package:tawam/src/ui.dart';
 
-/// Searching this many times without success reads as "offline".
-const _offlineAfterAttempts = 3;
-
-/// How the mark shows a link state.
-TawamMarkState markStateFor(PairedDesktop desktop) => switch (desktop.link) {
-  LinkState.idle => TawamMarkState.idle,
-  LinkState.connected => TawamMarkState.connected,
-  LinkState.searching when desktop.attempt >= _offlineAfterAttempts =>
-    TawamMarkState.offline,
-  LinkState.searching => TawamMarkState.searching,
-  LinkState.refused => TawamMarkState.offline,
-};
-
 /// The phone's home: pairing when unpaired; once paired, how the link is
-/// and buttons to send to the desktop. Unpairing and each feature's switches
-/// are in Settings.
+/// and buttons to send to a desktop. With several paired, a card for each
+/// opens its page; with one, unpairing and its switches are in Settings.
 class ConnectionPanel extends StatelessWidget {
   const ConnectionPanel({super.key, required this.state});
 
@@ -51,8 +43,8 @@ class ConnectionPanel extends StatelessWidget {
       textAlign: TextAlign.center,
       style: small,
     );
-    final paired = state.desktops.firstOrNull;
-    if (paired == null) {
+    final desktops = state.desktops;
+    if (desktops.isEmpty) {
       return Column(
         children: [
           MarkHero(
@@ -70,22 +62,48 @@ class ConnectionPanel extends StatelessWidget {
             key: const Key('pair'),
             icon: const Icon(Icons.add_link_rounded),
             label: const Text('Pair with your desktop'),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => const PairDialog(),
-            ),
+            onPressed: () => _pair(context),
           ),
           const SizedBox(height: Space.l),
           phoneId,
         ],
       );
     }
+    final only = desktops.length == 1 ? desktops.single : null;
+    final power = only == null ? null : powerActions(only);
+    final sendClipboard = phoneHas(PhoneFeature.clipboard)
+        ? _SendTile(
+            key: const Key('send-clipboard'),
+            icon: Icons.content_paste_go_rounded,
+            title: 'Send clipboard',
+            detail: only == null ? 'To every desktop' : 'What you copied last',
+            onTap: () => _tellHow(context, AndroidSystem.sendClipboard()),
+          )
+        : null;
+    final sendFiles = phoneHas(PhoneFeature.files)
+        ? _SendTile(
+            key: const Key('send-files'),
+            icon: Icons.upload_file_rounded,
+            title: 'Send files',
+            detail: 'Photos, documents, anything',
+            onTap: () => _sendFiles(context),
+          )
+        : null;
+    final tiles = [?sendClipboard, ?sendFiles];
+    // Side by side there's no room for large text on a narrow phone.
+    final stacked =
+        MediaQuery.textScalerOf(context).scale(1) > 1.3 &&
+        MediaQuery.sizeOf(context).width < 480;
     // Full width: the band runs edge to edge, under the app bar.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // "Last connected 5 min ago" ages while the state stays the same.
-        Refreshing(builder: (context) => _LinkBand(paired: paired)),
+        Refreshing(
+          builder: (context) => only == null
+              ? _SummaryBand(desktops: desktops)
+              : _LinkBand(paired: only),
+        ),
         Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: contentWidth),
@@ -97,45 +115,23 @@ class ConnectionPanel extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (phoneHas(PhoneFeature.clipboard) ||
-                        phoneHas(PhoneFeature.files)) ...[
+                    if (tiles.isNotEmpty && stacked)
+                      for (final (i, tile) in tiles.indexed) ...[
+                        if (i > 0) const SizedBox(height: Space.m),
+                        tile,
+                      ]
+                    else if (tiles.isNotEmpty)
                       IntrinsicHeight(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (phoneHas(PhoneFeature.clipboard))
-                              Expanded(
-                                child: _SendTile(
-                                  key: const Key('send-clipboard'),
-                                  icon: Icons.content_paste_go_rounded,
-                                  title: 'Send clipboard',
-                                  detail: 'What you copied last',
-                                  onTap: () => _tellHow(
-                                    context,
-                                    AndroidSystem.sendClipboard(),
-                                  ),
-                                ),
-                              ),
-                            if (phoneHas(PhoneFeature.clipboard) &&
-                                phoneHas(PhoneFeature.files))
-                              const SizedBox(width: Space.m),
-                            if (phoneHas(PhoneFeature.files))
-                              Expanded(
-                                child: _SendTile(
-                                  key: const Key('send-files'),
-                                  icon: Icons.upload_file_rounded,
-                                  title: 'Send files',
-                                  detail: 'Photos, documents, anything',
-                                  onTap: () => _tellHow(
-                                    context,
-                                    AndroidSystem.pickAndSendFiles(),
-                                  ),
-                                ),
-                              ),
+                            for (final (i, tile) in tiles.indexed) ...[
+                              if (i > 0) const SizedBox(width: Space.m),
+                              Expanded(child: tile),
+                            ],
                           ],
                         ),
                       ),
-                    ],
                     if (phoneHas(PhoneFeature.links) && phoneOnIos) ...[
                       const SizedBox(height: Space.m),
                       _SendTile(
@@ -148,21 +144,25 @@ class ConnectionPanel extends StatelessWidget {
                     ],
                     if (phoneHas(PhoneFeature.files) && phoneOnIos)
                       const PhoneTransfersCard(),
-                    if (phoneHas(PhoneFeature.desktopPower) &&
-                        (paired.power ||
-                            (phoneHas(PhoneFeature.wakeDesktop) &&
-                                paired.canWake &&
-                                paired.link != LinkState.connected))) ...[
+                    if (power != null) ...[
                       const SizedBox(height: Space.m),
-                      DesktopPowerActions(
-                        desktopId: paired.info.id,
-                        desktop: paired.info.name,
-                        canControl: paired.power,
-                        canWake:
-                            phoneHas(PhoneFeature.wakeDesktop) &&
-                            paired.canWake &&
-                            paired.link != LinkState.connected,
+                      power,
+                    ],
+                    if (only == null) ...[
+                      const SizedBox(height: Space.l),
+                      Refreshing(
+                        builder: (context) => Column(
+                          children: [
+                            for (final d in desktops)
+                              DesktopCard(
+                                key: Key('desktop-card-${d.info.id}'),
+                                desktop: d,
+                                onTap: () => openDesktop(context, d.info),
+                              ),
+                          ],
+                        ),
                       ),
+                      _pairAnother(context, desktops.length, small),
                     ],
                     if (phoneHas(PhoneFeature.notifications)) ...[
                       const SizedBox(height: Space.xs),
@@ -198,7 +198,9 @@ class ConnectionPanel extends StatelessWidget {
                         style: small,
                       ),
                     ],
-                    const SizedBox(height: Space.xxl),
+                    const SizedBox(height: Space.xl),
+                    if (only != null) _pairAnother(context, 1, small),
+                    const SizedBox(height: Space.s),
                     phoneId,
                   ],
                 ),
@@ -209,6 +211,30 @@ class ConnectionPanel extends StatelessWidget {
       ],
     );
   }
+
+  Widget _pairAnother(BuildContext context, int count, TextStyle? small) =>
+      count >= maxDesktops
+      ? Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.s),
+          child: Text(
+            'Paired with $maxDesktops desktops, the most Tawam can have. '
+            'Unpair one to pair another.',
+            key: const Key('pair-limit'),
+            textAlign: TextAlign.center,
+            style: small,
+          ),
+        )
+      : Center(
+          child: TextButton.icon(
+            key: const Key('pair-another'),
+            icon: const Icon(Icons.add_link_rounded),
+            label: const Text('Pair another desktop'),
+            onPressed: () => _pair(context),
+          ),
+        );
+
+  void _pair(BuildContext context) =>
+      showDialog<void>(context: context, builder: (_) => const PairDialog());
 }
 
 /// How far the send tiles reach up into the band.
@@ -221,55 +247,42 @@ Future<void> _tellHow(BuildContext context, Future<String?> sending) async {
   if (how != null) messenger.showSnackBar(SnackBar(content: Text(how)));
 }
 
-Future<void> _sendLink(BuildContext context) async {
-  final url = TextEditingController();
-  final sent = await showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Send a link'),
-      content: TextField(
-        key: const Key('send-link-url'),
-        controller: url,
-        autofocus: true,
-        keyboardType: TextInputType.url,
-        decoration: const InputDecoration(hintText: 'https://…'),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('send-link-submit'),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('Send'),
-        ),
-      ],
-    ),
-  );
-  if (sent == true) {
-    var text = url.text.trim();
-    if (text.isNotEmpty && !text.contains(':')) text = 'https://$text';
-    if (text.isNotEmpty && context.mounted) {
-      await _tellHow(
-        context,
-        AndroidSystem.sendLink(text).then(
-          (code) => switch (code) {
-            0 => 'Link sent',
-            1 => 'Will open when your desktop is back',
-            2 => 'That isn’t a web link',
-            3 => 'Pair Tawam with a desktop first',
-            _ => 'Couldn’t send that link',
-          },
-        ),
-      );
-    }
-  }
-  url.dispose();
+Future<void> _sendFiles(BuildContext context) async {
+  final desktop = await chooseDesktop(context, title: 'Send files to');
+  if (desktop == null || !context.mounted) return;
+  await _tellHow(context, AndroidSystem.pickAndSendFiles(desktop.id));
 }
 
-/// The top of the phone's home: the twins' dots on the band, how far apart
-/// telling how the link is, and that said in a sentence.
+Future<void> _sendLink(BuildContext context) async {
+  final desktop = await chooseDesktop(context, title: 'Send a link to');
+  if (desktop == null || !context.mounted) return;
+  final typed = await showDialog<String>(
+    context: context,
+    builder: (_) => LinkDialog(
+      desktop: phoneState().desktops.length > 1 ? desktop.name : null,
+    ),
+  );
+  var text = typed?.trim() ?? '';
+  if (text.isEmpty || !context.mounted) return;
+  if (!text.contains(':')) text = 'https://$text';
+  await _tellHow(
+    context,
+    // Unpaired while the dialog was open: it goes nowhere else.
+    !isPaired(desktop.id)
+        ? Future.value('${desktop.name} is no longer paired')
+        : AndroidSystem.sendLink(desktop.id, text).then(
+            (code) => switch (code) {
+              0 => 'Link sent',
+              1 => 'Will open when your desktop is back',
+              2 => 'That isn’t a web link',
+              3 => 'Pair Tawam with a desktop first',
+              _ => 'Couldn’t send that link',
+            },
+          ),
+  );
+}
+
+/// The top of the home screen with one desktop: how its link is.
 class _LinkBand extends StatelessWidget {
   const _LinkBand({required this.paired});
 
@@ -277,39 +290,65 @@ class _LinkBand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final desktop = paired.info;
     final mark = markStateFor(paired);
-    final lastConnected = paired.lastConnectedMs == null
-        ? null
-        : 'Last together ${timeAgo(DateTime.fromMillisecondsSinceEpoch(paired.lastConnectedMs!))}.';
-    // A refusal is no proof the desktop unpaired this phone (anyone on the
-    // network can send one), so the pairing stays until the user forgets it.
     final refused = paired.link == LinkState.refused;
-    final (title, detail) = switch (mark) {
-      _ when refused => (
-        '${desktop.name} didn’t accept this phone',
-        'If it was unpaired there, forget it here and pair again. Until '
-            'then, Tawam keeps trying.',
-      ),
-      TawamMarkState.connected => (
-        'Together with ${desktop.name}',
-        [
-          if (paired.rttMs != null) '${paired.rttMs} ms',
-          if (paired.address != null) paired.address!,
-        ].join(' · '),
-      ),
-      TawamMarkState.offline => (
-        '${desktop.name} is away',
-        [
-          ?lastConnected,
-          'Tawam keeps trying in the background. Both need to be on the same '
-              'network.',
-        ].join(' '),
-      ),
-      _ => ('Looking for ${desktop.name}…', lastConnected ?? ''),
-    };
-    final away = mark == TawamMarkState.offline;
+    final (title, detail) = linkWords(paired);
+    return _Band(
+      state: mark,
+      title: title,
+      detail: detail,
+      action: refused
+          ? TextButton.icon(
+              key: const Key('forget-desktop'),
+              icon: const Icon(Icons.link_off_rounded),
+              label: Text('Forget ${desktop.name}'),
+              onPressed: () => forgetDesktop(context, desktop),
+            )
+          : mark == TawamMarkState.offline
+          ? TextButton.icon(
+              key: const Key('open-diagnostics'),
+              icon: const Icon(Icons.network_check_rounded),
+              label: const Text('Why isn’t it connecting?'),
+              onPressed: () => openDiagnostics(context, desktop),
+            )
+          : null,
+    );
+  }
+}
+
+/// The top of the home screen with several desktops: how many are together.
+class _SummaryBand extends StatelessWidget {
+  const _SummaryBand({required this.desktops});
+
+  final List<PairedDesktop> desktops;
+
+  @override
+  Widget build(BuildContext context) {
+    final (state, title, detail) = summaryWords(desktops);
+    return _Band(state: state, title: title, detail: detail);
+  }
+}
+
+/// The twins' dots on the band, how far apart telling how the link is, and
+/// that said in a sentence.
+class _Band extends StatelessWidget {
+  const _Band({
+    required this.state,
+    required this.title,
+    required this.detail,
+    this.action,
+  });
+
+  final TawamMarkState state;
+  final String title;
+  final String detail;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final away = state == TawamMarkState.offline;
     final foreground = BandColors.of(context, away: away).foreground;
     return PairBand(
       away: away,
@@ -321,7 +360,7 @@ class _LinkBand extends StatelessWidget {
       ),
       child: Column(
         children: [
-          TwinDots(state: mark, size: 52),
+          TwinDots(state: state, size: 52),
           const SizedBox(height: Space.xl),
           Text(
             title,
@@ -343,52 +382,10 @@ class _LinkBand extends StatelessWidget {
               ),
             ),
           ],
-          if (refused) ...[
-            const SizedBox(height: Space.s),
-            TextButton.icon(
-              key: const Key('forget-desktop'),
-              icon: const Icon(Icons.link_off_rounded),
-              label: Text('Forget ${desktop.name}'),
-              onPressed: () => _forget(context, desktop),
-            ),
-          ] else if (mark == TawamMarkState.offline) ...[
-            const SizedBox(height: Space.s),
-            TextButton.icon(
-              key: const Key('open-diagnostics'),
-              icon: const Icon(Icons.network_check_rounded),
-              label: const Text('Why isn’t it connecting?'),
-              onPressed: () => openDiagnostics(context, desktop),
-            ),
-          ],
+          if (action != null) ...[const SizedBox(height: Space.s), action!],
         ],
       ),
     );
-  }
-
-  /// Asks, then forgets the desktop that didn't accept this phone.
-  Future<void> _forget(BuildContext context, DesktopInfo desktop) async {
-    final name = desktop.name;
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Forget $name?'),
-        content: Text(
-          'This phone forgets $name. To connect again, pair again.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('forget-confirm'),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
-    );
-    if (yes == true) await unpair(desktopId: desktop.id);
   }
 }
 
@@ -593,8 +590,10 @@ class _BatteryCardState extends State<BatteryCard> {
                 'off. ${MakerSettings.steps(_makerName)}',
                 style: textTheme.bodyMedium,
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                spacing: 8,
                 children: [
                   TextButton(
                     key: const Key('maker-done'),
@@ -604,7 +603,6 @@ class _BatteryCardState extends State<BatteryCard> {
                     },
                     child: const Text('Done'),
                   ),
-                  const SizedBox(width: 8),
                   const FilledButton(
                     key: Key('maker-open'),
                     onPressed: AndroidSystem.openMakerSettings,
@@ -636,14 +634,15 @@ class _BatteryCardState extends State<BatteryCard> {
               'connection. Keeping one connection open uses very little.',
               style: textTheme.bodyMedium,
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
+            OverflowBar(
+              alignment: MainAxisAlignment.end,
+              overflowAlignment: OverflowBarAlignment.end,
+              spacing: 8,
               children: [
                 TextButton(
                   onPressed: openBatteryTips,
                   child: const Text('Tips for this phone'),
                 ),
-                const SizedBox(width: 8),
                 FilledButton(
                   key: const Key('battery-allow'),
                   onPressed: () async {
@@ -751,19 +750,37 @@ class _PairDialogState extends State<PairDialog> {
       }
       if (mounted) Navigator.pop(context);
     } on AnyhowException catch (e) {
-      setState(() => _error = e.message);
+      if (mounted) setState(() => _error = _plain(e.message));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  /// The core's refusals to pair, as sentences.
+  static String _plain(String error) => switch (error) {
+    _ when error.startsWith('this phone is already paired with ') =>
+      'This phone is already paired with '
+          '${error.substring('this phone is already paired with '.length)}.',
+    _ when error.startsWith('already paired with $maxDesktops desktops') =>
+      'This phone is paired with $maxDesktops desktops, the most it can '
+          'have. Unpair one first.',
+    _ => error,
+  };
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true,
       title: Text(_choosing ? 'Choose your desktop' : 'Enter the code'),
       content: SizedBox(
         width: 400,
-        child: _choosing ? _desktopList(context) : _codeForm(context),
+        child: _choosing
+            ? PhoneStateBuilder(
+                builder: (context, state) => _desktopList(context, {
+                  for (final d in state.desktops) d.info.shortId,
+                }),
+              )
+            : _codeForm(context),
       ),
       actions: [
         if (!_choosing)
@@ -791,7 +808,7 @@ class _PairDialogState extends State<PairDialog> {
     );
   }
 
-  Widget _desktopList(BuildContext context) {
+  Widget _desktopList(BuildContext context, Set<String> paired) {
     final textTheme = Theme.of(context).textTheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -833,7 +850,12 @@ class _PairDialogState extends State<PairDialog> {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.computer_rounded),
             title: Text(desktop.name),
-            subtitle: Text(desktop.shortId),
+            subtitle: Text(
+              paired.contains(desktop.shortId)
+                  ? '${desktop.shortId} · Paired'
+                  : desktop.shortId,
+            ),
+            enabled: !paired.contains(desktop.shortId),
             onTap: () => setState(() => _chosen = desktop),
           ),
         if (_searching)
@@ -891,7 +913,7 @@ class _PairDialogState extends State<PairDialog> {
           decoration: InputDecoration(
             labelText: 'Code shown on the desktop',
             errorText: _error,
-            errorMaxLines: 3,
+            errorMaxLines: 8,
           ),
           onSubmitted: (_) => _pair(),
         ),

@@ -3,19 +3,28 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/explain.dart';
-import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/rust/api/desktop.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/system.dart';
 import 'package:tawam/src/ui.dart';
 
 /// The phone's notification forwarding: asks for Android's notification
-/// access first, then a main switch and one switch per app.
+/// access first. Then, for one desktop, whether it gets them and Do Not
+/// Disturb; and for the whole phone, hiding codes and one switch per app.
+/// With one desktop paired the card holds both.
 class PhoneNotificationsCard extends StatefulWidget {
   const PhoneNotificationsCard({
     super.key,
+    this.desktopId,
+    this.appRules = true,
     this.hasAccess = AndroidSystem.hasNotificationAccess,
-  });
+  }) : assert(desktopId != null || appRules);
+
+  /// The desktop the switches are about; null for the phone-wide ones only.
+  final String? desktopId;
+
+  /// Whether the phone-wide choices (codes, apps) are on this card.
+  final bool appRules;
 
   /// Whether Android lets Tawam read notifications; null off Android.
   final Future<bool?> Function() hasAccess;
@@ -25,9 +34,6 @@ class PhoneNotificationsCard extends StatefulWidget {
 }
 
 class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
-  /// The desktop these switches are about.
-  final _desktop = firstDesktopId;
-
   bool? _access;
   bool? _enabled;
   bool? _hideCodes;
@@ -52,9 +58,12 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
   Future<void> _load() async {
     final access = await widget.hasAccess();
     try {
-      final enabled = await notificationsEnabled(desktopId: _desktop);
+      final id = widget.desktopId;
+      final enabled = id == null
+          ? null
+          : await notificationsEnabled(desktopId: id);
       final hideCodes = await notificationHideCodes();
-      final dnd = await dndMirrorEnabled(desktopId: _desktop);
+      final dnd = id == null ? null : await dndMirrorEnabled(desktopId: id);
       final apps = await notificationApps();
       if (!mounted) return;
       setState(() {
@@ -66,6 +75,19 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
       });
     } on AnyhowException {
       if (mounted) setState(() => _access = access);
+    }
+  }
+
+  /// "Not now" to Android's access: off for the desktop this card is about,
+  /// or for all of them from the phone-wide card.
+  Future<void> _turnOff() async {
+    final ids = [
+      for (final d in phoneState().desktops)
+        if (widget.desktopId == null || d.info.id == widget.desktopId)
+          d.info.id,
+    ];
+    for (final id in ids) {
+      await setNotificationsEnabled(desktopId: id, enabled: false);
     }
   }
 
@@ -107,7 +129,7 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
       child: Text(
         'See and answer your phone’s notifications on your desktop. '
         'Android asks you to let Tawam read them first; they go only to '
-        'your paired desktop.',
+        'desktops you’ve paired.',
         style: textTheme.bodyMedium,
       ),
     ),
@@ -138,14 +160,7 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
                 desktop: 'your desktop',
               );
               // As in the first run, not now turns it off.
-              if (!go) {
-                await _save(
-                  () => setNotificationsEnabled(
-                    desktopId: _desktop,
-                    enabled: false,
-                  ),
-                );
-              }
+              if (!go && mounted) await _save(_turnOff);
             },
             child: const Text('Allow'),
           ),
@@ -155,21 +170,25 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
   ];
 
   List<Widget> _switches() {
+    final id = widget.desktopId;
     final enabled = _enabled ?? false;
+    // The app list and codes matter once something is sent.
+    final rules = widget.appRules && (id == null || enabled);
     final apps = _apps ?? const [];
     return [
-      SwitchListTile(
-        key: const Key('notifications-send'),
-        title: const Text('Send notifications to your desktop'),
-        subtitle: const Text('Reply and dismiss from there'),
-        value: enabled,
-        onChanged: _enabled == null
-            ? null
-            : (v) => _save(
-                () => setNotificationsEnabled(desktopId: _desktop, enabled: v),
-              ),
-      ),
-      if (enabled)
+      if (id != null)
+        SwitchListTile(
+          key: const Key('notifications-send'),
+          title: const Text('Send notifications to your desktop'),
+          subtitle: const Text('Reply and dismiss from there'),
+          value: enabled,
+          onChanged: _enabled == null
+              ? null
+              : (v) => _save(
+                  () => setNotificationsEnabled(desktopId: id, enabled: v),
+                ),
+        ),
+      if (rules)
         SwitchListTile(
           key: const Key('notifications-hide-codes'),
           title: const Text('Hide one-time codes'),
@@ -182,21 +201,21 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
               ? null
               : (v) => _save(() => setNotificationHideCodes(enabled: v)),
         ),
-      SwitchListTile(
-        key: const Key('notifications-dnd'),
-        title: const Text('Mirror Do Not Disturb'),
-        subtitle: const Text(
-          'Turning it on or off here does the same on your desktop, and the '
-          'other way round',
+      if (id != null)
+        SwitchListTile(
+          key: const Key('notifications-dnd'),
+          title: const Text('Mirror Do Not Disturb'),
+          subtitle: const Text(
+            'Turning it on or off here does the same on your desktop, and the '
+            'other way round',
+          ),
+          value: _dnd ?? true,
+          onChanged: _dnd == null
+              ? null
+              : (v) =>
+                    _save(() => setDndMirrorEnabled(desktopId: id, enabled: v)),
         ),
-        value: _dnd ?? true,
-        onChanged: _dnd == null
-            ? null
-            : (v) => _save(
-                () => setDndMirrorEnabled(desktopId: _desktop, enabled: v),
-              ),
-      ),
-      if (enabled)
+      if (rules)
         ExpansionTile(
           key: const Key('notification-apps'),
           title: const Text('Choose apps'),
@@ -223,6 +242,16 @@ class _PhoneNotificationsCardState extends State<PhoneNotificationsCard> {
                 ),
               ),
           ],
+        ),
+      if (!widget.appRules)
+        const CardHint(
+          'Which apps send, and hiding one-time codes, are in Settings, for '
+          'every desktop.',
+        ),
+      if (id == null)
+        const CardHint(
+          'These apply to every desktop. Turn sending on or off on each '
+          'desktop’s page.',
         ),
     ];
   }
