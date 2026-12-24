@@ -20,6 +20,35 @@ enum ShareQueue {
     var kind: Kind
     var name: String
     var size: Int64
+    /// The ID of the desktop picked for it. None for text, which goes to
+    /// every desktop, and for items left by a version before this one.
+    var desktop: String?
+  }
+
+  /// A paired desktop as the app lists it for the extension.
+  struct Desktop: Codable, Equatable {
+    var id: String
+    var name: String
+  }
+
+  /// Where a waiting item goes.
+  enum Route: Equatable {
+    case desktop(String)
+    case everyDesktop
+    /// The user has to pick.
+    case ask
+    /// Its desktop isn't paired any more.
+    case gone
+    case wait
+  }
+
+  /// `paired` holds the IDs paired now. An item's own ID is only data from
+  /// the App Group: it counts only if it's one of them.
+  static func route(_ item: Item, paired: [String]) -> Route {
+    if item.kind == .text { return paired.isEmpty ? .wait : .everyDesktop }
+    if let chosen = item.desktop { return paired.contains(chosen) ? .desktop(chosen) : .gone }
+    if paired.count > 1 { return .ask }
+    return paired.first.map(Route.desktop) ?? .wait
   }
 
   enum QueueError: Error, Equatable {
@@ -53,6 +82,7 @@ enum ShareQueue {
     from source: URL,
     name: String,
     size: Int64,
+    desktop: String? = nil,
     container: URL
   ) throws -> Item {
     try ensureSpace(container: container, adding: 1)
@@ -64,7 +94,7 @@ enum ShareQueue {
       try streamCopy(from: source, to: payload)
       let written =
         (try? FileManager.default.attributesOfItem(atPath: payload.path)[.size] as? Int64) ?? size
-      let item = Item(id: id, kind: .file, name: name, size: written)
+      let item = Item(id: id, kind: .file, name: name, size: written, desktop: desktop)
       try writeMeta(item, in: staging)
       try commit(staging: staging, id: id, container: container)
       return item
@@ -75,7 +105,9 @@ enum ShareQueue {
   }
 
   /// Queues text or a link. Size is checked before anything is written.
-  static func enqueueText(_ text: String, kind: Kind, container: URL) throws -> Item {
+  static func enqueueText(
+    _ text: String, kind: Kind, desktop: String? = nil, container: URL
+  ) throws -> Item {
     let data = Data(text.utf8)
     if data.count > maxText { throw QueueError.tooBig }
     try ensureSpace(container: container, adding: 1)
@@ -84,7 +116,9 @@ enum ShareQueue {
     try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
     do {
       try data.write(to: staging.appendingPathComponent("payload"), options: .atomic)
-      let item = Item(id: id, kind: kind, name: kind == .link ? "link" : "text", size: Int64(data.count))
+      let item = Item(
+        id: id, kind: kind, name: kind == .link ? "link" : "text", size: Int64(data.count),
+        desktop: kind == .link ? desktop : nil)
       try writeMeta(item, in: staging)
       try commit(staging: staging, id: id, container: container)
       return item
@@ -92,6 +126,53 @@ enum ShareQueue {
       try? FileManager.default.removeItem(at: staging)
       throw error is QueueError ? error : QueueError.writeFailed
     }
+  }
+
+  /// Keeps the pick made for an item that came without one.
+  static func assign(_ desktop: String, to item: Item, container: URL) {
+    var item = item
+    item.desktop = desktop
+    try? writeMeta(item, in: queueDir(container).appendingPathComponent(item.id))
+  }
+
+  /// Keeps the paired desktops where the extension can list them.
+  static func publish(_ desktops: [Desktop], container: URL) {
+    let url = desktopsURL(container)
+    if desktops.isEmpty {
+      try? FileManager.default.removeItem(at: url)
+    } else if desktops != published(container: container),
+      let data = try? JSONEncoder().encode(desktops)
+    {
+      try? data.write(to: url, options: .atomic)
+    }
+    if let last = lastDesktop(container: container), !desktops.contains(where: { $0.id == last }) {
+      try? FileManager.default.removeItem(at: lastURL(container))
+    }
+  }
+
+  static func published(container: URL) -> [Desktop] {
+    guard let data = try? Data(contentsOf: desktopsURL(container)) else { return [] }
+    return (try? JSONDecoder().decode([Desktop].self, from: data)) ?? []
+  }
+
+  /// The desktop last picked for files or links, by the app or the extension.
+  static func lastDesktop(container: URL) -> String? {
+    (try? Data(contentsOf: lastURL(container))).flatMap { String(data: $0, encoding: .utf8) }
+  }
+
+  static func setLastDesktop(_ id: String, container: URL) {
+    try? Data(id.utf8).write(to: lastURL(container), options: .atomic)
+  }
+
+  /// The order to offer desktops in: the last one picked, then those
+  /// connected (only the app knows), then the rest as paired.
+  static func ordered(
+    _ desktops: [Desktop], last: String?, connected: Set<String> = []
+  ) -> [Desktop] {
+    let rank = { (d: Desktop) in d.id == last ? 0 : connected.contains(d.id) ? 1 : 2 }
+    return desktops.enumerated()
+      .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+      .map(\.element)
   }
 
   /// Ready items, oldest first.
@@ -138,6 +219,14 @@ enum ShareQueue {
     container.appendingPathComponent("staging", isDirectory: true)
   }
 
+  private static func desktopsURL(_ container: URL) -> URL {
+    container.appendingPathComponent("desktops.json")
+  }
+
+  private static func lastURL(_ container: URL) -> URL {
+    container.appendingPathComponent("last-desktop")
+  }
+
   private static func drainedURL(_ container: URL) -> URL {
     container.appendingPathComponent("drained.json")
   }
@@ -170,10 +259,15 @@ enum ShareQueue {
       try? input.close()
       try? output.close()
     }
-    while true {
-      let chunk = try input.read(upToCount: copyChunk) ?? Data()
-      if chunk.isEmpty { break }
-      try output.write(contentsOf: chunk)
+    var done = false
+    while !done {
+      // Each chunk is freed here: read ones would otherwise pile up until
+      // the whole file is copied, past what an extension may use.
+      try autoreleasepool {
+        let chunk = try input.read(upToCount: copyChunk) ?? Data()
+        done = chunk.isEmpty
+        if !done { try output.write(contentsOf: chunk) }
+      }
     }
   }
 
