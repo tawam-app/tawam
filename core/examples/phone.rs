@@ -19,6 +19,9 @@
 //! `screen:H264_FILE`, which answers the desktop's screen mirroring requests
 //! by sending the file (H.264, Annex B) at 30 frames a second, over and over;
 //! `size:WIDTHxHEIGHT` says the picture's size, which recording needs.
+//! `helper-screen:H264_FILE` does the same as an iPhone does: over a helper
+//! connection with a key made for the session (docs/protocol.md, "Helper
+//! connections"), which goes on if the phone's own link drops.
 //! ADDRESS is `IP` or `IP:port`; without one, `ping` uses the last address that
 //! worked and mDNS.
 
@@ -28,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use tawam_core::Platform;
 use tawam_core::discovery::{Browser, parse_manual_address};
-use tawam_core::identity::{FileKeyStore, load_or_create};
+use tawam_core::identity::{DeviceId, DeviceIdentity, FileKeyStore, load_or_create};
 use tawam_core::link::LinkConfig;
 use tawam_core::link::phone::PhoneLink;
 use tawam_core::outbox::Outbox;
@@ -60,12 +63,13 @@ async fn main() {
     let identity =
         load_or_create(&FileKeyStore::new(state.join("identity.json"))).expect("identity");
     let trust = TrustStore::open(state.join("peers.json")).expect("trust store");
-    let phone = Phone::new(
-        identity,
-        trust,
-        LocalInfo::new("Tawam dev phone", Platform::Android),
-    )
-    .expect("endpoint");
+    let mut local = LocalInfo::new("Tawam dev phone", Platform::Android);
+    if args.iter().any(|a| a.starts_with("helper-screen:")) {
+        local
+            .capabilities
+            .push(tawam_core::capabilities::MIRROR_HELPER.into());
+    }
+    let phone = Phone::new(identity, trust, local).expect("endpoint");
     println!("phone {}", phone.id());
 
     let started = Instant::now();
@@ -237,6 +241,13 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
         .find_map(|s| s.strip_prefix("size:")?.split_once('x'))
         .map(|(w, h)| (w.parse().expect("width"), h.parse().expect("height")))
         .unwrap_or((0, 0));
+    let helper_screen = steps
+        .iter()
+        .find_map(|s| s.strip_prefix("helper-screen:"))
+        .map(PathBuf::from);
+    // The helper's key, offered and not yet granted.
+    let mut offered: Option<(Vec<u8>, DeviceIdentity)> = None;
+    let link_status = link.watch_status();
     let wire = link.wire();
     let mut sending: Option<tokio::task::JoinHandle<()>> = None;
     let mut sending_sound: Option<tokio::task::JoinHandle<()>> = None;
@@ -251,6 +262,19 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                     }
                     if let Some(old) = sending_sound.take() {
                         old.abort();
+                    }
+                    if helper_screen.is_some() {
+                        let identity = DeviceIdentity::generate().expect("helper key");
+                        println!("{} offering helper {}", stamp(), identity.id().short());
+                        tawam_core::transfer::Wire::send(
+                            &wire,
+                            Body::MediaHelper(v1::MediaHelper {
+                                session_id: start.session_id.clone(),
+                                helper_id: identity.id().as_bytes().to_vec(),
+                            }),
+                        );
+                        offered = Some((start.session_id, identity));
+                        continue;
                     }
                     match &screen {
                         Some(path) => {
@@ -280,8 +304,29 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                         }
                     }
                 }
+                Some(Body::MediaHelperReady(ready)) => {
+                    let Some((session_id, identity)) =
+                        offered.take().filter(|(id, _)| *id == ready.session_id)
+                    else {
+                        continue;
+                    };
+                    let LinkStatus::Connected { addr, .. } = *link_status.borrow() else {
+                        continue;
+                    };
+                    println!(
+                        "{} helper granted, {} ms to connect",
+                        stamp(),
+                        ready.connect_ttl_ms
+                    );
+                    let path = helper_screen.as_ref().expect("helper screen");
+                    let video = std::fs::read(path).expect("H.264 file");
+                    sending = Some(tokio::spawn(send_helper_screen(
+                        identity, desktop, addr, session_id, video, size,
+                    )));
+                }
                 Some(Body::MediaStop(_)) => {
                     println!("{} desktop stopped the screen", stamp());
+                    offered = None;
                     if let Some(old) = sending.take() {
                         old.abort();
                     }
@@ -379,7 +424,7 @@ async fn script(phone: Phone, state: &std::path::Path, addr: &str, seconds: u64,
                 Body::DesktopPower(power)
             }
             // Set up before the steps run.
-            (Some("screen" | "sound" | "size"), Some(_), None) => continue,
+            (Some("screen" | "sound" | "size" | "helper-screen"), Some(_), None) => continue,
             (Some("file"), Some(path), None) => {
                 let name = std::path::Path::new(path)
                     .file_name()
@@ -435,7 +480,67 @@ async fn send_screen(
         }
     }
     let _close = CloseOnDrop(queue.clone());
-    let units = nal_units(&video);
+    play(&queue, &video, (width, height), || sender.is_finished()).await;
+    println!("the desktop stopped reading the screen");
+}
+
+/// Sends `video` as a screen over a helper connection with `identity`, a key
+/// made for session `session_id`, until the desktop stops it or it's aborted.
+async fn send_helper_screen(
+    identity: DeviceIdentity,
+    desktop: DeviceId,
+    addr: std::net::SocketAddr,
+    session_id: Vec<u8>,
+    video: Vec<u8>,
+    size: (u32, u32),
+) {
+    use tawam_core::protocol::v1;
+    use tawam_core::transport::media_helper::{HelperControl, HelperLink};
+
+    let info = v1::MediaInfo {
+        session_id,
+        ..Default::default()
+    };
+    let link = match HelperLink::connect(&identity, desktop, addr, info).await {
+        Ok(link) => link,
+        Err(e) => return println!("the helper couldn't connect: {e}"),
+    };
+    println!("helper {} connected", identity.id().short());
+    let queue = match link.open_video(size.0, size.1).await {
+        Ok(queue) => queue,
+        Err(e) => return println!("the helper couldn't open its stream: {e}"),
+    };
+    let playing = play(&queue, &video, size, || false);
+    tokio::pin!(playing);
+    loop {
+        tokio::select! {
+            () = &mut playing => return println!("the desktop stopped reading the helper"),
+            control = link.recv() => match control {
+                Ok(HelperControl::Control(control)) if control.late_ms.is_none() => {
+                    println!("the desktop sent the helper {control:?}");
+                }
+                Ok(HelperControl::Control(_)) => {}
+                Ok(HelperControl::Stop(reason)) => {
+                    return println!("the desktop stopped the helper: {reason:?}");
+                }
+                Err(e) => return println!("the helper's connection ended: {e}"),
+            },
+        }
+    }
+}
+
+/// Pushes `video` (H.264, Annex B) into `queue` at 30 frames a second, from
+/// the start again at its end, until the queue closes or `done` says so.
+async fn play(
+    queue: &tawam_core::media::FrameQueue,
+    video: &[u8],
+    (width, height): (u32, u32),
+    done: impl Fn() -> bool,
+) {
+    use tawam_core::media::Pushed;
+    use tawam_core::protocol::v1;
+
+    let units = nal_units(video);
     let mut pts = 0i64;
     let mut sps = Vec::new();
     loop {
@@ -464,14 +569,15 @@ async fn send_screen(
                 width: if kind == 8 { width } else { 0 },
                 height: if kind == 8 { height } else { 0 },
             };
-            queue.push(packet);
+            if queue.push(packet) == Pushed::Closed {
+                return;
+            }
             // A slice: one frame (one slice per frame, as encoders make by default).
             if kind == 1 || kind == 5 {
                 pts += 33_333;
                 tokio::time::sleep(Duration::from_micros(33_333)).await;
             }
-            if sender.is_finished() {
-                println!("the desktop stopped reading the screen");
+            if done() {
                 return;
             }
         }

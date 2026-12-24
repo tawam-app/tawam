@@ -4,9 +4,13 @@
 //! - [`framing`]: length-prefixed protobuf frames.
 //! - [`session`]: one connection's control stream and the `Hello` exchange.
 //! - [`desktop`] / [`phone`]: the listener and the dialer, including pairing.
+//! - [`grants`] / [`media_helper`]: helper connections, which carry one
+//!   screen session's video for a phone whose app can't send it.
 
 pub mod desktop;
 pub mod framing;
+pub mod grants;
+pub mod media_helper;
 pub mod phone;
 pub mod session;
 pub mod tls;
@@ -23,6 +27,10 @@ use crate::trust::TrustError;
 
 /// ALPN protocol ID; a connection that doesn't agree on it never gets going.
 pub const ALPN: &[u8] = b"tawam/1";
+
+/// ALPN of a helper connection: one screen session's video, on the same port
+/// with the same certificate. Never leads to a normal session or pairing.
+pub const MEDIA_ALPN: &[u8] = b"tawam-media/1";
 
 /// UDP port the desktop listens on by default.
 pub const DEFAULT_PORT: u16 = 47120;
@@ -193,6 +201,15 @@ fn peer_id(connection: &quinn::Connection) -> Result<DeviceId, TransportError> {
         .first()
         .ok_or(TransportError::Unexpected("no peer certificate"))?;
     DeviceId::from_cert_der(cert).map_err(|_| TransportError::Unexpected("bad peer certificate"))
+}
+
+/// The ALPN the handshake settled on.
+fn alpn(connection: &quinn::Connection) -> Option<Vec<u8>> {
+    connection
+        .handshake_data()?
+        .downcast::<quinn::crypto::rustls::HandshakeData>()
+        .ok()?
+        .protocol
 }
 
 /// QUIC application close codes, matching [`ErrorCode`] numbers.

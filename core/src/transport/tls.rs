@@ -4,7 +4,9 @@
 //! - the phone (client) accepts the desktop only if its device ID is the one it
 //!   pinned (from the QR code or the trust store);
 //! - the desktop (server) accepts a phone only if its [`PeerPolicy`] allows the
-//!   device ID: a paired phone, or any phone while a pairing window is open.
+//!   device ID: a paired phone, any phone while a pairing window is open, or
+//!   a helper's key with a grant waiting. Which of those may go on is decided
+//!   after the handshake, by the ALPN (see `transport::desktop`).
 //!
 //! Handshake signatures are still verified normally, so holding a certificate
 //! isn't enough: the peer must hold the matching private key. Only Ed25519 is
@@ -21,7 +23,7 @@ use rustls::{
     CertificateError, DigitallySignedStruct, DistinguishedName, Error as TlsError, SignatureScheme,
 };
 
-use super::ALPN;
+use super::{ALPN, MEDIA_ALPN};
 use crate::identity::{DeviceId, DeviceIdentity};
 
 /// Decides which phones the desktop lets finish the TLS handshake.
@@ -188,7 +190,10 @@ pub fn server_config(
         .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_client_cert_verifier(Arc::new(verifier))
         .with_single_cert(certs, key)?;
-    config.alpn_protocols = vec![ALPN.to_vec()];
+    config.alpn_protocols = vec![ALPN.to_vec(), MEDIA_ALPN.to_vec()];
+    // No 0-RTT: data before the handshake ends would come before the
+    // client's certificate is checked, and could be replayed.
+    config.max_early_data_size = 0;
     Ok(config)
 }
 
@@ -196,6 +201,22 @@ pub fn server_config(
 pub fn client_config(
     identity: &DeviceIdentity,
     pin: ServerPin,
+) -> Result<rustls::ClientConfig, TlsError> {
+    client_config_for(identity, pin, ALPN)
+}
+
+/// TLS config for a helper connection (`tawam-media/1`) to the desktop `pin`.
+pub fn helper_client_config(
+    identity: &DeviceIdentity,
+    pin: DeviceId,
+) -> Result<rustls::ClientConfig, TlsError> {
+    client_config_for(identity, ServerPin::Device(pin), MEDIA_ALPN)
+}
+
+fn client_config_for(
+    identity: &DeviceIdentity,
+    pin: ServerPin,
+    alpn: &[u8],
 ) -> Result<rustls::ClientConfig, TlsError> {
     let provider = provider();
     let verifier = PinnedServerVerifier {
@@ -208,6 +229,7 @@ pub fn client_config(
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_client_auth_cert(certs, key)?;
-    config.alpn_protocols = vec![ALPN.to_vec()];
+    config.alpn_protocols = vec![alpn.to_vec()];
+    config.enable_early_data = false;
     Ok(config)
 }

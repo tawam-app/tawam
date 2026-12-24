@@ -67,6 +67,13 @@ impl DeviceId {
         ))
     }
 
+    /// The 32 bytes of an ID as it goes on the wire (`MediaHelper.helper_id`).
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, IdentityError> {
+        Ok(Self(
+            bytes.try_into().map_err(|_| IdentityError::BadDeviceId)?,
+        ))
+    }
+
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }

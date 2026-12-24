@@ -62,9 +62,13 @@ wakes; content keeps going over the existing pinned QUIC link. No push server an
   asked for, a second request taking over, stopping from either side, the app leaving the screen
   (and a request while it's away), and the link lost. Linux and Windows enable only the webcam for
   an iPhone. Not tried: a real camera, the consent and permission prompts by hand, rotation on a
-  held phone, a Linux or Windows window showing it. The screen isn't built: it needs a protocol
-  and security decision (an extension can't use the app's link, and the app is suspended once the
-  user leaves it).
+  held phone, a Linux or Windows window showing it.
+- Phase 4, the iPhone's screen (decision 9): the core and Linux/Windows `tawamd` half. Grants,
+  the `tawam-media/1` connection, the helper's client half in the core and `tawamd` showing a
+  helper's screen in the usual window, tested in `core/tests/media_helper.rs` and
+  `desktop/tests/helper_mirror.rs`, and by hand with the headless phone's `helper-screen:` step.
+  Not built: the broadcast extension, the iPhone app's side and the Mac's (`IOS` and `MACOS` don't
+  list the screen yet).
 - Known risks to check on hardware: iOS may close the app's socket while it's suspended; macOS may
   ask before a background program reads the clipboard; a rebuilt unsigned `tawamd` may be asked
   for Keychain access again.

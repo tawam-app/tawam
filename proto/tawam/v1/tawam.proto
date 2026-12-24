@@ -55,6 +55,8 @@ message Envelope {
     MediaControl media_control = 72;
     MediaInput media_input = 73;
     MediaInfo media_info = 74;
+    MediaHelper media_helper = 75;
+    MediaHelperReady media_helper_ready = 76;
 
     CallState call_state = 80;
     MediaPlayers media_players = 81;
@@ -526,6 +528,23 @@ message MediaInput {
     // picture sent is unchanged.
     bool dim = 7;
   }
+}
+
+// Phone -> desktop, not queued, only to a desktop that lists mirror.helper/1:
+// the video of screen session session_id, which the desktop just asked for,
+// will come over a helper connection (ALPN tawam-media/1) from the key whose
+// device ID (SHA-256 of its SubjectPublicKeyInfo) is helper_id. That key is
+// made for this one session and is never the phone's own.
+message MediaHelper {
+  bytes session_id = 1;
+  bytes helper_id = 2;
+}
+
+// Desktop -> phone, not queued: the helper may connect, within connect_ttl_ms
+// by the desktop's clock. No answer means the desktop refused.
+message MediaHelperReady {
+  bytes session_id = 1;
+  uint32 connect_ttl_ms = 2;
 }
 
 // First thing on a media stream, inside BulkHeader.media.

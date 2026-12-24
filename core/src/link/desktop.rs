@@ -22,10 +22,12 @@ use super::{
 use crate::capabilities::{self, Role};
 use crate::identity::DeviceId;
 use crate::outbox::{DeliveryId, Outbox, OutboxError};
-use crate::protocol::v1::{Pong, Unpair};
+use crate::protocol::v1::{MediaHelper, MediaHelperReady, Pong, Unpair};
 use crate::protocol::{Body, Envelope};
 use crate::transport::TransportError;
 use crate::transport::desktop::{Accepted, Desktop};
+use crate::transport::grants::GrantRefused;
+use crate::transport::media_helper::HelperConnection;
 use crate::transport::session::Session;
 use crate::trust::TrustedPeer;
 
@@ -67,6 +69,10 @@ pub enum DesktopEvent {
     FailuresSuppressed {
         count: u64,
     },
+    /// A helper connected for a screen session, on a grant it claimed
+    /// ([`DesktopHub::grant_helper`]). Not a phone: no `Connected` goes with
+    /// it. Dropping it closes the connection.
+    MediaHelper(HelperConnection),
 }
 
 /// How failed attempts are reported: see [`FailureLimit`].
@@ -178,6 +184,7 @@ impl DesktopHub {
                         Ok(Accepted::Known { session, confirmed }) => {
                             hub.serve(session, Some(confirmed)).await;
                         }
+                        Ok(Accepted::Helper(helper)) => hub.emit(DesktopEvent::MediaHelper(helper)),
                         Err(e) if e.is_abandoned() => {}
                         Err(e) => hub.connection_failed(from, &e),
                     }
@@ -239,15 +246,51 @@ impl DesktopHub {
     /// Sends to a connected, confirmed phone. Returns false if it isn't both,
     /// or if the phone doesn't support the feature.
     pub fn send(&self, peer: &DeviceId, body: Body) -> bool {
+        // A stop ends the session's helper, whether or not the phone hears it.
+        if let Body::MediaStop(stop) = &body {
+            self.desktop.end_media_session(peer, &stop.session_id);
+        }
         if !self.desktop.is_confirmed(peer) {
             return false;
         }
         if !self.may_send(peer, &body) {
             return false;
         }
-        self.peers()
+        let asked = match &body {
+            Body::MediaStart(start) => Some((start.session_id.clone(), start.kind())),
+            _ => None,
+        };
+        let sent = self
+            .peers()
             .get(peer)
-            .is_some_and(|h| h.commands.send(PeerCommand::Send(body)).is_ok())
+            .is_some_and(|h| h.commands.send(PeerCommand::Send(body)).is_ok());
+        if let Some((session_id, kind)) = asked.filter(|_| sent) {
+            self.desktop.media_asked(peer, &session_id, kind);
+        }
+        sent
+    }
+
+    /// Lets a phone's helper connect for the screen session its `MediaHelper`
+    /// names, and tells the phone (`MediaHelperReady`). Returns how long the
+    /// helper has to connect.
+    pub fn grant_helper(
+        &self,
+        peer: &DeviceId,
+        helper: &MediaHelper,
+    ) -> Result<Duration, GrantRefused> {
+        let ttl = self
+            .desktop
+            .grant_helper(peer, &helper.session_id, &helper.helper_id)?;
+        let ready = MediaHelperReady {
+            session_id: helper.session_id.clone(),
+            connect_ttl_ms: u32::try_from(ttl.as_millis()).unwrap_or(u32::MAX),
+        };
+        if !self.send(peer, Body::MediaHelperReady(ready)) {
+            // Nobody to tell: no use keeping it.
+            self.desktop.end_media_session(peer, &helper.session_id);
+            return Err(GrantRefused::Unreachable);
+        }
+        Ok(ttl)
     }
 
     /// Queues a must-deliver message for a confirmed phone (saved before this
@@ -467,6 +510,10 @@ impl DesktopHub {
                                         Role::Phone,
                                     )
                                 });
+                                // Over from the phone's side: so is its helper.
+                                if allowed && let Some(Body::MediaStop(stop)) = &envelope.body {
+                                    self.desktop.end_media_session(&peer, &stop.session_id);
+                                }
                                 match deliveries.arrival(envelope) {
                                     Arrival::Plain(envelope) if allowed => {
                                         self.emit(DesktopEvent::Message { peer, envelope });

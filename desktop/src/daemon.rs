@@ -2002,7 +2002,7 @@ impl Daemon {
                         }
                     }
                     self.transfer_changes.send_modify(|n| *n += 1);
-                    self.mirror_disconnected(peer);
+                    self.mirror_unpaired(peer);
                     self.media_unpaired(peer);
                     self.log(format!("{} unpaired", peer.short()));
                 }
@@ -2028,7 +2028,9 @@ impl Daemon {
                                 self.changed();
                             }
                         }
-                        Some(body @ (Body::MediaStop(_) | Body::MediaInfo(_))) => {
+                        Some(
+                            body @ (Body::MediaStop(_) | Body::MediaInfo(_) | Body::MediaHelper(_)),
+                        ) => {
                             self.mirror_message(peer, &body);
                         }
                         Some(
@@ -2077,6 +2079,10 @@ impl Daemon {
                             None => {}
                         }
                     });
+                    continue;
+                }
+                DesktopEvent::MediaHelper(helper) => {
+                    self.mirror_helper(helper);
                     continue;
                 }
                 DesktopEvent::ConnectionFailed { reason } => {

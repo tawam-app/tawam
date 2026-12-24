@@ -122,7 +122,7 @@ async fn paired_phone_reconnects() {
             assert_eq!(session.peer(), world.phone.id());
             assert_eq!(session.peer_hello().device_name, "Pixel");
         }
-        Accepted::Paired { .. } => panic!("should be a known phone"),
+        other => panic!("should be a known phone: {other:?}"),
     }
 }
 

@@ -12,7 +12,7 @@ Related: [architecture.md](architecture.md), [security.md](security.md).
 | Discovery | mDNS / DNS-SD, service type `_tawam._udp`, plus manually entered addresses |
 | Transport | QUIC (RFC 9000) via `quinn`, one connection per paired device pair |
 | Security | TLS 1.3 inside QUIC (`rustls`), mutual authentication, self-signed certificates pinned at pairing |
-| ALPN | `tawam/1` |
+| ALPN | `tawam/1`; `tawam-media/1` for [helper connections](#helper-connections) |
 | Default port | UDP **47120** on the desktop; next free port if taken (the actual port is in mDNS) |
 | Messages | Protocol Buffers (`proto/tawam/v1/*.proto`), compiled with `prost` + `protox` (no `protoc` needed) |
 
@@ -203,6 +203,7 @@ Today's names (`core/src/capabilities.rs`):
 | `mirror/1` | Screen mirroring |
 | `mirror.control/1` | Controlling the mirrored screen |
 | `mirror.sound/1` | The mirrored screen's sound |
+| `mirror.helper/1` | The screen over a [helper connection](#helper-connections) |
 | `webcam/1` | The phone as a webcam |
 | `battery/1` | The phone's battery |
 | `phone.ring/1` | Ring the phone to find it |
@@ -213,10 +214,11 @@ Today's names (`core/src/capabilities.rs`):
 | `phone.dial/1` | A number to call (`tel:` link) |
 | `desktop.power/1` | Lock, sleep or wake the desktop |
 
-Android phones and Linux/Windows desktops send the full list above. A Mac sends what it does so
-far (`MACOS` in that file). An iPhone sends what an app can do there (`IOS` in that file): no
-ringer, media volume, Do Not Disturb, notifications or media, and its camera but not yet its
-screen.
+Linux/Windows desktops send the full list above. Android phones send it without
+`mirror.helper/1`: they send their screen themselves. A Mac sends what it does so far (`MACOS` in
+that file). An iPhone sends what an app can do there (`IOS` in that file): no ringer, media
+volume, Do Not Disturb, notifications or media, and its camera but not yet its screen. The frozen
+legacy lists never include `mirror.helper/1`: a peer that sent no list has no helper.
 
 ### Keep-alive and dead-link detection
 
@@ -297,6 +299,8 @@ message Envelope {
     MediaStart media_start = 70;  MediaStop media_stop = 71;
     MediaControl media_control = 72;
     MediaInput media_input = 73;  MediaInfo media_info = 74;
+    MediaHelper media_helper = 75;
+    MediaHelperReady media_helper_ready = 76;
   }
 }
 ```
@@ -467,6 +471,48 @@ The source of truth is [`proto/tawam/v1/tawam.proto`](../proto/tawam/v1/tawam.pr
   degrees to turn the picture clockwise so it's upright, since a camera sends at its sensor's
   angle); the phone sends it once the video starts and whenever those change. `MediaStop.reason`
   OFF means "Let your desktop use this camera" is off on the phone.
+- **A screen over a helper** (Envelope fields 75–76): see [Helper connections](#helper-connections).
+
+### Helper connections
+
+An iPhone records its screen in a broadcast extension, a process apart from the app that iOS
+suspends once the user leaves it. The extension can't use the phone's key or its connection, so
+it sends the screen over a connection of its own, with a key made for that one session
+(`core/src/transport/media_helper.rs`, grants in `core/src/transport/grants.rs`). Both sides
+must list `mirror/1` and `mirror.helper/1`; nothing about it is assumed for a peer that sent no
+list.
+
+1. The desktop sends `MediaStart { kind: SCREEN }` as usual.
+2. The phone's app makes a new key pair and sends `MediaHelper { session_id, helper_id }` (75),
+   phone → desktop: `helper_id` is the key's device ID (32 bytes).
+3. The desktop grants it only for the screen session it asked that phone for and hasn't granted
+   yet, for a confirmed phone, and for a key that is no paired device's. It answers
+   `MediaHelperReady { session_id, connect_ttl_ms }` (76), desktop → phone: the key has that long
+   to connect (60 s, less if the session nears its 4 hours). A refusal gets no answer; the
+   desktop ends the session with `MediaStop { FAILED }`.
+4. The extension connects to the same address and port, pinning the desktop's device ID like the
+   phone does, with its key and ALPN `tawam-media/1`, no 0-RTT. The desktop admits it only on a
+   live grant for that exact key, claimed once: a second connection with it, or one after the
+   time ran out, is refused. Refusals close the connection with `UNKNOWN_PEER`, or fail TLS.
+5. The extension opens one bidirectional control stream and sends `MediaInfo` for the session
+   first; the desktop answers `MediaControl { request_keyframe }`, which says it's in. After that
+   the extension sends only `MediaInfo` and `MediaStop` on it, the desktop only `MediaControl`
+   and `MediaStop`.
+6. The extension opens one unidirectional `SCREEN`/`H264` media stream and at most one
+   `SCREEN_SOUND`/`AAC`, framed as above.
+
+Anything else closes the connection with `MALFORMED`: a message the sender may not send, another
+session's ID, a second control stream, a third media stream, or one of the wrong kind, codec or
+session. The helper's key is never a phone: on `tawam/1` it is refused at once, even while pairing
+is open. A helper connection never gets `Hello`, pairing, `Ping` or bulk streams; QUIC keep-alive
+(every 2 s, dead after 10 s of silence) keeps it, as a still screen may send nothing.
+
+The session goes on when the phone's own link drops, which is the point: `MediaControl` goes to
+the helper, not the phone, and the desktop takes no input for it (`MediaInfo.control` is ignored).
+It ends on `MediaStop` from the desktop, the phone or the helper, the helper hanging up or going
+silent, unpairing, or after 4 hours; the grant ends with it. Grants live only in the desktop's
+memory: a restart forgets them. `MediaHelper` and `MediaHelperReady` are sent only while
+connected, never through the outbox.
 
 **Media control** (implemented; Envelope fields 80–82; design in [media.md](media.md))
 - `CallState { phase: IDLE|RINGING|IN_CALL }` (80), phone → desktop, state-like: sent when it

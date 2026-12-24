@@ -7,16 +7,21 @@ use std::time::Instant;
 
 use quinn::crypto::rustls::QuicServerConfig;
 
+use super::grants::{Claim, GrantRefused, HelperGrants, HelperLimits};
+use super::media_helper::{self, HelperConnection};
 use super::session::{Session, exchange_hello, fail, recv_known, send_body};
 use super::tls::{PeerPolicy, server_config};
-use super::{HANDSHAKE_TIMEOUT, TransportError, peer_id, transport_config};
+use super::{
+    ALPN, HANDSHAKE_TIMEOUT, MEDIA_ALPN, TransportError, alpn, close_code, peer_id,
+    transport_config,
+};
 use crate::Platform;
 use crate::identity::{DeviceId, DeviceIdentity};
 use crate::pairing::PairingError;
 use crate::pairing::code::{CodeWindow, PairingCode};
 use crate::pairing::invite::PairingInvite;
 use crate::pairing::window::PairingWindow;
-use crate::protocol::v1::{PairCodeConfirm, PairCodeReply, PairResult};
+use crate::protocol::v1::{MediaKind, PairCodeConfirm, PairCodeReply, PairResult};
 use crate::protocol::{Body, ErrorCode, Hello, LocalInfo};
 use crate::trust::{TrustStore, TrustedPeer};
 
@@ -29,6 +34,8 @@ struct DesktopState {
     trust: Mutex<TrustStore>,
     pairing: Mutex<Option<PairingWindow>>,
     code: Mutex<Option<CodeWindow>>,
+    /// Helper connections' grants. Never held while locking the others.
+    grants: Mutex<HelperGrants>,
 }
 
 impl fmt::Debug for DesktopState {
@@ -50,12 +57,30 @@ impl DesktopState {
 
 impl PeerPolicy for DesktopState {
     /// Paired phones (confirmed or not) may connect; unknown ones only while a
-    /// pairing window is open.
+    /// pairing window is open; and a helper's key while its grant waits. The
+    /// ALPN, known only after the handshake, decides what each may do.
     fn allow(&self, peer: &DeviceId) -> bool {
         let now = Instant::now();
         lock(&self.trust).get(peer).is_some()
             || lock(&self.pairing).as_ref().is_some_and(|w| w.is_open(now))
             || lock(&self.code).as_ref().is_some_and(|w| w.is_open(now))
+            || lock(&self.grants).waiting(peer, now)
+    }
+}
+
+impl DesktopState {
+    /// Claims `helper`'s grant for `connection`, if it has one waiting, its
+    /// key still isn't a paired device's, and its phone is still confirmed.
+    fn claim_helper(&self, helper: &DeviceId, connection: &quinn::Connection) -> Option<Claim> {
+        if lock(&self.trust).get(helper).is_some() {
+            return None;
+        }
+        let claim = lock(&self.grants).claim(helper, connection.clone(), Instant::now())?;
+        if !lock(&self.trust).is_trusted(&claim.owner) {
+            lock(&self.grants).end(&claim.owner, &claim.session_id);
+            return None;
+        }
+        Some(claim)
     }
 }
 
@@ -77,6 +102,9 @@ pub enum Accepted {
     /// A phone that just paired. It's in the trust store, unconfirmed: ask the
     /// user to confirm its name and short ID (`TrustedPeer::id.short()`).
     Paired { session: Session, peer: TrustedPeer },
+    /// A helper connection (`tawam-media/1`) on a grant it just claimed: for
+    /// the screen session only, never a phone's link.
+    Helper(HelperConnection),
 }
 
 impl Desktop {
@@ -92,6 +120,7 @@ impl Desktop {
             trust: Mutex::new(trust),
             pairing: Mutex::new(None),
             code: Mutex::new(None),
+            grants: Mutex::new(HelperGrants::default()),
         });
         let tls = server_config(&state.identity, state.clone())?;
         let quic = QuicServerConfig::try_from(tls)
@@ -172,9 +201,55 @@ impl Desktop {
         Ok(lock(&self.state.trust).rename(peer, name)?)
     }
 
-    /// Forgets a phone; its next connection is refused during the handshake.
+    /// Forgets a phone; its next connection is refused during the handshake,
+    /// and its helpers' grants end.
     pub fn forget(&self, peer: &DeviceId) -> Result<bool, TransportError> {
-        Ok(lock(&self.state.trust).remove(peer)?)
+        let removed = lock(&self.state.trust).remove(peer);
+        lock(&self.state.grants).forget_owner(peer);
+        Ok(removed?)
+    }
+
+    /// This desktop asked `owner` for media session `session_id` (sent its
+    /// `MediaStart`). Only a screen session asked for can get a helper.
+    pub fn media_asked(&self, owner: &DeviceId, session_id: &[u8], kind: MediaKind) {
+        lock(&self.state.grants).asked(*owner, session_id.to_vec(), kind, Instant::now());
+    }
+
+    /// Lets the helper key `helper_id` connect for `owner`'s screen session
+    /// `session_id` (the phone's `MediaHelper`). Returns how long it has.
+    pub fn grant_helper(
+        &self,
+        owner: &DeviceId,
+        session_id: &[u8],
+        helper_id: &[u8],
+    ) -> Result<std::time::Duration, GrantRefused> {
+        let (confirmed, helper_trusted) = {
+            let trust = lock(&self.state.trust);
+            let helper = DeviceId::from_bytes(helper_id).ok();
+            (
+                trust.is_trusted(owner),
+                helper.is_some_and(|h| trust.get(&h).is_some()),
+            )
+        };
+        lock(&self.state.grants).grant(
+            *owner,
+            confirmed,
+            session_id,
+            helper_id,
+            |_| helper_trusted,
+            Instant::now(),
+        )
+    }
+
+    /// `owner`'s media session `session_id` is over: its grant ends, and its
+    /// helper's connection closes.
+    pub fn end_media_session(&self, owner: &DeviceId, session_id: &[u8]) {
+        lock(&self.state.grants).end(owner, session_id);
+    }
+
+    /// Shorter grant limits, for tests.
+    pub fn set_helper_limits(&self, limits: HelperLimits) {
+        lock(&self.state.grants).set_limits(limits);
     }
 
     /// Waits for the next phone. `None` once the listener is closed. Call
@@ -189,6 +264,7 @@ impl Desktop {
     }
 
     pub fn close(&self) {
+        lock(&self.state.grants).clear();
         self.endpoint
             .close(quinn::VarInt::from_u32(0), b"shutting down");
     }
@@ -217,6 +293,27 @@ impl IncomingConnection {
         // TLS runs here; PeerPolicy has already refused unknown phones outside pairing.
         let connection = self.incoming.await?;
         let peer = peer_id(&connection)?;
+        let refuse = |connection: &quinn::Connection| {
+            connection.close(close_code(ErrorCode::UnknownPeer), b"not paired");
+            TransportError::NotPaired
+        };
+        match alpn(&connection).as_deref() {
+            Some(ALPN) => {}
+            // Only a live grant for this exact key, whatever else is open.
+            Some(MEDIA_ALPN) => {
+                let Some(claim) = state.claim_helper(&peer, &connection) else {
+                    return Err(refuse(&connection));
+                };
+                let helper = media_helper::admit(connection, peer, claim).await?;
+                return Ok(Accepted::Helper(helper));
+            }
+            _ => return Err(refuse(&connection)),
+        }
+        // A helper's key is never a phone, even while pairing is open.
+        let paired = lock(&state.trust).get(&peer).is_some();
+        if !paired && lock(&state.grants).is_helper(&peer) {
+            return Err(refuse(&connection));
+        }
         let (mut send, mut recv) = connection.accept_bi().await?;
         let hello = exchange_hello(&connection, &mut send, &mut recv, &state.local, false).await?;
 

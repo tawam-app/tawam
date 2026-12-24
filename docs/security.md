@@ -45,7 +45,39 @@ Tawam moves some of the most sensitive data on a phone, so the bar is high.
 - **No downgrade:** there is one cipher suite family (TLS 1.3 via rustls defaults) and the protocol
   version check happens after authentication.
 - **Unknown peers are rejected at the handshake**, before any protocol message is parsed, except
-  in pairing mode (time-limited, user-initiated).
+  in pairing mode (time-limited, user-initiated), and a helper key with a grant waiting (below).
+- **No 0-RTT.** The desktop accepts no early data and the phone and helper never send it, so
+  nothing can be replayed before the handshake ends.
+
+### Helper connections
+
+An iPhone's screen comes from a broadcast extension over a connection of its own, with a key made
+for that one session ([protocol.md](protocol.md#helper-connections), `core/src/transport/grants.rs`,
+`core/src/transport/media_helper.rs`). That key is a way in, so it is kept narrow:
+
+- **Granted, not paired.** The desktop grants a key only when the confirmed phone names it for
+  the screen session the desktop asked that phone for, once per session. Never for a camera
+  session, a session not asked for, an unconfirmed phone, or a key that is a paired device's.
+  Grants live only in memory, on a clock that doesn't jump: a restart forgets them.
+- **Short-lived and used once.** The key has 60 s to connect, and the first connection that
+  claims the grant is the only one: a second, or a late one, is refused. A session lasts 4 hours
+  at most. Unpairing, a stop from either side, a new session and the session ending revoke the
+  grant at once, closing the connection if it's there.
+- **Its own protocol.** The key can finish TLS only while its grant waits. On `tawam/1` it is
+  refused at once, even in pairing mode, so it can never pair or act as a phone. On
+  `tawam-media/1`, which the desktop tells apart right after TLS and before reading anything,
+  only a live grant for that exact key gets in, also in pairing mode: a stranger there is
+  refused. A helper connection gets no session, hub, pairing or bulk streams.
+- **Strict.** One control stream and up to two media streams of the kinds, codecs and session
+  granted; any other message, stream or session ID closes the connection. Each step before
+  admission has a time limit (15 s for TLS, 10 s for the control stream and first message, 10 s
+  for a media stream's header), and a silent connection is dropped after 10 s.
+- **No input.** The desktop never sends input to an iPhone's screen, whatever the helper says.
+- **What it can do** if the phone's app is hostile or the key leaks: send video for that one
+  session, which the user asked for and watches, until it ends. Nothing more.
+- **Known limit:** QUIC grants a new connection its initial stream credit before the desktop
+  knows which protocol it speaks; a helper that opens more streams than allowed is closed as
+  soon as one is seen.
 
 ### A3: seeing the pairing secret
 

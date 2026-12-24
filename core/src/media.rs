@@ -150,6 +150,8 @@ pub struct FrameQueue {
     /// The queue closed.
     ended: Notify,
     limit: usize,
+    /// Bytes of frames waiting before it counts as backed up too.
+    byte_limit: usize,
 }
 
 #[derive(Default)]
@@ -171,11 +173,18 @@ pub struct Stats {
 
 impl FrameQueue {
     pub fn new(limit: usize) -> Self {
+        Self::with_byte_limit(limit, usize::MAX)
+    }
+
+    /// Backed up at `limit` frames or `byte_limit` bytes of them, whichever
+    /// comes first: for senders with little memory.
+    pub fn with_byte_limit(limit: usize, byte_limit: usize) -> Self {
         Self {
             inner: Mutex::new(Inner::default()),
             ready: Notify::new(),
             ended: Notify::new(),
             limit,
+            byte_limit,
         }
     }
 
@@ -184,7 +193,9 @@ impl FrameQueue {
         if inner.closed {
             return Pushed::Closed;
         }
-        let backed_up = inner.packets.iter().filter(|p| !p.config).count() >= self.limit;
+        let frames = || inner.packets.iter().filter(|p| !p.config);
+        let backed_up = frames().count() >= self.limit
+            || frames().map(|p| p.data.len()).sum::<usize>() >= self.byte_limit;
         if !packet.config {
             inner.stats.frames += 1;
         }
@@ -573,6 +584,27 @@ mod tests {
     fn drain(queue: &FrameQueue) -> Vec<i64> {
         let mut inner = queue.inner.lock().unwrap();
         inner.packets.drain(..).map(|p| p.pts_us).collect()
+    }
+
+    #[test]
+    fn a_queue_backs_up_at_its_bytes_too() {
+        let big = |n: i64, keyframe: bool| v1::MediaPacket {
+            pts_us: n,
+            keyframe,
+            data: vec![0; 400],
+            ..Default::default()
+        };
+        let queue = FrameQueue::with_byte_limit(100, 1000);
+        assert_eq!(queue.push(config(0)), Pushed::Queued);
+        assert_eq!(queue.push(big(1, true)), Pushed::Queued);
+        assert_eq!(queue.push(big(2, false)), Pushed::Queued);
+        assert_eq!(queue.push(big(3, false)), Pushed::Queued);
+        // 1200 bytes waiting, far fewer than 100 frames.
+        assert_eq!(queue.push(big(4, false)), Pushed::WantKeyframe);
+        assert_eq!(queue.push(big(5, false)), Pushed::Dropped);
+        // A keyframe replaces what waits; the config stays.
+        assert_eq!(queue.push(big(6, true)), Pushed::Queued);
+        assert_eq!(drain(&queue), [0, 6]);
     }
 
     #[test]

@@ -5,6 +5,11 @@
 //! H.264 byte stream (Annex B) for the window's decoder. One session of each
 //! kind at a time. A screen session's sound comes on a stream of its own and
 //! goes into a second pipe, as AAC with ADTS headers, when the window asks.
+//!
+//! An iPhone's screen comes over a helper connection instead (docs/protocol.md,
+//! "Helper connections"): the phone names a key for it, the hub grants it,
+//! and its streams go into the same pipes. Such a session goes on when the
+//! phone's own link drops, and takes no input.
 
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -18,6 +23,9 @@ use tawam_core::media::{
 };
 use tawam_core::mp4::{self, Config, Mp4Writer};
 use tawam_core::protocol::{Body, v1};
+use tawam_core::transport::media_helper::{
+    HelperConnection, HelperControls, HelperEnd, HelperEvent,
+};
 
 use std::sync::atomic::Ordering;
 
@@ -72,6 +80,20 @@ pub(super) struct Session {
     sound_pipe: Arc<SoundPipe>,
     /// The sound's stream came (there's only one).
     sound_started: bool,
+    /// Screen sessions: whether a helper sends it.
+    helper: Helper,
+}
+
+/// A screen session's helper connection.
+#[derive(Default)]
+enum Helper {
+    /// The phone sends it itself.
+    #[default]
+    None,
+    /// Granted; not connected yet.
+    Granted,
+    /// Connected: controls go to it, not to the phone.
+    Connected(HelperControls),
 }
 
 /// `tawamd`'s end of the pipe for the window's sound, once the window asked.
@@ -250,6 +272,46 @@ fn what(kind: v1::MediaKind) -> &'static str {
         _ => "screen mirroring",
     }
 }
+
+/// Whether a session with `helper` takes a stream from the phone itself or
+/// from a helper (`via_helper`).
+fn from_sender(helper: &Helper, via_helper: bool) -> bool {
+    match helper {
+        Helper::None => !via_helper,
+        Helper::Granted => false,
+        Helper::Connected(_) => via_helper,
+    }
+}
+
+/// Why a session stopped, in words, from the phone's `MediaStop`.
+fn stop_detail(kind: v1::MediaKind, reason: v1::MediaStopReason) -> &'static str {
+    match (kind, reason) {
+        (_, v1::MediaStopReason::Denied) => "The phone said no",
+        (Camera, v1::MediaStopReason::Off) => "The camera is off in the phone’s settings",
+        (_, v1::MediaStopReason::Off) => "Screen mirroring is off in the phone’s settings",
+        (Camera, v1::MediaStopReason::Failed) => "The phone couldn’t start its camera",
+        (_, v1::MediaStopReason::Failed) => "The phone couldn’t record its screen",
+        (_, v1::MediaStopReason::Background) => {
+            "Tawam isn’t open on the phone. Open it there, then try again"
+        }
+        _ => "Stopped on the phone",
+    }
+}
+
+/// Why a helper's session stopped, in words.
+fn helper_detail(end: HelperEnd) -> &'static str {
+    match end {
+        HelperEnd::Stopped(reason) => stop_detail(Screen, reason),
+        HelperEnd::Closed => "Stopped on the phone",
+        HelperEnd::Lost => "The connection to the phone’s screen was lost",
+        HelperEnd::Expired => "Mirroring stops after 4 hours. Start it again to go on",
+        HelperEnd::Broken(_) => "The phone’s screen sent something it shouldn’t",
+        HelperEnd::Ended => "Stopped",
+    }
+}
+
+/// How long a helper session's end waits for a better reason to come first.
+const HELPER_GRACE: Duration = Duration::from_secs(1);
 
 /// Frames a second to ask for when the window can't show more.
 const SLOWER_FPS: u32 = 60;
@@ -449,6 +511,7 @@ impl Daemon {
             sound: sound.clone(),
             sound_pipe: sound_pipe.clone(),
             sound_started: false,
+            helper: Helper::None,
         });
         if kind == Screen {
             self.spawn_sound_writer(sound, sound_pipe, session_id.clone(), recorder.clone());
@@ -521,13 +584,14 @@ impl Daemon {
         s.info.recording = true;
         let (peer, session_id) = (s.peer, s.id.clone());
         drop(mirror);
-        self.hub.send(
-            &peer,
-            Body::MediaControl(v1::MediaControl {
-                session_id,
+        self.media_control(
+            Screen,
+            peer,
+            &session_id,
+            v1::MediaControl {
                 request_keyframe: true,
                 ..Default::default()
-            }),
+            },
         );
         self.log(format!("recording {}'s screen", peer.short()));
         self.changed();
@@ -565,6 +629,38 @@ impl Daemon {
         };
         control.set_facing(facing);
         self.hub.send(&s.peer, Body::MediaControl(control));
+    }
+
+    /// `MediaControl` for session `session_id` of `peer`: to its helper if it
+    /// has one, else to the phone.
+    fn media_control(
+        &self,
+        kind: v1::MediaKind,
+        peer: DeviceId,
+        session_id: &[u8],
+        control: v1::MediaControl,
+    ) {
+        let control = v1::MediaControl {
+            session_id: session_id.to_vec(),
+            ..control
+        };
+        let helper = match self.media(kind).lock().expect("lock").as_ref() {
+            Some(s) if s.peer == peer && s.id == session_id => match &s.helper {
+                Helper::Connected(controls) => Some(controls.clone()),
+                // Its frames come only from the helper.
+                Helper::Granted => return,
+                Helper::None => None,
+            },
+            _ => None,
+        };
+        match helper {
+            Some(controls) => {
+                controls.control(control);
+            }
+            None => {
+                self.hub.send(&peer, Body::MediaControl(control));
+            }
+        }
     }
 
     /// The screen session, for the mirror window.
@@ -605,9 +701,12 @@ impl Daemon {
         );
     }
 
-    pub(super) fn mirror_message(&self, peer: DeviceId, body: &Body) {
+    pub(super) fn mirror_message(self: &Arc<Self>, peer: DeviceId, body: &Body) {
         if let Body::MediaInfo(info) = body {
             return self.media_info_from(peer, info);
+        }
+        if let Body::MediaHelper(helper) = body {
+            return self.helper_offered(peer, helper);
         }
         let Body::MediaStop(stop) = body else {
             return;
@@ -615,17 +714,7 @@ impl Daemon {
         let Some(kind) = self.media_kind(peer, &stop.session_id) else {
             return;
         };
-        let detail = match (kind, stop.reason()) {
-            (_, v1::MediaStopReason::Denied) => "The phone said no",
-            (Camera, v1::MediaStopReason::Off) => "The camera is off in the phone’s settings",
-            (_, v1::MediaStopReason::Off) => "Screen mirroring is off in the phone’s settings",
-            (Camera, v1::MediaStopReason::Failed) => "The phone couldn’t start its camera",
-            (_, v1::MediaStopReason::Failed) => "The phone couldn’t record its screen",
-            (_, v1::MediaStopReason::Background) => {
-                "Tawam isn’t open on the phone. Open it there, then try again"
-            }
-            _ => "Stopped on the phone",
-        };
+        let detail = stop_detail(kind, stop.reason());
         if self
             .end_media(kind, Some((peer, &stop.session_id)), detail)
             .is_some()
@@ -660,6 +749,14 @@ impl Daemon {
         }
         .into();
         let mut slot = self.media(kind).lock().expect("lock");
+        if slot
+            .as_ref()
+            .is_some_and(|s| !matches!(s.helper, Helper::None))
+        {
+            // Nothing can act on input there.
+            new.control = String::new();
+            new.dimmed = false;
+        }
         let Some(s) = slot
             .as_mut()
             .filter(|s| s.peer == peer && s.id == info.session_id && s.info != new)
@@ -691,9 +788,21 @@ impl Daemon {
         header: v1::MediaHeader,
         stream: media::RecvStream,
     ) {
+        self.media_stream(peer, header, stream, false);
+    }
+
+    /// The same, from the phone itself or from its helper (`via_helper`):
+    /// a session with a helper takes streams only from it.
+    fn media_stream(
+        self: &Arc<Self>,
+        peer: DeviceId,
+        header: v1::MediaHeader,
+        stream: media::RecvStream,
+        via_helper: bool,
+    ) {
         let kind = header.kind();
         if kind == ScreenSound {
-            return self.sound_stream(peer, header, stream);
+            return self.sound_stream(peer, header, stream, via_helper);
         }
         if !matches!(kind, Screen | Camera) {
             return media::refuse(stream);
@@ -705,6 +814,7 @@ impl Daemon {
                     if s.peer == peer
                         && s.id == header.session_id
                         && s.info.state == "asking"
+                        && from_sender(&s.helper, via_helper)
                         && media::supported(&header) =>
                 {
                     s.info.state = "running".into();
@@ -727,15 +837,8 @@ impl Daemon {
         let daemon = self.clone();
         let id = header.session_id;
         tokio::spawn(async move {
-            let control = |control: v1::MediaControl| {
-                daemon.hub.send(
-                    &peer,
-                    Body::MediaControl(v1::MediaControl {
-                        session_id: id.clone(),
-                        ..control
-                    }),
-                );
-            };
+            let control =
+                |control: v1::MediaControl| daemon.media_control(kind, peer, &id, control);
             let mut slow = SlowWindow::default();
             let want_keyframe = || {
                 // Frames that came in time and still backed up: it's the
@@ -775,7 +878,16 @@ impl Daemon {
                 Ok(()) => "Stopped on the phone",
                 Err(_) => "The connection to the phone was lost",
             };
-            daemon.end_media(kind, Some((peer, &id)), detail);
+            if !via_helper {
+                daemon.end_media(kind, Some((peer, &id)), detail);
+                return;
+            }
+            // The helper's connection ending says better why; this is for a
+            // helper that ends its stream and stays.
+            tokio::time::sleep(HELPER_GRACE).await;
+            if daemon.end_media(kind, Some((peer, &id)), detail).is_some() {
+                daemon.send_media_stop(kind, peer, v1::MediaStopReason::User);
+            }
         });
     }
 
@@ -785,6 +897,7 @@ impl Daemon {
         peer: DeviceId,
         header: v1::MediaHeader,
         stream: media::RecvStream,
+        via_helper: bool,
     ) {
         let queue = {
             let mut mirror = self.mirror.lock().expect("lock");
@@ -794,6 +907,7 @@ impl Daemon {
                         && s.id == header.session_id
                         && !s.sound_started
                         && matches!(s.info.state.as_str(), "asking" | "running")
+                        && from_sender(&s.helper, via_helper)
                         && media::supported(&header) =>
                 {
                     s.sound_started = true;
@@ -808,15 +922,165 @@ impl Daemon {
         });
     }
 
-    /// `peer` disconnected: its sessions are over.
+    /// `peer` disconnected: its sessions are over, but for a screen its
+    /// helper sends (or is about to: it has the time its grant gives).
     pub(super) fn mirror_disconnected(&self, peer: DeviceId) {
         for kind in [Screen, Camera] {
-            let running = matches!(self.media(kind).lock().expect("lock").as_ref(),
-                Some(s) if s.peer == peer && matches!(s.info.state.as_str(), "asking" | "running"));
-            if running {
+            let (running, helped) = match self.media(kind).lock().expect("lock").as_ref() {
+                Some(s)
+                    if s.peer == peer && matches!(s.info.state.as_str(), "asking" | "running") =>
+                {
+                    (true, !matches!(s.helper, Helper::None))
+                }
+                _ => (false, false),
+            };
+            if helped {
+                self.log(format!("{}'s screen goes on without it", peer.short()));
+            } else if running {
                 self.end_media(kind, None, "The phone disconnected");
             }
         }
+    }
+
+    /// `peer` was unpaired: its sessions are over, helper or not.
+    pub(super) fn mirror_unpaired(&self, peer: DeviceId) {
+        for kind in [Screen, Camera] {
+            let ours = matches!(self.media(kind).lock().expect("lock").as_ref(),
+                Some(s) if s.peer == peer);
+            if ours {
+                self.end_media(kind, None, "Unpaired");
+            }
+        }
+    }
+
+    /// The phone's `MediaHelper`: its helper will send the screen session it
+    /// names. Granted only for the screen session waiting for its video.
+    fn helper_offered(self: &Arc<Self>, peer: DeviceId, offer: &v1::MediaHelper) {
+        let waiting = matches!(self.mirror.lock().expect("lock").as_ref(),
+            Some(s) if s.peer == peer
+                && s.id == offer.session_id
+                && s.info.state == "asking"
+                && matches!(s.helper, Helper::None));
+        if !waiting {
+            self.log(format!(
+                "{} offered a screen helper for no screen waiting: ignored",
+                peer.short()
+            ));
+            return;
+        }
+        let id = offer.session_id.clone();
+        let ttl = match self.hub.grant_helper(&peer, offer) {
+            Ok(ttl) => ttl,
+            Err(e) => {
+                self.log(format!("{}'s screen helper refused: {e}", peer.short()));
+                if self
+                    .end_media(
+                        Screen,
+                        Some((peer, &id)),
+                        "The phone’s screen couldn’t connect",
+                    )
+                    .is_some()
+                {
+                    self.send_media_stop(Screen, peer, v1::MediaStopReason::Failed);
+                }
+                return;
+            }
+        };
+        if let Some(s) = self.mirror.lock().expect("lock").as_mut()
+            && s.peer == peer
+            && s.id == id
+        {
+            s.helper = Helper::Granted;
+        }
+        self.log(format!(
+            "{}'s screen will come from a helper, within {} s",
+            peer.short(),
+            ttl.as_secs()
+        ));
+        let daemon = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(ttl).await;
+            let Some(daemon) = daemon.upgrade() else {
+                return;
+            };
+            let late = matches!(daemon.mirror.lock().expect("lock").as_ref(),
+                Some(s) if s.id == id && matches!(s.helper, Helper::Granted));
+            if late
+                && daemon
+                    .end_media(
+                        Screen,
+                        Some((peer, &id)),
+                        "The phone’s screen didn’t connect in time",
+                    )
+                    .is_some()
+            {
+                daemon.send_media_stop(Screen, peer, v1::MediaStopReason::Failed);
+                daemon.log(format!("{}'s screen helper didn't connect", peer.short()));
+            }
+        });
+    }
+
+    /// A helper connected on its grant: it sends the screen session.
+    pub(super) fn mirror_helper(self: &Arc<Self>, helper: HelperConnection) {
+        let (peer, id) = (helper.owner(), helper.session_id().to_vec());
+        let events = {
+            let mut mirror = self.mirror.lock().expect("lock");
+            match mirror.as_mut() {
+                Some(s)
+                    if s.peer == peer
+                        && s.id == id
+                        && s.info.state == "asking"
+                        && matches!(s.helper, Helper::Granted) =>
+                {
+                    let (controls, events) = helper.start();
+                    s.helper = Helper::Connected(controls);
+                    events
+                }
+                // Dropping it closes it.
+                _ => {
+                    self.hub.desktop().end_media_session(&peer, &id);
+                    return;
+                }
+            }
+        };
+        self.log(format!("{}'s screen helper connected", peer.short()));
+        let daemon = self.clone();
+        tokio::spawn(async move {
+            let mut events = events;
+            while let Some(event) = events.recv().await {
+                match event {
+                    HelperEvent::Info(info) => daemon.media_info_from(peer, &info),
+                    HelperEvent::Video(header, stream) => {
+                        daemon.media_stream(peer, header, stream, true);
+                    }
+                    HelperEvent::Sound(header, stream) => {
+                        daemon.sound_stream(peer, header, stream, true);
+                    }
+                    HelperEvent::Ended(end) => {
+                        daemon.hub.desktop().end_media_session(&peer, &id);
+                        if end == HelperEnd::Ended {
+                            // Ended here (unpaired, say): that says why.
+                            tokio::time::sleep(HELPER_GRACE).await;
+                        }
+                        let detail = helper_detail(end);
+                        if daemon
+                            .end_media(Screen, Some((peer, &id)), detail)
+                            .is_some()
+                        {
+                            // The phone's app may not know its helper stopped.
+                            daemon.send_media_stop(Screen, peer, v1::MediaStopReason::User);
+                            daemon.log(match end {
+                                HelperEnd::Broken(why) => {
+                                    format!("{}'s screen helper cut off: {why}", peer.short())
+                                }
+                                _ => format!("screen mirroring of {}: {detail}", peer.short()),
+                            });
+                        }
+                        return;
+                    }
+                }
+            }
+        });
     }
 
     /// Ends the session of `kind` (only session `which`, if given), keeping
@@ -839,6 +1103,11 @@ impl Daemon {
         s.queue.close();
         s.sound.close();
         s.info.recording = false;
+        match std::mem::take(&mut s.helper) {
+            // It's told why and hangs up; its task then ends the grant.
+            Helper::Connected(controls) => controls.stop(v1::MediaStopReason::User),
+            _ => self.hub.desktop().end_media_session(&s.peer, &s.id),
+        }
         let peer = s.peer;
         let stats = s.queue.stats();
         let started = s.started;

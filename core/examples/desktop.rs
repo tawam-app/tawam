@@ -10,6 +10,9 @@
 //! And for the phone's camera: `camera [front|back]` (asks for it),
 //! `facing front|back`, `key` (a keyframe) and `stop`. Each media stream's
 //! H.264 is saved as `--state/camera-N.h264` (Annex B, as it came).
+//! `screen` asks for the phone's screen; a phone that offers a helper
+//! (docs/protocol.md, "Helper connections") is granted one, and the helper's
+//! stream is saved as `--state/screen-N.h264`. `key` and `stop` work on it too.
 //!
 //! ```text
 //! cargo run -p tawam-core --example desktop -- --state /tmp/tawam-desk [--port 47120] [--code | --qr HOST]... [--auto-confirm]
@@ -35,6 +38,7 @@ use tawam_core::transfer::{
 };
 use tawam_core::transport::DEFAULT_PORT;
 use tawam_core::transport::desktop::Desktop;
+use tawam_core::transport::media_helper::{HelperControls, HelperEvent};
 use tawam_core::trust::TrustStore;
 
 struct Args {
@@ -111,8 +115,10 @@ async fn main() {
     let engines: Engines = Arc::new(Mutex::new(HashMap::new()));
     let current: Arc<Mutex<Option<DeviceId>>> = Arc::new(Mutex::new(None));
     // The camera session asked for last, and how many streams came.
-    let mut camera_session: Option<Vec<u8>> = None;
+    let mut media_session: Option<Vec<u8>> = None;
     let streams = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    // The running helper's controls, for `key`.
+    let helper: Arc<Mutex<Option<HelperControls>>> = Arc::default();
 
     let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     std::thread::Builder::new()
@@ -189,6 +195,16 @@ async fn main() {
                                             info.rotation
                                         );
                                     }
+                                    Body::MediaHelper(offer) => {
+                                        match hub.grant_helper(&peer, &offer) {
+                                            Ok(ttl) => println!(
+                                                "helper granted: session {}, {} ms to connect",
+                                                short_hex(&offer.session_id),
+                                                ttl.as_millis()
+                                            ),
+                                            Err(e) => println!("helper refused: {e}"),
+                                        }
+                                    }
                                     other => println!("message from {peer}: {other:?}"),
                                 }
                             }
@@ -211,11 +227,34 @@ async fn main() {
                                 Some(clipboard::Bulk::Media(header, stream)) => {
                                     let n = streams.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                                     let path = state.join(format!("camera-{n}.h264"));
-                                    save_media(hub, peer, header, stream, path).await;
+                                    let id = header.session_id.clone();
+                                    let keyframe = move || {
+                                        hub.send(
+                                            &peer,
+                                            Body::MediaControl(v1::MediaControl {
+                                                session_id: id.clone(),
+                                                request_keyframe: true,
+                                                ..Default::default()
+                                            }),
+                                        );
+                                    };
+                                    save_media(header, stream, path, keyframe).await;
                                 }
                                 None => {}
                             }
                         });
+                    }
+                    DesktopEvent::MediaHelper(connection) => {
+                        println!(
+                            "helper {} connected for {}: session {}",
+                            connection.helper().short(),
+                            connection.owner().short(),
+                            short_hex(connection.session_id())
+                        );
+                        let (controls, events) = connection.start();
+                        *helper.lock().expect("lock") = Some(controls.clone());
+                        let (state, streams) = (args.state.clone(), streams.clone());
+                        tokio::spawn(serve_helper(controls, events, state, streams));
                     }
                     other => println!("{other:?}"),
                 }
@@ -271,12 +310,35 @@ async fn main() {
                         short_hex(&id),
                         if ok { "sent" } else { "not sent" }
                     );
-                    camera_session = Some(id);
-                } else if let Some(session_id) = camera_session.clone().filter(|_| {
+                    media_session = Some(id);
+                } else if line == "screen" {
+                    let id = media::new_session_id();
+                    let mut start = v1::MediaStart {
+                        session_id: id.clone(),
+                        ..Default::default()
+                    };
+                    start.set_kind(v1::MediaKind::Screen);
+                    let ok = hub.send(&peer, Body::MediaStart(start));
+                    println!(
+                        "screen asked: session {}, {}",
+                        short_hex(&id),
+                        if ok { "sent" } else { "not sent" }
+                    );
+                    media_session = Some(id);
+                } else if line == "key"
+                    && let Some(controls) = helper.lock().expect("lock").as_ref()
+                {
+                    let sent = controls.control(v1::MediaControl {
+                        request_keyframe: true,
+                        ..Default::default()
+                    });
+                    println!("key to the helper: {}", if sent { "sent" } else { "not sent" });
+                } else if let Some(session_id) = media_session.clone().filter(|_| {
                     line == "key" || line == "stop" || line.starts_with("facing ")
                 }) {
                     let body = if line == "stop" {
-                        camera_session = None;
+                        media_session = None;
+                        helper.lock().expect("lock").take();
                         let mut stop = v1::MediaStop {
                             session_id,
                             ..Default::default()
@@ -298,7 +360,7 @@ async fn main() {
                     println!("{line}: {}", if ok { "sent" } else { "not sent" });
                 } else {
                     eprintln!(
-                        "commands: send PATH | link URL | clip TEXT | camera [front|back] | facing front|back | key | stop"
+                        "commands: send PATH | link URL | clip TEXT | camera [front|back] | screen | facing front|back | key | stop"
                     );
                 }
             }
@@ -321,14 +383,46 @@ fn short_hex(id: &[u8]) -> String {
     id.iter().take(4).map(|b| format!("{b:02x}")).collect()
 }
 
+/// Runs a helper connection: saves its screen, prints what else it says.
+async fn serve_helper(
+    controls: HelperControls,
+    mut events: tokio::sync::mpsc::Receiver<HelperEvent>,
+    state: PathBuf,
+    streams: Arc<std::sync::atomic::AtomicUsize>,
+) {
+    while let Some(event) = events.recv().await {
+        match event {
+            HelperEvent::Info(info) => {
+                println!("helper info: session {}", short_hex(&info.session_id));
+            }
+            HelperEvent::Video(header, stream) => {
+                let n = streams.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let path = state.join(format!("screen-{n}.h264"));
+                let controls = controls.clone();
+                let keyframe = move || {
+                    controls.control(v1::MediaControl {
+                        request_keyframe: true,
+                        ..Default::default()
+                    });
+                };
+                tokio::spawn(save_media(header, stream, path, keyframe));
+            }
+            HelperEvent::Sound(header, stream) => {
+                println!("helper sound: session {}", short_hex(&header.session_id));
+                media::refuse(stream);
+            }
+            HelperEvent::Ended(end) => println!("helper ended: {end:?}"),
+        }
+    }
+}
+
 /// Saves a media stream's H.264 to `path` as it comes, asking for a
-/// keyframe when frames had to be dropped, and prints what came.
+/// keyframe (`keyframe`) when frames had to be dropped, and prints what came.
 async fn save_media(
-    hub: Arc<DesktopHub>,
-    peer: DeviceId,
     header: v1::MediaHeader,
     stream: quinn::RecvStream,
     path: PathBuf,
+    keyframe: impl Fn() + Send + 'static,
 ) {
     let session = short_hex(&header.session_id);
     println!(
@@ -377,23 +471,7 @@ async fn save_media(
             );
         })
     };
-    let id = header.session_id.clone();
-    let result = media::receive(
-        stream,
-        &queue,
-        || {
-            hub.send(
-                &peer,
-                Body::MediaControl(v1::MediaControl {
-                    session_id: id.clone(),
-                    request_keyframe: true,
-                    ..Default::default()
-                }),
-            );
-        },
-        |_| {},
-    )
-    .await;
+    let result = media::receive(stream, &queue, keyframe, |_| {}).await;
     if let Err(e) = result {
         println!("media stream failed: session {session}: {e}");
     }

@@ -44,6 +44,9 @@ pub const MIRROR: &str = "mirror/1";
 pub const MIRROR_CONTROL: &str = "mirror.control/1";
 /// The mirrored screen's sound.
 pub const MIRROR_SOUND: &str = "mirror.sound/1";
+/// The screen's video over a helper connection (`MediaHelper`), for phones
+/// whose app can't send it itself (an iPhone's broadcast extension).
+pub const MIRROR_HELPER: &str = "mirror.helper/1";
 /// The phone as a webcam.
 pub const WEBCAM: &str = "webcam/1";
 /// The phone's battery, phone → desktop.
@@ -94,6 +97,35 @@ const ANDROID_LEGACY: &[&str] = &[
 /// What a Linux or Windows desktop of protocol 1 had, before capabilities.
 /// Frozen: later builds must not add to this list.
 const DESKTOP_LEGACY: &[&str] = ANDROID_LEGACY;
+
+/// What a Linux or Windows desktop does now: the legacy set, and a screen
+/// over a helper connection.
+const DESKTOP: &[&str] = &[
+    CLIPBOARD_TEXT,
+    CLIPBOARD_IMAGE,
+    CLIPBOARD_SETTINGS,
+    FILES,
+    LINKS,
+    NOTIFY,
+    NOTIFY_REPLY,
+    DND,
+    MEDIA_PHONE,
+    MEDIA_DESKTOP,
+    CALL,
+    MIRROR,
+    MIRROR_CONTROL,
+    MIRROR_SOUND,
+    MIRROR_HELPER,
+    WEBCAM,
+    BATTERY,
+    PHONE_RING,
+    PHONE_RINGER,
+    PHONE_VOLUME,
+    PHONE_FLASHLIGHT,
+    PHONE_BRIGHTNESS,
+    PHONE_DIAL,
+    DESKTOP_POWER,
+];
 
 /// What an iPhone does so far, mostly while the app is open. No ringer,
 /// media volume or Do Not Disturb: iOS gives apps none of them. No screen
@@ -151,7 +183,7 @@ pub fn ios() -> Vec<String> {
 fn features(platform: Platform) -> &'static [&'static str] {
     match platform {
         Platform::Android => ANDROID_LEGACY,
-        Platform::Linux | Platform::Windows => DESKTOP_LEGACY,
+        Platform::Linux | Platform::Windows => DESKTOP,
         Platform::Macos => MACOS,
         Platform::Ios => IOS,
     }
@@ -210,6 +242,8 @@ const PHONE_CONTROLS: &[&str] = &[
 const CLIPBOARD_ANY: &[&str] = &[CLIPBOARD_TEXT, CLIPBOARD_IMAGE, CLIPBOARD_SETTINGS];
 
 const MEDIA_SESSION: &[&str] = &[MIRROR, WEBCAM];
+
+const HELPER: &[&str] = &[MIRROR, MIRROR_HELPER];
 
 /// Which side is deciding whether a message may go or be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -287,6 +321,9 @@ fn needed(body: &Body, sender: Role) -> Need {
         }),
         Body::MediaStop(_) | Body::MediaControl(_) | Body::MediaInfo(_) => Need::Any(MEDIA_SESSION),
         Body::MediaInput(_) => Need::One(MIRROR_CONTROL),
+        // Each goes one way only.
+        Body::MediaHelper(_) if sender == Role::Phone => Need::All(HELPER),
+        Body::MediaHelperReady(_) if sender == Role::Desktop => Need::All(HELPER),
         Body::BatteryStatus(_) => Need::One(BATTERY),
         Body::PhoneControls(_) => Need::Any(PHONE_CONTROLS),
         Body::SetPhoneControl(msg) => Need::One(control_cap(msg)),
@@ -298,6 +335,7 @@ fn needed(body: &Body, sender: Role) -> Need {
 enum Need {
     One(&'static str),
     Any(&'static [&'static str]),
+    All(&'static [&'static str]),
     /// Unknown or unmapped: do not send or use.
     Never,
 }
@@ -317,6 +355,7 @@ fn need_met(need: Need, ours: &[String], theirs: &[String]) -> bool {
     match need {
         Need::One(name) => both_support(ours, theirs, name),
         Need::Any(names) => both_any(ours, theirs, names),
+        Need::All(names) => names.iter().all(|n| both_support(ours, theirs, n)),
         Need::Never => false,
     }
 }
@@ -575,5 +614,58 @@ mod tests {
         });
         assert!(may_send(&web, &desktop, &no_dial, Role::Desktop));
         assert!(!may_send(&tel, &desktop, &no_dial, Role::Desktop));
+    }
+
+    #[test]
+    fn a_helper_needs_both_sides_to_list_it_and_goes_one_way() {
+        let offer = Body::MediaHelper(v1::MediaHelper::default());
+        let ready = Body::MediaHelperReady(v1::MediaHelperReady::default());
+        let desktop = current(Platform::Linux);
+        assert!(desktop.iter().any(|c| c == MIRROR_HELPER));
+        assert!(
+            current(Platform::Windows)
+                .iter()
+                .any(|c| c == MIRROR_HELPER)
+        );
+        let mut phone = current(Platform::Android);
+        // A phone that doesn't list it: nothing goes.
+        assert!(!may_send(&offer, &phone, &desktop, Role::Phone));
+        assert!(!may_send(&ready, &desktop, &phone, Role::Desktop));
+        phone.push(MIRROR_HELPER.into());
+        assert!(may_send(&offer, &phone, &desktop, Role::Phone));
+        assert!(may_receive(&offer, &desktop, &phone, Role::Phone));
+        assert!(may_send(&ready, &desktop, &phone, Role::Desktop));
+        // Each the other way is never right.
+        assert!(!may_receive(&offer, &phone, &desktop, Role::Desktop));
+        assert!(!may_receive(&ready, &desktop, &phone, Role::Phone));
+        // The screen itself is needed too.
+        let no_screen = names(&[MARKER, MIRROR_HELPER]);
+        assert!(!may_send(&offer, &no_screen, &desktop, Role::Phone));
+        // Never assumed: no old build lists it, nor the Mac or iPhone yet.
+        for old in [
+            resolved(&hello(ProtoPlatform::Linux, &[])),
+            resolved(&hello(ProtoPlatform::Windows, &[])),
+            resolved(&hello(ProtoPlatform::Android, &[])),
+        ] {
+            assert!(!old.iter().any(|c| c == MIRROR_HELPER));
+            assert!(!may_send(&ready, &desktop, &old, Role::Desktop));
+            assert!(!may_receive(&offer, &desktop, &old, Role::Phone));
+        }
+        assert!(!current(Platform::Macos).iter().any(|c| c == MIRROR_HELPER));
+        assert!(!ios().iter().any(|c| c == MIRROR_HELPER));
+    }
+
+    #[test]
+    fn legacy_lists_stay_as_they_shipped() {
+        // Frozen: a peer that sent none had exactly these.
+        assert_eq!(legacy(Platform::Linux), names(DESKTOP_LEGACY));
+        assert_eq!(legacy(Platform::Windows), names(DESKTOP_LEGACY));
+        assert_eq!(legacy(Platform::Android), names(ANDROID_LEGACY));
+        let mut now = names(DESKTOP_LEGACY);
+        now.push(MIRROR_HELPER.into());
+        let mut desktop = names(DESKTOP);
+        now.sort();
+        desktop.sort();
+        assert_eq!(desktop, now);
     }
 }
