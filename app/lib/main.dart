@@ -358,17 +358,21 @@ class _Title extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        const TawamMark(size: 46, onBand: true),
-        const SizedBox(width: Space.m),
-        Text(
-          'Tawam',
-          style: DefaultTextStyle.of(context).style
-              .copyWith(fontSize: 24, letterSpacing: -0.5),
-        ),
-      ],
+    // Shrinks rather than overflows with large text on a narrow phone.
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const TawamMark(size: 46, onBand: true),
+          const SizedBox(width: Space.m),
+          Text(
+            'Tawam',
+            style: DefaultTextStyle.of(context).style
+                .copyWith(fontSize: 24, letterSpacing: -0.5),
+          ),
+        ],
+      ),
     );
   }
 }

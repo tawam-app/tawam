@@ -20,6 +20,28 @@ const desktop = DesktopInfo(
   name: 'Workstation',
 );
 
+/// The desktop `i` of several: ID "d0", "d1"…
+PairedDesktop pairedDesktop(
+  int i, {
+  LinkState link = LinkState.connected,
+  String? name,
+  int attempt = 0,
+  bool power = false,
+}) => PairedDesktop(
+  info: DesktopInfo(
+    id: 'd$i',
+    shortId: 'DESK-000$i-ABCD-EFGH',
+    name: name ?? 'Desktop $i',
+  ),
+  link: link,
+  attempt: attempt,
+  power: power,
+  canWake: false,
+);
+
+PhoneState phoneWith(List<PairedDesktop> desktops) =>
+    PhoneState(started: true, deviceId: 'WXYZ', desktops: desktops);
+
 /// Stands in for the native Rust library so widget tests run without it.
 class FakeRustLibApi implements RustLibApi {
   final states = StreamController<PhoneState>.broadcast();
@@ -29,6 +51,13 @@ class FakeRustLibApi implements RustLibApi {
   final desktopStates = StreamController<DesktopState>.broadcast();
   final nearby = StreamController<List<NearbyDesktop>>.broadcast();
   final calls = <String>[];
+
+  /// "ID method" for every call made about one desktop.
+  final addressed = <String>[];
+
+  /// Changes a desktop made to its own clipboard switches.
+  final clipboardChanges = <String, StreamController<ClipboardSettings>>{};
+  final clipboards = <String, ClipboardSettings>{};
 
   void emit(PhoneState state) {
     current = state;
@@ -54,8 +83,29 @@ class FakeRustLibApi implements RustLibApi {
   void crateApiPhoneNudge() {}
 
   @override
-  Future<void> crateApiPhoneUnpair({required String desktopId}) async =>
-      unpairs++;
+  Future<void> crateApiPhoneUnpair({required String desktopId}) async {
+    addressed.add('$desktopId unpair');
+    unpairs++;
+    drop(desktopId);
+  }
+
+  /// As the core does when either side unpairs.
+  void drop(String desktopId) => emit(
+    PhoneState(
+      started: current.started,
+      deviceId: current.deviceId,
+      desktops: [
+        for (final d in current.desktops)
+          if (d.info.id != desktopId) d,
+      ],
+    ),
+  );
+
+  /// The desktop changes its own switches.
+  void desktopSets(String desktopId, ClipboardSettings settings) {
+    clipboards[desktopId] = settings;
+    clipboardChanges[desktopId]?.add(settings);
+  }
 
   @override
   Stream<List<NearbyDesktop>> crateApiPhoneWatchNearbyDesktops() =>
@@ -73,6 +123,9 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<String> crateApiPhoneExportLog() async => 'log';
 
+  /// Why the core refuses to pair, if it does.
+  String? pairError;
+
   Diagnosis diagnosis = const Diagnosis(
     causes: [Cause.connected],
     port: 47120,
@@ -84,6 +137,7 @@ class FakeRustLibApi implements RustLibApi {
     required String desktopId,
     required NetworkInfo network,
   }) async {
+    addressed.add('$desktopId diagnose');
     calls.add(
       'diagnose lan=${network.onLan} vpn=${network.vpn} ${network.subnets}',
     );
@@ -95,12 +149,14 @@ class FakeRustLibApi implements RustLibApi {
     required String desktopId,
     required String address,
   }) async {
+    addressed.add('$desktopId setDesktopAddress');
     if (!address.contains('.')) throw AnyhowException('not an IP address');
     calls.add('address $address');
   }
 
   @override
   Future<DesktopInfo> crateApiPhonePairWithLink({required String link}) async {
+    if (pairError != null) throw AnyhowException(pairError!);
     calls.add('pair link $link');
     return desktop;
   }
@@ -165,14 +221,17 @@ class FakeRustLibApi implements RustLibApi {
   var camera = true;
 
   @override
-  Future<bool> crateApiPhoneCameraEnabled({required String desktopId}) async =>
-      camera;
+  Future<bool> crateApiPhoneCameraEnabled({required String desktopId}) async {
+    addressed.add('$desktopId cameraEnabled');
+    return camera;
+  }
 
   @override
   Future<void> crateApiPhoneSetCameraEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setCameraEnabled');
     calls.add('camera $enabled');
     camera = enabled;
   }
@@ -186,13 +245,19 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhonePhoneControlsEnabled({
     required String desktopId,
-  }) async => phoneControls;
+  }) async {
+    addressed.add('$desktopId phoneControlsEnabled');
+    return phoneControls;
+  }
 
   @override
   Future<void> crateApiPhoneSetPhoneControlsEnabled({
     required String desktopId,
     required bool enabled,
-  }) async => calls.add('phone controls $enabled');
+  }) async {
+    addressed.add('$desktopId setPhoneControlsEnabled');
+    calls.add('phone controls $enabled');
+  }
 
   @override
   Future<bool> crateApiDesktopDesktopBatteryAlerts() async => batteryAlerts;
@@ -218,16 +283,22 @@ class FakeRustLibApi implements RustLibApi {
   }) async => calls.add('control $id $control $value');
 
   @override
-  Future<void> crateApiPhoneLockDesktop({required String desktopId}) async =>
-      calls.add('lock desktop');
+  Future<void> crateApiPhoneLockDesktop({required String desktopId}) async {
+    addressed.add('$desktopId lockDesktop');
+    calls.add('lock desktop');
+  }
 
   @override
-  Future<void> crateApiPhoneSleepDesktop({required String desktopId}) async =>
-      calls.add('sleep desktop');
+  Future<void> crateApiPhoneSleepDesktop({required String desktopId}) async {
+    addressed.add('$desktopId sleepDesktop');
+    calls.add('sleep desktop');
+  }
 
   @override
-  Future<void> crateApiPhoneWakeDesktop({required String desktopId}) async =>
-      calls.add('wake desktop');
+  Future<void> crateApiPhoneWakeDesktop({required String desktopId}) async {
+    addressed.add('$desktopId wakeDesktop');
+    calls.add('wake desktop');
+  }
 
   @override
   Future<void> crateApiDesktopStartMirrorRecording({
@@ -243,13 +314,17 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhoneScreenMirrorEnabled({
     required String desktopId,
-  }) async => screenMirror;
+  }) async {
+    addressed.add('$desktopId screenMirrorEnabled');
+    return screenMirror;
+  }
 
   @override
   Future<void> crateApiPhoneSetScreenMirrorEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setScreenMirrorEnabled');
     calls.add('screen mirror $enabled');
     screenMirror = enabled;
   }
@@ -259,13 +334,17 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhoneScreenSoundEnabled({
     required String desktopId,
-  }) async => screenSound;
+  }) async {
+    addressed.add('$desktopId screenSoundEnabled');
+    return screenSound;
+  }
 
   @override
   Future<void> crateApiPhoneSetScreenSoundEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setScreenSoundEnabled');
     calls.add('screen sound $enabled');
     screenSound = enabled;
   }
@@ -278,13 +357,17 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhoneScreenControlEnabled({
     required String desktopId,
-  }) async => screenControl;
+  }) async {
+    addressed.add('$desktopId screenControlEnabled');
+    return screenControl;
+  }
 
   @override
   Future<void> crateApiPhoneSetScreenControlEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setScreenControlEnabled');
     calls.add('screen control $enabled');
     screenControl = enabled;
   }
@@ -345,22 +428,31 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<ClipboardSettings> crateApiPhoneClipboardSettings({
     required String desktopId,
-  }) async => clipboard;
+  }) async {
+    addressed.add('$desktopId clipboardSettings');
+    return clipboards[desktopId] ?? clipboard;
+  }
 
   @override
   Stream<ClipboardSettings> crateApiPhoneWatchClipboardSettings({
     required String desktopId,
-  }) => Stream.value(clipboard);
+  }) {
+    addressed.add('$desktopId watchClipboardSettings');
+    return (clipboardChanges[desktopId] ??= StreamController.broadcast())
+        .stream;
+  }
 
   @override
   Future<void> crateApiPhoneSetClipboardSettings({
     required String desktopId,
     required ClipboardSettings settings,
   }) async {
+    addressed.add('$desktopId setClipboardSettings');
     calls.add(
       'phone clipboard send=${settings.send} receive=${settings.receive}',
     );
     clipboard = settings;
+    clipboards[desktopId] = settings;
   }
 
   @override
@@ -414,13 +506,17 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhoneNotificationsEnabled({
     required String desktopId,
-  }) async => notificationsOn;
+  }) async {
+    addressed.add('$desktopId notificationsEnabled');
+    return notificationsOn;
+  }
 
   @override
   Future<void> crateApiPhoneSetNotificationsEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setNotificationsEnabled');
     calls.add('notifications $enabled');
     notificationsOn = enabled;
   }
@@ -467,13 +563,17 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhoneDndMirrorEnabled({
     required String desktopId,
-  }) async => dndMirror;
+  }) async {
+    addressed.add('$desktopId dndMirrorEnabled');
+    return dndMirror;
+  }
 
   @override
   Future<void> crateApiPhoneSetDndMirrorEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setDndMirrorEnabled');
     calls.add('dnd mirror $enabled');
     dndMirror = enabled;
   }
@@ -492,13 +592,17 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhoneMediaShareEnabled({
     required String desktopId,
-  }) async => mediaShare;
+  }) async {
+    addressed.add('$desktopId mediaShareEnabled');
+    return mediaShare;
+  }
 
   @override
   Future<void> crateApiPhoneSetMediaShareEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setMediaShareEnabled');
     calls.add('media share $enabled');
     mediaShare = enabled;
   }
@@ -535,13 +639,17 @@ class FakeRustLibApi implements RustLibApi {
   @override
   Future<bool> crateApiPhoneFilesReceiveEnabled({
     required String desktopId,
-  }) async => phoneFilesReceive;
+  }) async {
+    addressed.add('$desktopId filesReceiveEnabled');
+    return phoneFilesReceive;
+  }
 
   @override
   Future<void> crateApiPhoneSetFilesReceiveEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setFilesReceiveEnabled');
     calls.add('phone receive files $enabled');
     phoneFilesReceive = enabled;
   }
@@ -634,14 +742,17 @@ class FakeRustLibApi implements RustLibApi {
   var phoneLinks = true;
 
   @override
-  Future<bool> crateApiPhoneLinksEnabled({required String desktopId}) async =>
-      phoneLinks;
+  Future<bool> crateApiPhoneLinksEnabled({required String desktopId}) async {
+    addressed.add('$desktopId linksEnabled');
+    return phoneLinks;
+  }
 
   @override
   Future<void> crateApiPhoneSetLinksEnabled({
     required String desktopId,
     required bool enabled,
   }) async {
+    addressed.add('$desktopId setLinksEnabled');
     calls.add('phone links $enabled');
     phoneLinks = enabled;
   }

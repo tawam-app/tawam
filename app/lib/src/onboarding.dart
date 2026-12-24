@@ -1,9 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:tawam/src/brand.dart';
 import 'package:tawam/src/connection.dart';
 import 'package:tawam/src/desktop_setup.dart';
 import 'package:tawam/src/explain.dart';
-import 'package:tawam/src/first_desktop.dart';
 import 'package:tawam/src/maker_settings.dart';
 import 'package:tawam/src/phone_features.dart';
 import 'package:tawam/src/qr_view.dart';
@@ -66,10 +67,15 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
     }, onError: (_) {});
   }
 
+  /// The desktop just paired; null while pairing is put off.
+  DesktopInfo? get _desktop => widget.state.desktops.lastOrNull?.info;
+
   @override
   void didUpdateWidget(PhoneOnboarding old) {
     super.didUpdateWidget(old);
-    if (_step == OnboardingStep.pair && widget.state.desktops.isNotEmpty) {
+    if (_step == OnboardingStep.pair && _desktop != null ||
+        // Unpaired from its side: the switches have nothing to be about.
+        _step == OnboardingStep.features && _desktop == null) {
       _next();
     }
   }
@@ -83,12 +89,14 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
   /// Whether `step` has nothing left to ask: paired, or Android already
   /// allows it; null off Android.
   Future<bool?> _allowed(OnboardingStep step) => switch (step) {
-    OnboardingStep.pair => Future.value(widget.state.desktops.isNotEmpty),
+    OnboardingStep.pair => Future.value(_desktop != null),
     OnboardingStep.notify => AndroidSystem.hasNotificationPermission(),
     OnboardingStep.access => AndroidSystem.hasNotificationAccess(),
     OnboardingStep.battery => AndroidSystem.isBatteryUnrestricted(),
     OnboardingStep.maker => MakerSettings.needed().then((needed) => !needed),
-    OnboardingStep.features => Future.value(!phoneFeaturesReady),
+    OnboardingStep.features => Future.value(
+      !phoneFeaturesReady || _desktop == null,
+    ),
     _ => Future.value(false),
   };
 
@@ -120,7 +128,10 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
   /// waiting on a permission that isn't there.
   Future<void> _declineAccess() async {
     try {
-      await setNotificationsEnabled(desktopId: firstDesktopId, enabled: false);
+      // With pairing put off there's no desktop to turn it off for.
+      if (_desktop case final desktop?) {
+        await setNotificationsEnabled(desktopId: desktop.id, enabled: false);
+      }
     } catch (_) {
       // Left on: Settings then shows it needs Android's permission.
     }
@@ -138,8 +149,8 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
 
   @override
   Widget build(BuildContext context) {
-    final desktop =
-        widget.state.desktops.firstOrNull?.info.name ?? 'your desktop';
+    final paired = _desktop;
+    final desktop = paired?.name ?? 'your desktop';
     final page = switch (_step) {
       OnboardingStep.welcome => _Page(
         key: const Key('onboarding-welcome'),
@@ -240,7 +251,9 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
           'These need nothing from Android now. Turn off what you don’t '
               'want; Settings has them all.',
         ],
-        content: const _Features(),
+        content: paired == null
+            ? null
+            : _Features(key: ValueKey(paired.id), desktopId: paired.id),
         action: 'Continue',
         onAction: _next,
       ),
@@ -264,8 +277,7 @@ class _PhoneOnboardingState extends State<PhoneOnboarding> {
       children: [
         TawamMark(
           size: 96,
-          state:
-              _step == OnboardingStep.done || widget.state.desktops.isNotEmpty
+          state: _step == OnboardingStep.done || paired != null
               ? TawamMarkState.connected
               : TawamMarkState.idle,
           animateIn: true,
@@ -505,16 +517,18 @@ class _Steps extends StatelessWidget {
 /// Screen control isn't here: it's turned on only from the screen card, after
 /// its own explanation.
 class _Features extends StatefulWidget {
-  const _Features();
+  const _Features({super.key, required this.desktopId});
+
+  final String desktopId;
 
   @override
   State<_Features> createState() => _FeaturesState();
 }
 
 class _FeaturesState extends State<_Features> {
-  /// The desktop these switches are about.
-  final _desktop = firstDesktopId;
+  String get _desktop => widget.desktopId;
 
+  StreamSubscription<ClipboardSettings>? _changes;
   ClipboardSettings? _clipboard;
   bool? _files;
   bool? _links;
@@ -525,6 +539,15 @@ class _FeaturesState extends State<_Features> {
   void initState() {
     super.initState();
     _load();
+    // The desktop's switches change the phone's to match.
+    _changes = watchClipboardSettings(desktopId: _desktop)
+        .listen((s) => setState(() => _clipboard = s), onError: (Object _) {});
+  }
+
+  @override
+  void dispose() {
+    _changes?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {

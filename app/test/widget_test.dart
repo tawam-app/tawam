@@ -199,7 +199,10 @@ void main() {
     await tester.tap(find.byKey(const Key('send-clipboard')));
     await tester.tap(find.byKey(const Key('send-files')));
     await tester.pump();
-    expect(system, containsAll(['sendClipboard', 'pickAndSendFiles']));
+    expect(
+      system,
+      containsAll(['sendClipboard', 'pickAndSendFiles {desktop: ab}']),
+    );
   });
 
   testWidgets('follows the link from unpaired to connected', (tester) async {
@@ -2198,9 +2201,8 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('onboarding-skip')));
       await tester.tap(find.byKey(const Key('onboarding-skip')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('onboarding-action')));
-      await tester.tap(find.byKey(const Key('onboarding-action')));
-      await tester.pumpAndSettle();
+      // No desktop, so no feature switches to show.
+      expect(find.byKey(const Key('onboarding-done')), findsOneWidget);
       await tester.ensureVisible(find.byKey(const Key('onboarding-action')));
       await tester.tap(find.byKey(const Key('onboarding-action')));
       await tester.pump();
@@ -2262,7 +2264,9 @@ void main() {
       api.screenMirror = true;
       api.screenControl = false;
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: PhoneMirrorCard())),
+        const MaterialApp(
+          home: Scaffold(body: PhoneMirrorCard(desktopId: 'ab')),
+        ),
       );
       await tester.pumpAndSettle();
       // Cancelled: stays off.
@@ -2295,7 +2299,11 @@ void main() {
       api.screenSound = true;
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(body: SingleChildScrollView(child: PhoneMirrorCard())),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PhoneMirrorCard(desktopId: 'ab'),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -2318,7 +2326,9 @@ void main() {
     testWidgets('the camera switch', (tester) async {
       api.camera = true;
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: PhoneMirrorCard())),
+        const MaterialApp(
+          home: Scaffold(body: PhoneMirrorCard(desktopId: 'ab')),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('phone-camera')));
@@ -2337,7 +2347,11 @@ void main() {
       soundPermission = 'blocked';
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(body: SingleChildScrollView(child: PhoneMirrorCard())),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PhoneMirrorCard(desktopId: 'ab'),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -2380,7 +2394,11 @@ void main() {
       iosCameraBlocked = true;
       await tester.pumpWidget(
         const MaterialApp(
-          home: Scaffold(body: SingleChildScrollView(child: PhoneMirrorCard())),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: PhoneMirrorCard(desktopId: 'ab'),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
@@ -2417,13 +2435,25 @@ void main() {
           MaterialApp(
             home: Scaffold(
               body: SingleChildScrollView(
-                child: PhoneNotificationsCard(hasAccess: () async => access),
+                child: PhoneNotificationsCard(
+                  desktopId: 'ab',
+                  hasAccess: () async => access,
+                ),
               ),
             ),
           ),
         );
 
     testWidgets('asks for Android access first', (tester) async {
+      api.current = phoneWith(const [
+        PairedDesktop(
+          info: desktop,
+          link: LinkState.connected,
+          attempt: 0,
+          power: false,
+          canWake: false,
+        ),
+      ]);
       await pumpCard(tester, false);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('notifications-send')), findsNothing);
@@ -2478,7 +2508,9 @@ void main() {
 
     testWidgets('media: show what plays on the desktop', (tester) async {
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: PhoneMediaCard())),
+        const MaterialApp(
+          home: Scaffold(body: PhoneMediaCard(desktopId: 'ab')),
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('phone-media-share')));
@@ -2489,7 +2521,9 @@ void main() {
 
     testWidgets('files: receive switch and how to send', (tester) async {
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: PhoneFilesCard())),
+        const MaterialApp(
+          home: Scaffold(body: PhoneFilesCard(desktopId: 'ab')),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('Send to desktop'), findsOneWidget);
@@ -2508,7 +2542,9 @@ void main() {
       canWriteDownloads = false;
       addTearDown(() => canWriteDownloads = null);
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: PhoneFilesCard())),
+        const MaterialApp(
+          home: Scaffold(body: PhoneFilesCard(desktopId: 'ab')),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Allow saving to Download'), findsOneWidget);
@@ -2525,7 +2561,9 @@ void main() {
 
     testWidgets('links: receive switch and how to send', (tester) async {
       await tester.pumpWidget(
-        const MaterialApp(home: Scaffold(body: PhoneLinksCard())),
+        const MaterialApp(
+          home: Scaffold(body: PhoneLinksCard(desktopId: 'ab')),
+        ),
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('Send to desktop'), findsOneWidget);
@@ -2539,7 +2577,10 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: PhoneNotificationsCard(hasAccess: () async => null),
+            body: PhoneNotificationsCard(
+              desktopId: 'ab',
+              hasAccess: () async => null,
+            ),
           ),
         ),
       );

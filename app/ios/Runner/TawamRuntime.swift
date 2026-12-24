@@ -3,29 +3,55 @@ import Network
 import UIKit
 
 /// A paired desktop, as the core lists them.
-struct PairedDesktop {
+struct PairedDesktop: Equatable {
   let id: String
   let name: String
   let connected: Bool
+  var searching = false
 
   /// In the order they were paired.
   static func all() -> [PairedDesktop] {
     var found: [PairedDesktop] = []
     withUnsafeMutablePointer(to: &found) { list in
-      _ = tawam_ios_desktops(list) { ctx, id, name, connected in
+      _ = tawam_ios_desktops(list) { ctx, id, name, link in
         ctx?.assumingMemoryBound(to: [PairedDesktop].self).pointee.append(
           PairedDesktop(
             id: id.map { String(cString: $0) } ?? "",
             name: name.map { String(cString: $0) } ?? "",
-            connected: connected))
+            connected: link == 2,
+            searching: link == 1))
       }
     }
     return found
   }
 
-  /// The first one's ID, which the app sends to while it knows only one;
-  /// empty with none paired, which the core refuses.
-  static var firstID: String { all().first?.id ?? "" }
+  /// Nil if `id` isn't paired.
+  static func with(id: String) -> PairedDesktop? {
+    all().first { $0.id == id }
+  }
+}
+
+/// Which desktops have answered since the app last came to the front. iOS
+/// suspends the app, so a link may be dead and still say it's connected.
+struct DesktopAnswers {
+  /// Each one's `tawam_ios_heard` at that moment.
+  private var before: [String: UInt64] = [:]
+
+  mutating func cameToFront(_ desktops: [PairedDesktop], heard: (String) -> UInt64) {
+    before = Dictionary(uniqueKeysWithValues: desktops.map { ($0.id, heard($0.id)) })
+  }
+
+  func answered(_ desktop: PairedDesktop, heard: (String) -> UInt64) -> Bool {
+    desktop.connected && heard(desktop.id) > before[desktop.id, default: 0]
+  }
+
+  /// Whether what goes to every desktop can go: someone is there, and nobody
+  /// that looks connected is still to prove it. The core keeps it for those
+  /// that are away.
+  func readyForAll(_ desktops: [PairedDesktop], heard: (String) -> UInt64) -> Bool {
+    let connected = desktops.filter(\.connected)
+    return !connected.isEmpty && connected.allSatisfy { answered($0, heard: heard) }
+  }
 }
 
 /// Starts the Rust core once per process and keeps the objects the C ABI
@@ -37,13 +63,13 @@ final class TawamRuntime {
   private(set) var startError: String?
 
   private let deviceKey = DeviceKey()
-  /// Whether the desktop is there now. On the main thread.
-  fileprivate(set) var connected = false
-  /// The first desktop's `tawam_ios_heard` when the app last came to the front.
-  private var heardBefore: UInt64 = 0
-  /// Connected, and proven since the app came to the front.
-  var desktopAnswered: Bool { connected && heard() > heardBefore }
-  private var started = false
+  /// The desktops as last heard of. On the main thread.
+  private var desktops: [PairedDesktop] = []
+  private var answers = DesktopAnswers()
+  /// Every desktop that looks connected has answered since the app came to
+  /// the front, and there is one.
+  var readyForAll: Bool { answers.readyForAll(PairedDesktop.all(), heard: Self.heard) }
+  private(set) var started = false
   private let paths = NWPathMonitor()
 
   /// Application Support, excluded from backup: it holds the sealed identity
@@ -98,27 +124,49 @@ final class TawamRuntime {
     BonjourDiscovery.shared.refresh(now: true)
     tawam_ios_rebind()
     tawam_ios_nudge()
-    heardBefore = heard()
-    PhoneFiles.shared.drainShareQueue()
+    answers.cameToFront(PairedDesktop.all(), heard: Self.heard)
+    PhoneFiles.shared.askAgain()
+    // Once the app counts as active, so it can ask about what's waiting.
+    DispatchQueue.main.async { PhoneFiles.shared.drainShareQueue() }
     drainOnceAnswered(tries: 30)
     PhoneClipboard.shared.applyPending()
     PhoneLinks.shared.offerPending()
   }
 
-  /// Heartbeats go every 3 s, so an answer comes soon if the link is alive.
-  /// If it isn't, connecting again drains the queue.
+  /// Heartbeats go every 3 s, so answers come soon over links that are
+  /// alive. One that isn't connects again, which drains the queue.
   private func drainOnceAnswered(tries: Int) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-      if self.desktopAnswered {
+      if self.readyForAll {
         PhoneFiles.shared.drainShareQueue()
-      } else if tries > 0, self.connected {
+      } else if tries > 0, PairedDesktop.all().contains(where: \.connected) {
         self.drainOnceAnswered(tries: tries - 1)
       }
     }
   }
 
-  private func heard() -> UInt64 {
-    PairedDesktop.firstID.withCString { tawam_ios_heard($0) }
+  private static func heard(_ id: String) -> UInt64 {
+    id.withCString { tawam_ios_heard($0) }
+  }
+
+  /// A desktop connected, left, was paired or unpaired. Main thread.
+  fileprivate func desktopsChanged() {
+    let now = PairedDesktop.all()
+    let was = desktops
+    desktops = now
+    if let container = ShareQueue.container() {
+      ShareQueue.publish(
+        now.map { ShareQueue.Desktop(id: $0.id, name: $0.name) }, container: container)
+    }
+    PhoneFiles.shared.desktopsChanged(now)
+    let connected = { (list: [PairedDesktop]) in Set(list.filter(\.connected).map(\.id)) }
+    // What was waiting may go now, or has nowhere to go any more.
+    if connected(now) != connected(was) || now.map(\.id) != was.map(\.id) {
+      PhoneFiles.shared.drainShareQueue()
+    }
+    if now.contains(where: \.searching) {
+      BonjourDiscovery.shared.refresh()
+    }
   }
 
   private func excludeFromBackup(_ url: URL) {
@@ -129,15 +177,8 @@ final class TawamRuntime {
   }
 }
 
-/// State changes from the core. While it's searching, the desktop may have a
+/// State changes from the core. While it's searching, a desktop may have a
 /// new address, so look again.
-func tawamOnState(ctx: UnsafeMutableRawPointer?, link: Int32, desktopName: UnsafePointer<CChar>?) {
-  DispatchQueue.main.async {
-    let was = TawamRuntime.shared.connected
-    TawamRuntime.shared.connected = link == 2
-    if link == 2, !was { PhoneFiles.shared.drainShareQueue() }
-  }
-  if link == 1 {
-    BonjourDiscovery.shared.refresh()
-  }
+func tawamOnState(ctx: UnsafeMutableRawPointer?) {
+  DispatchQueue.main.async { TawamRuntime.shared.desktopsChanged() }
 }

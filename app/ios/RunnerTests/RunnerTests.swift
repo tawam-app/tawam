@@ -119,4 +119,121 @@ final class RunnerTests: XCTestCase {
     ShareQueue.remove(item, container: container)
     XCTAssertTrue(ShareQueue.alreadyDrained(item.id, container: container))
   }
+
+  // MARK: - several desktops
+
+  private let a = String(repeating: "a", count: 64)
+  private let b = String(repeating: "b", count: 64)
+
+  private func only() throws -> ShareQueue.Item {
+    try XCTUnwrap(ShareQueue.pending(container: container).first)
+  }
+
+  func testAPickIsKeptWithTheItem() throws {
+    _ = try ShareQueue.enqueueText(
+      "https://example.com", kind: .link, desktop: b, container: container)
+    XCTAssertEqual(try only().desktop, b)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: [a, b]), .desktop(b))
+    XCTAssertEqual(ShareQueue.route(try only(), paired: [b]), .desktop(b))
+  }
+
+  func testUnpairedMeanwhileGoesNowhere() throws {
+    _ = try ShareQueue.enqueueText(
+      "https://example.com", kind: .link, desktop: b, container: container)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: [a]), .gone)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: []), .gone)
+    // Not an ID at all: never read as some other desktop.
+    var odd = try only()
+    odd.desktop = "../\(a)"
+    XCTAssertEqual(ShareQueue.route(odd, paired: [a]), .gone)
+  }
+
+  func testAnItemFromTheVersionBeforeGoesOnlyWithoutAChoice() throws {
+    let dir = container.appendingPathComponent("queue/old", isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    try Data(#"{"id":"old","kind":"file","name":"a.txt","size":1}"#.utf8)
+      .write(to: dir.appendingPathComponent("meta.json"))
+    XCTAssertNil(try only().desktop)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: []), .wait)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: [a]), .desktop(a))
+    XCTAssertEqual(ShareQueue.route(try only(), paired: [a, b]), .ask)
+    ShareQueue.assign(b, to: try only(), container: container)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: [a, b]), .desktop(b))
+  }
+
+  func testTextGoesToEveryDesktopUnasked() throws {
+    _ = try ShareQueue.enqueueText("note", kind: .text, desktop: a, container: container)
+    XCTAssertNil(try only().desktop)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: []), .wait)
+    XCTAssertEqual(ShareQueue.route(try only(), paired: [a, b]), .everyDesktop)
+  }
+
+  func testAHalfWrittenItemIsNotThere() throws {
+    for folder in ["staging/x", "queue/y"] {
+      let dir = container.appendingPathComponent(folder, isDirectory: true)
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      try Data("half".utf8).write(to: dir.appendingPathComponent("payload"))
+    }
+    let cut = container.appendingPathComponent("queue/y/meta.json")
+    try Data(#"{"id":"y","ki"#.utf8).write(to: cut)
+    XCTAssertTrue(ShareQueue.pending(container: container).isEmpty)
+  }
+
+  func testTheListFollowsThePairing() {
+    let desktops = [
+      ShareQueue.Desktop(id: a, name: "Desk"), ShareQueue.Desktop(id: b, name: "Laptop"),
+    ]
+    ShareQueue.publish(desktops, container: container)
+    XCTAssertEqual(ShareQueue.published(container: container), desktops)
+    ShareQueue.setLastDesktop(b, container: container)
+    ShareQueue.publish([desktops[0]], container: container)
+    XCTAssertEqual(ShareQueue.published(container: container), [desktops[0]])
+    XCTAssertNil(ShareQueue.lastDesktop(container: container), "unpaired")
+    ShareQueue.publish([], container: container)
+    XCTAssertTrue(
+      (try? FileManager.default.contentsOfDirectory(atPath: container.path))?.isEmpty == true)
+  }
+
+  func testChooserOrder() {
+    let desktops = ["one", "two", "three", "four"].map {
+      ShareQueue.Desktop(id: $0, name: $0)
+    }
+    let ids = { (last: String?, connected: Set<String>) in
+      ShareQueue.ordered(desktops, last: last, connected: connected).map(\.id)
+    }
+    XCTAssertEqual(ids(nil, []), ["one", "two", "three", "four"])
+    XCTAssertEqual(ids("three", []), ["three", "one", "two", "four"])
+    XCTAssertEqual(ids("three", ["four", "two"]), ["three", "two", "four", "one"])
+    XCTAssertEqual(ids("gone", ["four"]), ["four", "one", "two", "three"])
+  }
+
+  func testEachDesktopIsWaitedForByItself() {
+    var count: [String: UInt64] = [a: 5, b: 9]
+    let heard = { (id: String) in count[id] ?? 0 }
+    let one = PairedDesktop(id: a, name: "Desk", connected: true)
+    let two = PairedDesktop(id: b, name: "Laptop", connected: true)
+    let away = PairedDesktop(id: b, name: "Laptop", connected: false)
+    var answers = DesktopAnswers()
+    answers.cameToFront([one, two], heard: heard)
+    XCTAssertFalse(answers.readyForAll([one, two], heard: heard))
+    count[a] = 6
+    XCTAssertTrue(answers.answered(one, heard: heard))
+    XCTAssertFalse(answers.answered(two, heard: heard), "A's answer isn't B's")
+    XCTAssertFalse(answers.readyForAll([one, two], heard: heard))
+    XCTAssertTrue(answers.readyForAll([one, away], heard: heard))
+    count[b] = 10
+    XCTAssertTrue(answers.readyForAll([one, two], heard: heard))
+    XCTAssertFalse(answers.readyForAll([away], heard: heard), "nobody there")
+  }
+
+  func testBackgroundTimeOnlyForAConnectedDesktop() {
+    let desktops = [
+      PairedDesktop(id: a, name: "Desk", connected: true),
+      PairedDesktop(id: b, name: "Laptop", connected: false),
+    ]
+    XCTAssertFalse(PhoneFiles.needsBackground(active: [:], desktops: desktops))
+    XCTAssertFalse(PhoneFiles.needsBackground(active: ["t": b], desktops: desktops))
+    XCTAssertTrue(PhoneFiles.needsBackground(active: ["t": b, "u": a], desktops: desktops))
+    XCTAssertFalse(PhoneFiles.needsBackground(active: ["t": "gone"], desktops: desktops))
+  }
 }

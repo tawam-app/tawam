@@ -40,17 +40,23 @@ enum SystemChannel {
         }
       }
     case "pickAndSendFiles":
+      let args = call.arguments as? [String: Any] ?? [:]
+      let desktop = args["desktop"] as? String ?? ""
       present(or: result, fallback: "Nothing to send") {
-        PhoneFiles.shared.pickAndSend(from: $0) { message in
+        PhoneFiles.shared.pickAndSend(to: desktop, from: $0) { message in
           result(message)
         }
       }
     case "sendLink":
-      if let text = call.arguments as? String {
-        result(Int(PhoneLinks.shared.send(text)))
-      } else {
-        result(2)
+      let args = call.arguments as? [String: Any] ?? [:]
+      let desktop = args["desktop"] as? String ?? ""
+      if PairedDesktop.with(id: desktop) != nil {
+        PhoneFiles.shared.remember(desktop)
       }
+      result(Int(PhoneLinks.shared.send(args["text"] as? String ?? "", to: desktop)))
+    case "lastDesktop":
+      let last = ShareQueue.container().flatMap { ShareQueue.lastDesktop(container: $0) }
+      result(last.flatMap { PairedDesktop.with(id: $0)?.id })
     case "cancelTransfer":
       if let id = call.arguments as? String {
         PhoneFiles.shared.cancel(id)

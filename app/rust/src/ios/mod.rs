@@ -37,8 +37,7 @@ pub type CryptFn = unsafe extern "C" fn(
 ) -> i32;
 
 /// State callback: see `tawam_ios.h`.
-pub type StateFn =
-    unsafe extern "C" fn(ctx: *mut std::ffi::c_void, link: i32, desktop_name: *const c_char);
+pub type StateFn = unsafe extern "C" fn(ctx: *mut std::ffi::c_void);
 
 /// Starts the core (or finds it running), the device key sealed by `seal` /
 /// `unseal`. Returns null on success, else a string the caller must free.
@@ -91,22 +90,13 @@ pub extern "C" fn tawam_ios_nudge() {
     });
 }
 
-#[no_mangle]
-pub extern "C" fn tawam_ios_is_paired() -> bool {
-    catch(false, || {
-        phone_core::get()
-            .map(|core| core.is_paired())
-            .unwrap_or(false)
-    })
-}
-
 /// A paired desktop, for [`tawam_ios_desktops`]: its ID and name, borrowed
-/// for the call, and whether it's connected.
+/// for the call, and its link.
 pub type DesktopFn = unsafe extern "C" fn(
     ctx: *mut std::ffi::c_void,
     id: *const c_char,
     name: *const c_char,
-    connected: bool,
+    link: i32,
 );
 
 /// Calls `cb` once for each paired desktop, in the order they were paired,
@@ -121,8 +111,7 @@ pub unsafe extern "C" fn tawam_ios_desktops(
         if let Some(cb) = cb {
             for d in &desktops {
                 let (id, name) = (c_string(&d.info.id), c_string(&d.info.name));
-                let connected = d.link == LinkState::Connected;
-                unsafe { cb(ctx, id.as_ptr(), name.as_ptr(), connected) };
+                unsafe { cb(ctx, id.as_ptr(), name.as_ptr(), link_code(d.link)) };
             }
         }
         desktops.len()
@@ -130,7 +119,8 @@ pub unsafe extern "C" fn tawam_ios_desktops(
 }
 
 /// Replaces the state callback; `cb` null removes it. The callback is invoked
-/// with the current state from a thread of its own.
+/// from a thread of its own, once at first and then on every change; it reads
+/// the state with [`tawam_ios_desktops`].
 #[no_mangle]
 pub unsafe extern "C" fn tawam_ios_set_state_callback(
     ctx: *mut std::ffi::c_void,
@@ -269,7 +259,7 @@ fn notify_loop(ctx: usize, cb: StateFn, generation: u64) {
         }
         let state = states.borrow_and_update().clone();
         if last.as_ref() != Some(&state) {
-            call_on_state(ctx, cb, &state);
+            call_on_state(ctx, cb);
             last = Some(state);
         }
         let woke = waiter.block_on(async {
@@ -281,19 +271,19 @@ fn notify_loop(ctx: usize, cb: StateFn, generation: u64) {
     }
 }
 
-/// The state callback speaks of one desktop: the first paired.
-fn call_on_state(ctx: usize, cb: StateFn, state: &PhoneState) {
+fn call_on_state(ctx: usize, cb: StateFn) {
     let _guard = STATE_LOCK.lock().expect("state lock");
-    let first = state.desktops.first();
-    let link: i32 = match first.map_or(LinkState::Idle, |d| d.link) {
+    unsafe { cb(ctx as *mut std::ffi::c_void) };
+}
+
+/// A link, as the header numbers them.
+fn link_code(link: LinkState) -> i32 {
+    match link {
         LinkState::Idle => 0,
         LinkState::Searching => 1,
         LinkState::Connected => 2,
         LinkState::Refused => 3,
-    };
-    let name = first.map(|d| c_string(&d.info.name));
-    let name_ptr = name.as_ref().map(|s| s.as_ptr()).unwrap_or(ptr::null());
-    unsafe { cb(ctx as *mut std::ffi::c_void, link, name_ptr) };
+    }
 }
 
 pub(crate) fn utf8(s: *const c_char) -> Option<String> {

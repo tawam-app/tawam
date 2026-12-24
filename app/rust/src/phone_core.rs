@@ -1776,10 +1776,22 @@ impl PhoneCore {
         self.screen_unpaired(links, *desktop);
         self.media_disconnected(links, *desktop);
         let prefix = format!("{}.", desktop.to_hex());
-        self.transfers
-            .lock()
-            .expect("lock")
-            .retain(|id, _| !id.starts_with(&prefix));
+        let mut ended = Vec::new();
+        self.transfers.lock().expect("lock").retain(|id, transfer| {
+            let theirs = id.starts_with(&prefix);
+            if theirs {
+                ended.push(transfer.clone());
+            }
+            !theirs
+        });
+        // They end with the link, which says nothing of them.
+        for transfer in ended {
+            push_file_event(FileEvent::Transfer(TransferUpdate {
+                state: "cancelled",
+                detail: "Unpaired".into(),
+                ..transfer
+            }));
+        }
         links.remove(desktop)
     }
 

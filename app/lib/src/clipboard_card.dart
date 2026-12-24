@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'package:tawam/src/rust/api/phone.dart' show ClipboardSettings;
+import 'package:tawam/src/phone_features.dart';
+import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/ui.dart';
 
 /// Clipboard sync switches, one per direction, for copies going by
@@ -43,7 +44,8 @@ class _ClipboardCardState extends State<ClipboardCard> {
   void initState() {
     super.initState();
     _load();
-    _changes = widget.changes?.listen((_) => _load());
+    // A desktop unpaired meanwhile ends its stream with an error.
+    _changes = widget.changes?.listen((_) => _load(), onError: (Object _) {});
   }
 
   @override
@@ -140,4 +142,35 @@ class _ClipboardCardState extends State<ClipboardCard> {
       ),
     );
   }
+}
+
+/// The phone's clipboard switches for one desktop, following changes made on
+/// that desktop.
+class PhoneClipboardCard extends StatefulWidget {
+  const PhoneClipboardCard({super.key, required this.desktopId});
+
+  final String desktopId;
+
+  @override
+  State<PhoneClipboardCard> createState() => _PhoneClipboardCardState();
+}
+
+class _PhoneClipboardCardState extends State<PhoneClipboardCard> {
+  // Kept: each call to the core opens another stream.
+  late final _changes = watchClipboardSettings(desktopId: widget.desktopId);
+
+  @override
+  Widget build(BuildContext context) => ClipboardCard(
+    load: () => clipboardSettings(desktopId: widget.desktopId),
+    save: (s) => setClipboardSettings(desktopId: widget.desktopId, settings: s),
+    changes: _changes,
+    here: 'phone',
+    there: 'desktop',
+    hint: phoneOnIos
+        ? 'iPhone lets Tawam read the clipboard only when you tap Paste. '
+              'Copies from your desktop land here while Tawam is open.'
+        : 'Android lets Tawam read the clipboard only while it’s open. To '
+              'send a copy anytime, share it to “Send to desktop”, or use the '
+              '“Send clipboard” quick-settings tile or notification button.',
+  );
 }

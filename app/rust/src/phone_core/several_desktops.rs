@@ -490,6 +490,11 @@ async fn files_stay_with_their_desktop() {
     assert!(!b.next(answer).await);
     a.send(another(3));
     assert!(a.next(answer).await);
+
+    // Unpairing ends what's left, and says so.
+    let left = format!("{}.{}", a.id, "03".repeat(16));
+    core.unpair(&a.id).unwrap();
+    file_events_until(|e| update(e, &left, "cancelled")).await;
     stop(core).await;
 }
 

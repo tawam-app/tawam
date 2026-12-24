@@ -31,7 +31,7 @@ final class ScreenShare {
 
   private var state = State.idle
   private var desktop = ""
-  private var alert: UIAlertController?
+  private var alert: AlertWindow?
   private var picker: ScreenPicker?
   private var timer: Timer?
   private var started = false
@@ -70,7 +70,7 @@ final class ScreenShare {
     var desktopID: UnsafeMutablePointer<CChar>?
     var size: UInt32 = 0
     while tawam_ios_take_screen(&kind, &text, &desktopID, &size) {
-      // One desktop's screen is all the app shows: which one doesn't matter yet.
+      // The name says who asks; the core keeps which one it was.
       if let desktopID { tawam_ios_free_string(desktopID) }
       desktopID = nil
       var data: Data?
@@ -114,21 +114,21 @@ final class ScreenShare {
         "Everything on your screen goes to the desktop until you stop it, also when you leave Tawam. No sound from the mic.",
       preferredStyle: .alert)
     alert.addAction(UIAlertAction(title: "Not now", style: .cancel) { [weak self] _ in
+      self?.alert?.close()
       self?.alert = nil
       self?.stop(reason: Self.stopDenied)
     })
     alert.addAction(UIAlertAction(title: "Continue", style: .default) { [weak self] _ in
+      self?.alert?.close()
       self?.alert = nil
       self?.accepted()
     })
     alert.preferredAction = alert.actions.last
-    guard let root = PhoneCamera.topViewController() else {
+    self.alert = AlertWindow(alert)
+    if self.alert == nil {
       state = .idle
       report(Self.stopFailed)
-      return
     }
-    self.alert = alert
-    root.present(alert, animated: true)
   }
 
   private func accepted() {
@@ -204,7 +204,7 @@ final class ScreenShare {
     dispatchPrecondition(condition: .onQueue(.main))
     let before = state
     state = .idle
-    alert?.dismiss(animated: false)
+    alert?.close()
     alert = nil
     closePicker()
     keychain.wipe()

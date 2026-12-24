@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:tawam/src/connection.dart';
+import 'package:tawam/src/desktop_guard.dart';
 import 'package:tawam/src/rust/api/phone.dart';
 import 'package:tawam/src/settings.dart';
 import 'package:tawam/src/system.dart';
@@ -11,8 +12,11 @@ Future<void> openDiagnostics(BuildContext context, DesktopInfo desktop) =>
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) =>
-            DiagnosticsPage(desktopId: desktop.id, desktop: desktop.name),
+        builder: (_) => WhilePaired(
+          desktopId: desktop.id,
+          builder: (context, paired) =>
+              DiagnosticsPage(desktopId: desktop.id, desktop: paired.info.name),
+        ),
       ),
     );
 
