@@ -12,6 +12,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.util.Log
 import android.widget.Toast
+import androidx.core.content.pm.ShortcutManagerCompat
 import java.io.File
 import java.io.FileOutputStream
 
@@ -21,41 +22,60 @@ import java.io.FileOutputStream
  * here, while Android's grant to read them lasts; the core keeps them open
  * until they're sent, so a dropped connection resumes, but not after Android
  * kills the app.
+ *
+ * With several desktops paired, it's also what a desktop's share target opens
+ * (DesktopShortcuts), links and text included; else it asks which desktop.
  */
 class SendFilesActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The desktop the share sheet or the home screen chose, if one did. Any
+        // app can set it, so it only counts if it names a paired desktop.
+        val named = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)
         val uris = sharedUris(intent).filter { allowed(it) }
         if (uris.isEmpty()) {
-            // Text shared without a file: a link opens on the desktop, the
-            // rest goes to its clipboard.
-            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { PhoneLinks.share(this, it) }
-            finishNow()
+            // Text shared without a file: a link opens on a desktop, the rest
+            // goes to their clipboards.
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+            if (text == null) finishNow() else PhoneLinks.share(this, text, named, ::finishNow)
             return
         }
+        DesktopChooser.pick(this, named, R.string.files_not_paired, ::finishNow) { send(uris, it) }
+    }
+
+    override fun onDestroy() {
+        DesktopChooser.dismiss(this)
+        super.onDestroy()
+    }
+
+    private fun send(uris: List<Uri>, desktop: Desktop) {
+        // Opened only now: Android's grant lasts as long as this activity.
         val opened = uris.mapNotNull { open(it) }
         val app = applicationContext
         finishNow()
         // Copying a stream that can't seek may take a while: not on the main thread.
         Thread {
             val files = opened.mapNotNull { seekable(app, it) }
+            val sent = if (files.isEmpty()) {
+                0
+            } else {
+                TawamCore.sendFiles(
+                    desktop.id,
+                    files.map { it.name }.toTypedArray(),
+                    files.map { it.size }.toLongArray(),
+                    files.map { it.fd.detachFd() }.toIntArray(),
+                )
+            }
+            // As it is now: copying may have taken a while.
+            val now = TawamCore.pairedDesktops().find { it.id == desktop.id }
             val message = when {
                 files.isEmpty() -> app.getString(R.string.files_unreadable)
-                else -> {
-                    val desktop = TawamCore.pairedDesktops().firstOrNull()
-                    val sent = TawamCore.sendFiles(
-                        desktop?.id.orEmpty(),
-                        files.map { it.name }.toTypedArray(),
-                        files.map { it.size }.toLongArray(),
-                        files.map { it.fd.detachFd() }.toIntArray(),
-                    )
-                    when {
-                        sent < 0 || desktop == null -> app.getString(R.string.files_not_paired)
-                        desktop.connected -> app.getString(R.string.files_sending, desktop.name)
-                        else -> app.getString(R.string.files_queued, desktop.name)
-                    }
-                }
+                now == null -> app.getString(R.string.desktop_gone)
+                sent < 0 -> app.getString(R.string.files_failed)
+                now.connected -> app.getString(R.string.files_sending, now.name)
+                else -> app.getString(R.string.files_queued, now.name)
             }
+            if (sent > 0) LastDesktop.set(app, desktop.id)
             Handler(Looper.getMainLooper()).post {
                 Toast.makeText(app, message, Toast.LENGTH_SHORT).show()
             }

@@ -20,6 +20,7 @@ class TawamApp : Application() {
                 val paired = Desktop.fromFields(desktops)
                 main.post {
                     TawamService.onCoreState(this@TawamApp, paired)
+                    DesktopShortcuts.update(this@TawamApp, paired)
                 }
             }
 

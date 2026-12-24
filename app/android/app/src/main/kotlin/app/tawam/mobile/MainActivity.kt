@@ -10,8 +10,10 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.content.pm.ShortcutManagerCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -21,6 +23,7 @@ class MainActivity : FlutterActivity() {
     private companion object {
         const val PICK_FILES = 7
         const val ASK_PERMISSION = 8
+        const val SEND_TO = "tawam.sendTo"
     }
 
     /** Waiting on Android's answer to "requestPermission". */
@@ -28,6 +31,19 @@ class MainActivity : FlutterActivity() {
     private var askingFor: String? = null
 
     private var multicastLock: WifiManager.MulticastLock? = null
+
+    /** The desktop the files being picked go to, kept if the activity is recreated. */
+    private var sendTo: String? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        sendTo = savedInstanceState?.getString(SEND_TO)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(SEND_TO, sendTo)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -159,6 +175,12 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "pickAndSendFiles" -> {
+                        sendTo = call.argument<String>("desktop")
+                        if (Destination.of(TawamCore.pairedDesktops(), sendTo, null) == Destination.Gone) {
+                            DesktopChooser.toast(this, R.string.desktop_gone)
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
                         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
                             .addCategory(Intent.CATEGORY_OPENABLE)
                             .setType("*/*")
@@ -170,6 +192,19 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(null)
                     }
+                    // A LinkSend (phone_core), as the iPhone answers.
+                    "sendLink" -> {
+                        val id = call.argument<String>("desktop")
+                        val text = call.argument<String>("text").orEmpty()
+                        val desktop = TawamCore.pairedDesktops().find { it.id == id }
+                        if (desktop != null) {
+                            result.success(PhoneLinks.sendLink(this, desktop, text))
+                        } else {
+                            DesktopChooser.toast(this, R.string.desktop_gone)
+                            result.success(PhoneLinks.NOT_PAIRED)
+                        }
+                    }
+                    "lastDesktop" -> result.success(LastDesktop.get(this))
                     else -> result.notImplemented()
                 }
             }
@@ -196,8 +231,10 @@ class MainActivity : FlutterActivity() {
             data.data?.let { uris.add(it) }
         }
         if (uris.isEmpty()) return
+        // Without a named desktop, SendFilesActivity asks if there are several.
         startActivity(
             Intent(this, SendFilesActivity::class.java)
+                .putExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID, sendTo)
                 .setAction(Intent.ACTION_SEND_MULTIPLE)
                 .setType("*/*")
                 .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)

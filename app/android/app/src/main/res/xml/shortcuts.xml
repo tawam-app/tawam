@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- One direct target per desktop, when several are paired (DesktopShortcuts.kt).
+         One target for every type: SendFilesActivity takes text and links too,
+         and a second one for text would list each desktop twice. -->
+    <share-target android:targetClass="app.tawam.mobile.SendFilesActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="app.tawam.mobile.category.DESKTOP" />
+    </share-target>
+</shortcuts>
