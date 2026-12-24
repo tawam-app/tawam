@@ -8,11 +8,12 @@ class AppDelegate: FlutterAppDelegate {
     super.applicationWillFinishLaunching(notification)
   }
 
+  /// No call to super: FlutterAppDelegate doesn't implement this one, and calling it
+  /// raises an exception.
   override func applicationDidFinishLaunching(_ notification: Notification) {
     if let controller = mainFlutterWindow?.contentViewController as? FlutterViewController {
       SystemChannel.register(messenger: controller.engine.binaryMessenger)
     }
-    super.applicationDidFinishLaunching(notification)
   }
 
   /// Closing the window leaves the app (and tawamd) running, as on a Mac.

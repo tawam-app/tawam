@@ -69,6 +69,17 @@ done < <(find "$app" -type f -print0)
 echo "$machos executables, each arm64 and x86_64:"
 lipo -info "$app/Contents/MacOS/Tawam" "$daemon"
 
+# Dart looks the Rust functions up by name at runtime. If the linker dropped or hid
+# them, the app still builds and signs, and opens a black window.
+for symbol in frb_get_rust_content_hash frb_init_frb_dart_api_dl frb_pde_ffi_dispatcher_primary \
+    frb_pde_ffi_dispatcher_sync frb_dart_fn_deliver_output store_dart_post_cobject; do
+    for arch in arm64 x86_64; do
+        exports="$(nm -gU -arch "$arch" "$app/Contents/MacOS/Tawam")"
+        grep -q " _$symbol\$" <<<"$exports" || fail "Tawam ($arch) doesn't export $symbol"
+    done
+done
+echo "Tawam exports the Rust functions Dart needs"
+
 # The embedded daemon: its bundle, the login agent that starts it, the same version as
 # the app, and the app's oldest macOS (13, for SMAppService).
 plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1"; }

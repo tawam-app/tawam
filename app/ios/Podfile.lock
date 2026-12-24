@@ -27,7 +27,7 @@ SPEC CHECKSUMS:
   camera_avfoundation: 968a9a5323c79a99c166ad9d7866bfd2047b5a9b
   Flutter: 71a624a5bc0c04062bf19101d501e466baf2fb47
   integration_test: 4a889634ef21a45d28d50d622cf412dc6d9f586e
-  tawam_bridge: 9d47ed3e08007920101faad35f70d4be8d3d113a
+  tawam_bridge: 6a8e9e9e59f75765760ce41b6ca109ede2efe456
 
 PODFILE CHECKSUM: 95113965edf817f7951ccc6bf327cacbff3aa720
 

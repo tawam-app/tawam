@@ -37,5 +37,10 @@ calls; Dart uses flutter_rust_bridge against the same archive.
   }
   s.user_target_xcconfig = {
     'OTHER_LDFLAGS' => '$(inherited) -force_load ${PODS_CONFIGURATION_BUILD_DIR}/tawam_bridge/libtawam_bridge.a',
+    # force_load alone isn't enough in a release build: only Dart names the frb_*
+    # functions, at runtime, so the linker would drop them as dead code (and the
+    # window stays black), and a full strip would hide them from dlsym.
+    'DEAD_CODE_STRIPPING' => 'NO',
+    'STRIP_STYLE' => 'non-global',
   }
 end

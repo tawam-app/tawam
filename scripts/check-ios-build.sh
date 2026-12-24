@@ -87,3 +87,12 @@ done < <(find "$app" -path "$app/PlugIns/BroadcastExtension.appex" -prune -o -ty
 [ "$(symbols "$app/PlugIns/BroadcastExtension.appex/BroadcastExtension" tawam_bc_)" -gt 0 ] ||
     fail "BroadcastExtension has no tawam_bc_ symbols: can't check it"
 echo "No debug screen sender outside BroadcastExtension"
+
+# 4. Dart looks the Rust functions up by name at runtime. If the linker dropped or hid
+# them, the app still builds and signs, and opens a black window.
+for symbol in frb_get_rust_content_hash frb_init_frb_dart_api_dl frb_pde_ffi_dispatcher_primary \
+    frb_pde_ffi_dispatcher_sync frb_dart_fn_deliver_output store_dart_post_cobject; do
+    exports="$(nm -gU "$runner")"
+    grep -q " _$symbol\$" <<<"$exports" || fail "${runner#"$app"/} doesn't export $symbol"
+done
+echo "Runner exports the Rust functions Dart needs"
