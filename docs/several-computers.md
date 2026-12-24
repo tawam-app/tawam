@@ -29,7 +29,8 @@ At most `MAX_DESKTOPS` = 8 paired.
    `Mutex<BTreeMap<DeviceId, CurrentLink>>`: still one lock, taken before the others as now (never
    the other way round; `update_settings` still runs its hooks after letting go). `start` spawns a
    link for every trusted peer. Pairing works while others are paired. Pairing again with a paired
-   desktop replaces its link (the `generation` check stays).
+   desktop works only if that desktop forgot the phone (it then replaces the link; the `generation` check
+   stays). One that still knows it ends the attempt, and the phone says it's already paired.
 2. **Per desktop**, in `CurrentLink`: `ClipboardSync`, `Forwarder`, `dnd::Mirror`,
    `media_control::{Outgoing, Incoming}`, whether it takes power requests, last connected, its
    settings. **Per phone**, as now: the battery and controls as last read, the call phase, the
@@ -87,9 +88,19 @@ At most `MAX_DESKTOPS` = 8 paired.
   are connected; the mirror and camera questions name the desktop asking.
 - **iPhone.** The share extension lets the user pick when several are paired.
 
+### Contract between Dart and the platforms (`app.tawam/system`)
+
+- `pickAndSendFiles`: arguments `{'desktop': HEX}`. `sendLink`: `{'desktop': HEX, 'text': TEXT}`, answering a
+  `LinkSend` as now. Dart always asks first which desktop; the platform never guesses when it's called this way.
+- `sendClipboard`: no arguments, goes to every desktop.
+- `lastDesktop`: no arguments; the ID last used for files or links (string or null). The platform keeps
+  it, since the share sheet uses it too, and sets it on every send that names a desktop.
+- `watchTransfers` and `receivedFiles` maps gain `desktopId` and `desktop` (name) where known.
+- The words on screen stay "desktop", as everywhere else in the app.
+
 ## Phases
 
-1. Rust core, bindings, and the smallest changes that keep Dart, Kotlin and Swift building and working as
+1. **Done.** Rust core, bindings, and the smallest changes that keep Dart, Kotlin and Swift building and working as
    today with one desktop.
 2. In parallel: a) Flutter screens, b) Android, c) iPhone.
 3. Review, a run with one headless phone and several real `tawamd`s, then real phones: battery use too.
