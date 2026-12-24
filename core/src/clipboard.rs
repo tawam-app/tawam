@@ -132,6 +132,14 @@ impl ClipboardSync {
         (self.note(&clip) || manual).then_some(clip)
     }
 
+    /// This device's clipboard now holds `clip` without its user copying it
+    /// here (another device sent it): it isn't sent from here as a copy, and
+    /// what was waiting is older than it.
+    pub fn noted(&mut self, clip: &Clip) {
+        self.note(clip);
+        self.unsent = None;
+    }
+
     /// Whether a copy is waiting for [`Self::on_connect`].
     pub fn has_unsent(&self) -> bool {
         self.unsent.is_some()
@@ -276,6 +284,20 @@ mod tests {
             mime: mime.into(),
             bytes: bytes.into(),
         })
+    }
+
+    #[test]
+    fn a_noted_clip_is_not_sent_as_a_copy() {
+        let mut sync = ClipboardSync::default();
+        let waiting = Clip::Text("waiting".into());
+        let elsewhere = Clip::Text("from another device".into());
+        assert_eq!(sync.copied(waiting, false, false), None);
+        sync.noted(&elsewhere);
+        // What was waiting is older than what's on the clipboard now.
+        assert_eq!(sync.on_connect(), None);
+        assert_eq!(sync.copied(elsewhere.clone(), true, false), None);
+        // Sending it on purpose still works.
+        assert_eq!(sync.copied(elsewhere.clone(), true, true), Some(elsewhere));
     }
 
     #[test]
