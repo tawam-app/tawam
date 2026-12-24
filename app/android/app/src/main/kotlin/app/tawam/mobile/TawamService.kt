@@ -21,9 +21,9 @@ import android.os.PowerManager
 import android.util.Log
 
 /**
- * Keeps the process, and with it the Rust core and its link to the desktop,
+ * Keeps the process, and with it the Rust core and its links to the desktops,
  * alive while a desktop is paired. It shows a quiet notification with the
- * link's state and feeds the core what only Android knows: network changes
+ * links' state and feeds the core what only Android knows: network changes
  * and whether the screen is on.
  */
 class TawamService : Service() {
@@ -169,18 +169,14 @@ class TawamService : Service() {
     }
 
     private fun buildNotification(): Notification {
-        val name = desktopName ?: getString(R.string.your_desktop)
+        // With both running, the camera's desktop may be another one.
+        val cameraLine = PhoneCamera.desktopName.takeIf { PhoneCamera.isRunning && ScreenMirror.isRunning }
+            ?.let { getString(R.string.camera_running, it) }
         val text = when {
             ScreenMirror.isControlled -> getString(R.string.mirror_controlled, ScreenMirror.desktopName)
             ScreenMirror.isRunning -> getString(R.string.mirror_running, ScreenMirror.desktopName)
             PhoneCamera.isRunning -> getString(R.string.camera_running, PhoneCamera.desktopName)
-            else -> when (link) {
-            TawamCore.LINK_CONNECTED -> getString(R.string.status_connected, name)
-            TawamCore.LINK_SEARCHING -> getString(R.string.status_searching, name)
-            // Tapping opens the app, which offers to forget the desktop.
-            TawamCore.LINK_REFUSED -> getString(R.string.status_refused, name)
-            else -> getString(R.string.status_starting)
-            }
+            else -> linkText(LinkSummary.of(desktops))
         }
         val stopMirror = PendingIntent.getBroadcast(
             this,
@@ -215,6 +211,7 @@ class TawamService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_tawam)
             .setContentTitle(text)
+            .setContentText(cameraLine)
             .standalone("status")
             .setContentIntent(open)
             .apply {
@@ -236,7 +233,7 @@ class TawamService : Service() {
                             .build(),
                     )
                 }
-                if (!ScreenMirror.isRunning && !PhoneCamera.isRunning && link == TawamCore.LINK_CONNECTED) {
+                if (!ScreenMirror.isRunning && !PhoneCamera.isRunning && desktops.any { it.connected }) {
                     addAction(
                         Notification.Action.Builder(
                             null,
@@ -258,6 +255,25 @@ class TawamService : Service() {
             .build()
     }
 
+    private fun linkText(summary: LinkSummary): String = when (summary) {
+        LinkSummary.Starting -> getString(R.string.status_starting)
+        is LinkSummary.Connected -> getString(R.string.status_connected, name(summary.desktop))
+        is LinkSummary.SomeConnected -> resources.getQuantityString(
+            R.plurals.status_connected_count,
+            summary.paired,
+            summary.connected,
+            summary.paired,
+        )
+        is LinkSummary.Searching -> getString(R.string.status_searching, name(summary.desktop))
+        LinkSummary.SearchingSeveral -> getString(R.string.status_searching_several)
+        // Tapping opens the app, which offers to forget the desktop.
+        is LinkSummary.Refused -> getString(R.string.status_refused, name(summary.desktop))
+        is LinkSummary.AllRefused ->
+            resources.getQuantityString(R.plurals.status_refused_count, summary.paired, summary.paired)
+    }
+
+    private fun name(desktop: Desktop): String = desktop.name.ifEmpty { getString(R.string.your_desktop) }
+
     companion object {
         private const val TAG = "TawamService"
         private const val CHANNEL_ID = "connection"
@@ -265,11 +281,7 @@ class TawamService : Service() {
 
         // Main thread only: the running service, and the core's last state.
         private var instance: TawamService? = null
-        private var link = TawamCore.LINK_IDLE
-        private var desktopName: String? = null
-
-        /** The paired desktop's name, if any (main thread). */
-        val currentDesktopName: String? get() = desktopName
+        private var desktops = emptyList<Desktop>()
 
         fun start(context: Context) {
             try {
@@ -350,13 +362,12 @@ class TawamService : Service() {
         }
 
         /** Core state changed (main thread): run the service exactly while paired. */
-        fun onCoreState(context: Context, link: Int, desktopName: String?) {
-            val changed = link != this.link || desktopName != this.desktopName
-            this.link = link
-            this.desktopName = desktopName
+        fun onCoreState(context: Context, desktops: List<Desktop>) {
+            val changed = desktops != this.desktops
+            this.desktops = desktops
             val service = instance
             when {
-                desktopName == null -> service?.stopSelf()
+                desktops.isEmpty() -> service?.stopSelf()
                 service == null -> start(context)
                 changed -> service.refreshNotification()
             }

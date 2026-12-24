@@ -225,36 +225,45 @@ pub extern "system" fn Java_app_tawam_mobile_TawamCore_sendClipboardImage(
     }
 }
 
-/// The paired desktops, in the order they were paired, as `[id, name,
-/// connected ("1" or "0")]` for each, one after the other.
+/// The paired desktops, as [`desktop_fields`].
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_desktops(
     mut env: JNIEnv,
     _class: JClass,
 ) -> jni::sys::jobjectArray {
-    let fields: Vec<String> = phone_core::state()
+    string_array(&mut env, &desktop_fields(&phone_core::state()))
+        .map(JObjectArray::into_raw)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// What Kotlin knows of the paired desktops, in the order they were paired:
+/// `[id, name, link]` for each, one after the other, `link` 0 idle, 1
+/// searching, 2 connected, 3 refused.
+fn desktop_fields(state: &PhoneState) -> Vec<String> {
+    state
         .desktops
-        .into_iter()
+        .iter()
         .flat_map(|d| {
-            let connected = if d.link == LinkState::Connected {
-                "1"
-            } else {
-                "0"
+            let link = match d.link {
+                LinkState::Idle => "0",
+                LinkState::Searching => "1",
+                LinkState::Connected => "2",
+                LinkState::Refused => "3",
             };
-            [d.info.id, d.info.name, connected.to_string()]
+            [d.info.id.clone(), d.info.name.clone(), link.to_string()]
         })
-        .collect();
-    let result = (|| {
-        let array =
-            env.new_object_array(fields.len() as jint, "java/lang/String", JObject::null())?;
-        for (i, field) in fields.iter().enumerate() {
-            let field = env.new_string(field)?;
-            env.set_object_array_element(&array, i as jint, &field)?;
-            env.delete_local_ref(field)?;
-        }
-        anyhow::Ok(array.into_raw())
-    })();
-    result.unwrap_or(std::ptr::null_mut())
+        .collect()
+}
+
+/// A Java `String[]`.
+fn string_array<'a>(env: &mut JNIEnv<'a>, strings: &[String]) -> anyhow::Result<JObjectArray<'a>> {
+    let array = env.new_object_array(strings.len() as jint, "java/lang/String", JObject::null())?;
+    for (i, string) in strings.iter().enumerate() {
+        let string = env.new_string(string)?;
+        env.set_object_array_element(&array, i as jint, &string)?;
+        env.delete_local_ref(string)?;
+    }
+    Ok(array)
 }
 
 /// The user shared `text`: if it's a web link, the desktop `desktop_id` opens it.
@@ -899,17 +908,16 @@ fn strings(env: &mut JNIEnv, array: &JObjectArray) -> anyhow::Result<Vec<String>
         .collect()
 }
 
-/// Calls `listener.onState(int link, String desktopName)` with the first
-/// paired desktop's state, and on every change to any of them, `listener.onClipboard(String text)` for each
-/// text from the desktop and `onClipboardImage(String mime, byte[] bytes)` for
+/// Calls `listener.onState(String[] desktops)` ([`desktop_fields`]) now and
+/// whenever that changes, `listener.onClipboard(String text)` for each
+/// text from a desktop and `onClipboardImage(String mime, byte[] bytes)` for
 /// each image, and `listener.onNotificationCommand(int kind,
 /// String key, String actionId, String text)` for what the desktop's user did
 /// with a notification (kind 0 dismiss, 1 button, 2 reply; 3 sets Do Not Disturb, `text` "on" or "off"), `onLink(String
 /// url, ...)` for each link from a desktop, `onTransfer` / `onFileSaved` for
 /// file transfers, `onMirror` for screen mirroring and `onMirrorInput` for
-/// the desktop controlling it, from a thread of its own. `link` is 0 idle,
-/// 1 searching, 2 connected, 3 refused. Replaces any earlier listener; null
-/// removes it.
+/// the desktop controlling it, from a thread of its own. Replaces any earlier
+/// listener; null removes it.
 #[no_mangle]
 pub extern "system" fn Java_app_tawam_mobile_TawamCore_setListener(
     env: JNIEnv,
@@ -957,10 +965,12 @@ fn notify_loop(vm: JavaVM, listener: GlobalRef, generation: u64) {
         if LISTENER_GENERATION.load(Ordering::SeqCst) != generation {
             return;
         }
-        let state = states.borrow_and_update().clone();
-        if last.as_ref() != Some(&state) {
-            call_on_state(&mut env, &listener, &state);
-            last = Some(state);
+        // Only what Kotlin is told: a new round trip time or attempt must not
+        // wake the main thread.
+        let desktops = desktop_fields(&states.borrow_and_update());
+        if last.as_ref() != Some(&desktops) {
+            call_on_state(&mut env, &listener, &desktops);
+            last = Some(desktops);
         }
         // Wake up now and then to notice a replaced listener even when idle.
         let woke = waiter.block_on(async {
@@ -1468,31 +1478,22 @@ fn call_with_string(env: &mut JNIEnv, listener: &GlobalRef, method: &str, text: 
     let _ = env.delete_local_ref(text);
 }
 
-fn call_on_state(env: &mut JNIEnv, listener: &GlobalRef, state: &PhoneState) {
-    let first = state.desktops.first();
-    let link: jint = match first.map_or(LinkState::Idle, |d| d.link) {
-        LinkState::Idle => 0,
-        LinkState::Searching => 1,
-        LinkState::Connected => 2,
-        LinkState::Refused => 3,
-    };
-    let name = match first {
-        Some(desktop) => match env.new_string(&desktop.info.name) {
-            Ok(s) => JObject::from(s),
-            Err(_) => return,
-        },
-        None => JObject::null(),
-    };
-    let result = env.call_method(
-        listener,
-        "onState",
-        "(ILjava/lang/String;)V",
-        &[JValue::Int(link), JValue::Object(&name)],
-    );
+fn call_on_state(env: &mut JNIEnv, listener: &GlobalRef, desktops: &[String]) {
+    // A frame of its own, freeing the array whatever happens: this thread
+    // stays attached, so nothing else would.
+    let result = env.with_local_frame(16, |env| -> anyhow::Result<()> {
+        let array = string_array(env, desktops)?;
+        env.call_method(
+            listener,
+            "onState",
+            "([Ljava/lang/String;)V",
+            &[JValue::Object(&array)],
+        )?;
+        Ok(())
+    });
     if result.is_err() {
         // Don't leave a Java exception pending on this thread.
         let _ = env.exception_describe();
         let _ = env.exception_clear();
     }
-    let _ = env.delete_local_ref(name);
 }

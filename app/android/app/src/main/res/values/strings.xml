@@ -7,11 +7,25 @@
     <string name="status_searching">Looking for %1$s…</string>
     <string name="status_refused">%1$s didn\'t accept this phone</string>
     <string name="status_starting">Starting…</string>
+    <plurals name="status_connected_count">
+        <item quantity="one">Connected to %1$d of %2$d desktop</item>
+        <item quantity="other">Connected to %1$d of %2$d desktops</item>
+    </plurals>
+    <string name="status_searching_several">Looking for your desktops…</string>
+    <plurals name="status_refused_count">
+        <item quantity="one">%1$d desktop didn\'t accept this phone</item>
+        <item quantity="other">Your %1$d desktops didn\'t accept this phone</item>
+    </plurals>
     <string name="send_clipboard">Send clipboard</string>
     <string name="send_to_desktop">Send to desktop</string>
     <string name="clip_label">From your desktop</string>
     <string name="clipboard_sent">Sent to %1$s</string>
     <string name="clipboard_queued">%1$s isn\'t connected; it gets this when it\'s back</string>
+    <plurals name="clipboard_sent_count">
+        <item quantity="one">Sent to %1$d desktop</item>
+        <item quantity="other">Sent to %1$d desktops</item>
+    </plurals>
+    <string name="clipboard_queued_several">No desktop is connected; they get this when they\'re back</string>
     <string name="clipboard_off">Sending the clipboard is turned off in Tawam</string>
     <string name="clipboard_not_paired">Pair Tawam with a desktop first</string>
     <string name="clipboard_nothing">Nothing to send: the clipboard is empty or too large</string>
@@ -34,6 +48,10 @@
     <string name="files_queued">%1$s isn\'t connected; the files go when it\'s back</string>
     <string name="files_not_paired">Pair Tawam with a desktop first</string>
     <string name="files_unreadable">Couldn\'t read the shared files</string>
+    <string name="files_failed">Couldn\'t send the files</string>
+    <string name="desktop_gone">That desktop isn\'t paired any more</string>
+    <string name="choose_desktop">Send to which desktop?</string>
+    <string name="choose_desktop_away">Goes when it\'s back</string>
     <string name="link_sent">Opening on %1$s</string>
     <string name="link_queued">%1$s isn\'t connected; it opens the link when it\'s back</string>
     <string name="link_failed">Couldn\'t send the link</string>
@@ -74,7 +92,7 @@
     <string name="mirror_controlled">%1$s is controlling your screen</string>
     <string name="control_service">Tawam control</string>
     <string name="control_brighten">Brighten</string>
-    <string name="control_service_description">Lets your paired desktop tap, swipe and type on this phone from Tawam\'s mirror window, while you\'re showing it your screen. Tawam reads the field you type into, to put the text where the cursor is, and nothing else. It only acts while screen sharing runs and “Let your desktop control this screen” is on in Tawam.</string>
+    <string name="control_service_description">Lets a paired desktop tap, swipe and type on this phone from Tawam\'s mirror window, while you\'re showing it your screen. Tawam reads the field you type into, to put the text where the cursor is, and nothing else. It only acts while screen sharing runs and “Let your desktop control this screen” is on in Tawam.</string>
     <string name="desktop_media_channel">Desktop media</string>
     <string name="desktop_media_channel_description">What your desktop is playing, with play, pause and skip.</string>
     <string name="desktop_media_from">%1$s on your desktop</string>

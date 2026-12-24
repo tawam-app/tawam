@@ -56,13 +56,13 @@ object TawamCore {
     const val FACING_BACK = 1
     const val FACING_FRONT = 2
 
-    /** A paired desktop; [id] is its full device ID. */
-    class Desktop(val id: String, val name: String, val connected: Boolean)
-
     /** Called from a Rust thread, not on the main thread. */
     interface Listener {
-        /** On every state change; speaks of the first paired desktop. */
-        fun onState(link: Int, desktopName: String?)
+        /**
+         * The paired desktops, now and whenever one is paired, unpaired, renamed
+         * or its link changes; [Desktop.fromFields] reads them.
+         */
+        fun onState(desktops: Array<String>)
 
         /** The desktop sent its clipboard; put it on the phone's. */
         fun onClipboard(text: String)
@@ -174,7 +174,7 @@ object TawamCore {
     @JvmStatic external fun setScreenOn(on: Boolean)
 
     /**
-     * The phone's clipboard holds [text]: send it to the desktop. [explicit] when
+     * The phone's clipboard holds [text]: send it to every desktop. [explicit] when
      * the user asked (share sheet, tile), which sends even a repeat. One of CLIPBOARD_*.
      */
     @JvmStatic external fun sendClipboard(text: String, explicit: Boolean): Int
@@ -183,8 +183,9 @@ object TawamCore {
     @JvmStatic external fun sendClipboardImage(mime: String, bytes: ByteArray, explicit: Boolean): Int
 
     /**
-     * The user shared [text]: if it's a web link the desktop opens it. 0 sent,
-     * 1 queued, 2 not a link (send it as text), 3 not paired, 4 failed.
+     * The user shared [text]: if it's a web link the desktop [desktopId] opens
+     * it. 0 sent, 1 queued, 2 not a link (send it as text), 3 not paired (only
+     * said of a link, so an empty ID asks whether [text] is one), 4 failed.
      */
     @JvmStatic external fun sendLink(desktopId: String, text: String): Int
 
@@ -249,7 +250,7 @@ object TawamCore {
     )
 
     /**
-     * Sends files to the desktop: [names], [sizes] and [fds] are parallel, and the
+     * Sends files to the desktop [desktopId]: [names], [sizes] and [fds] are parallel, and the
      * fds (open, seekable, detached) now belong to the core. Returns how many
      * transfers that made, or -1 (not paired, bad input).
      */
@@ -358,10 +359,9 @@ object TawamCore {
     @JvmStatic external fun controlDimmed(dimmed: Boolean)
 
     /** The paired desktops, in the order they were paired. */
-    fun pairedDesktops(): List<Desktop> =
-        desktops().toList().chunked(3) { (id, name, connected) -> Desktop(id, name, connected == "1") }
+    fun pairedDesktops(): List<Desktop> = Desktop.fromFields(desktops())
 
-    /** ID, name and "1" if connected, for each paired desktop in turn. */
+    /** ID, name and LINK_* for each paired desktop in turn. */
     @JvmStatic private external fun desktops(): Array<String>
 
     /** Replaces the listener; it's called with the current state right away. Null removes it. */

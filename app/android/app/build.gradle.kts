@@ -71,6 +71,12 @@ kotlin {
     }
 }
 
+dependencies {
+    // Both already come with Flutter and its plugins; named to use them here.
+    implementation("androidx.core:core:1.13.1")
+    testImplementation("junit:junit:4.12")
+}
+
 flutter {
     source = "../.."
 }

@@ -78,10 +78,26 @@ object PhoneClipboard {
     }
 
     private fun report(context: Context, result: Int) {
-        val desktop = TawamService.currentDesktopName ?: context.getString(R.string.your_desktop)
+        // Asked of the core: a share may have started the process just now.
+        val desktops = TawamCore.pairedDesktops()
+        // With several, the copy went to each; the result is the best of theirs.
+        val only = desktops.singleOrNull()?.name ?: context.getString(R.string.your_desktop)
+        val connected = desktops.filter { it.connected }
         val message = when (result) {
-            TawamCore.CLIPBOARD_SENT -> context.getString(R.string.clipboard_sent, desktop)
-            TawamCore.CLIPBOARD_QUEUED -> context.getString(R.string.clipboard_queued, desktop)
+            TawamCore.CLIPBOARD_SENT -> when {
+                desktops.size < 2 -> context.getString(R.string.clipboard_sent, only)
+                connected.size == 1 -> context.getString(R.string.clipboard_sent, connected[0].name)
+                else -> context.resources.getQuantityString(
+                    R.plurals.clipboard_sent_count,
+                    connected.size,
+                    connected.size,
+                )
+            }
+            TawamCore.CLIPBOARD_QUEUED -> if (desktops.size < 2) {
+                context.getString(R.string.clipboard_queued, only)
+            } else {
+                context.getString(R.string.clipboard_queued_several)
+            }
             TawamCore.CLIPBOARD_OFF -> context.getString(R.string.clipboard_off)
             TawamCore.CLIPBOARD_NOT_PAIRED -> context.getString(R.string.clipboard_not_paired)
             else -> context.getString(R.string.clipboard_nothing)

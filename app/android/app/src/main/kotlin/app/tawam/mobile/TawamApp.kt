@@ -16,8 +16,11 @@ class TawamApp : Application() {
         if (!TawamCore.start(this)) return
         val main = Handler(Looper.getMainLooper())
         TawamCore.setListener(object : TawamCore.Listener {
-            override fun onState(link: Int, desktopName: String?) {
-                main.post { TawamService.onCoreState(this@TawamApp, link, desktopName) }
+            override fun onState(desktops: Array<String>) {
+                val paired = Desktop.fromFields(desktops)
+                main.post {
+                    TawamService.onCoreState(this@TawamApp, paired)
+                }
             }
 
             override fun onClipboard(text: String) {

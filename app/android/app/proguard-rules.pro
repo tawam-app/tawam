@@ -15,9 +15,5 @@
 # Rust calls the listener's methods on whatever listener Kotlin registered.
 -keep interface app.tawam.mobile.TawamCore$Listener { *; }
 -keep class * implements app.tawam.mobile.TawamCore$Listener {
-    void onState(int, java.lang.String);
-    void onClipboard(java.lang.String);
-    void onNotificationCommand(int, java.lang.String, java.lang.String, java.lang.String);
-    void onTransfer(java.lang.String, boolean, java.lang.String, java.lang.String, int, long, long, java.lang.String);
-    void onFileSaved(java.lang.String, java.lang.String, java.lang.String);
+    void on*(...);
 }
