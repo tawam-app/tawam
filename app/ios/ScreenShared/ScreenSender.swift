@@ -104,11 +104,23 @@
     private var encoder: H264Encoder?
     /// The upright size the encoder takes.
     private var encoderFor = (0, 0)
+    /// The newest picture, upright: sent again when a still screen has to be.
     private var last: CVPixelBuffer?
+    /// A newer one than `last`, not yet turned, that came too soon to send.
+    private var early: (pixels: CVPixelBuffer, turns: Int)?
+    /// `last` or `early` hasn't been sent, and a look at that is on its way.
+    private var unsent = false
+    private var looking = false
+    /// Until then nothing is encoded: the link would drop the config, which
+    /// the encoder says only once.
+    private var connected = false
     private var lastSentUs = Int64.min
     private var intervalUs = ScreenLogic.interval(maxFps: 0)
     private var pendingPercent = 0
     private var over = false
+    /// Signalled once the link is over.
+    private let done = DispatchSemaphore(value: 0)
+    private let turnLock = NSLock()
     private var turner = Turner()
     private var sound: AACEncoder?
     private var soundOn: Bool
@@ -127,6 +139,8 @@
       box = EventBox()
       let (w, h) = ScreenLogic.fit(width: startSize.0, height: startSize.1, maxSize: maxSize)
       let context = Unmanaged.passRetained(box).toOpaque()
+      // Before the link starts, so its first news isn't missed.
+      box.sender = self
       let started = cert.withUnsafeBytes { cert in
         key.withUnsafeBytes { key in
           desktop.withUnsafeBytes { desktop in
@@ -148,15 +162,18 @@
         return nil
       }
       broadcast = started
-      box.sender = self
     }
 
+    /// The last reference may go on the link's or the encoder's own thread,
+    /// which freeing waits for: so it's done elsewhere.
     deinit {
-      encoder?.invalidate()
       guard let broadcast else { return }
-      tawam_bc_free(broadcast)
-      // The link held the box until now.
-      Unmanaged.passUnretained(box).release()
+      let box = Unmanaged.passUnretained(self.box)
+      DispatchQueue.global(qos: .utility).async {
+        tawam_bc_free(broadcast)
+        // The link held the box until now.
+        box.release()
+      }
     }
 
     // Video.
@@ -165,25 +182,82 @@
     /// sooner than the desktop wants them, or while the last is encoding.
     func video(_ pixels: CVPixelBuffer, orientation: CGImagePropertyOrientation, pts: CMTime) {
       let ptsUs = Self.microseconds(pts)
+      let turns = ScreenLogic.quarterTurns(orientation)
       lock.lock()
-      // A little slack: frames don't come exactly on time.
-      guard !over, lastSentUs == .min || ptsUs - lastSentUs >= intervalUs * 9 / 10 else {
+      guard !over else {
         lock.unlock()
         return
       }
+      // A little slack: frames don't come exactly on time.
+      if lastSentUs != .min, ptsUs - lastSentUs < intervalUs * 9 / 10 {
+        // Kept: if the screen goes still now, this is how it stays.
+        if turns == 0 {
+          last = pixels
+          early = nil
+        } else {
+          early = (pixels, turns)
+        }
+        unsent = true
+        let look = !looking
+        looking = true
+        lock.unlock()
+        if look { lookLater() }
+        return
+      }
       lastSentUs = ptsUs
+      early = nil
+      unsent = false
       lock.unlock()
-      let turns = ScreenLogic.quarterTurns(orientation)
-      // Upright again: the turned pictures' memory goes back.
-      if turns == 0 { turner.reset() }
-      guard let upright = turns == 0 ? pixels : turner.turn(pixels, turns: turns) else { return }
+      guard let upright = turn(pixels, turns) else { return }
       encode(upright, ptsUs: ptsUs)
+    }
+
+    /// Soon, sends the picture that came too soon, if none came since.
+    private func lookLater() {
+      queue.asyncAfter(deadline: .now() + ScreenLogic.repeatAfter) { [weak self] in
+        guard let self else { return }
+        self.lock.lock()
+        self.looking = false
+        let unsent = self.unsent
+        self.lock.unlock()
+        if unsent { self.resend() }
+      }
+    }
+
+    /// Sends the newest picture again, as of now.
+    private func resend() {
+      let now = Self.microseconds(CMClockGetTime(CMClockGetHostTimeClock()))
+      lock.lock()
+      let last = self.last
+      let early = self.early
+      self.early = nil
+      unsent = false
+      if last != nil || early != nil { lastSentUs = now }
+      lock.unlock()
+      let newest = early.map { turn($0.pixels, $0.turns) } ?? last
+      if let newest { encode(newest, ptsUs: now) }
+    }
+
+    private func turn(_ pixels: CVPixelBuffer, _ turns: Int) -> CVPixelBuffer? {
+      turnLock.lock()
+      defer { turnLock.unlock() }
+      if turns == 0 {
+        // Upright again: the turned pictures' memory goes back.
+        turner.reset()
+        return pixels
+      }
+      return turner.turn(pixels, turns: turns)
     }
 
     private func encode(_ upright: CVPixelBuffer, ptsUs: Int64) {
       let size = (CVPixelBufferGetWidth(upright), CVPixelBufferGetHeight(upright))
       lock.lock()
       guard !over else {
+        lock.unlock()
+        return
+      }
+      last = upright
+      guard connected else {
         lock.unlock()
         return
       }
@@ -196,10 +270,15 @@
         encoderFor = size
       }
       let encoder = self.encoder
-      last = upright
       lock.unlock()
       old?.invalidate()
-      encoder?.encode(upright, pts: CMTime(value: ptsUs, timescale: 1_000_000))
+      guard let encoder,
+        !encoder.encode(upright, pts: CMTime(value: ptsUs, timescale: 1_000_000))
+      else { return }
+      // iOS took the encoder away: the next picture gets a new one.
+      lock.lock()
+      if self.encoder === encoder { self.encoder = nil }
+      lock.unlock()
     }
 
     private func makeEncoder(for size: (Int, Int)) -> H264Encoder? {
@@ -307,6 +386,13 @@
       if let broadcast { tawam_bc_stop(broadcast, reason) }
     }
 
+    /// Ends it and waits, a moment at most, for the desktop to hear why: iOS
+    /// ends the extension's process right after.
+    func close(reason: Int32 = 1) {
+      stop(reason: reason)
+      if done.wait(timeout: .now() + 1) == .success { done.signal() }
+    }
+
     /// Frames encoded so far.
     var sent: Int {
       lock.lock()
@@ -323,6 +409,11 @@
 
     fileprivate func event(_ event: Int32, _ value: Int32) {
       switch event {
+      case TAWAM_BC_CONNECTED:
+        lock.lock()
+        connected = true
+        lock.unlock()
+        queue.async { [weak self] in self?.resend() }
       case TAWAM_BC_KEYFRAME:
         keyframe()
       case TAWAM_BC_MAX_FPS:
@@ -339,8 +430,10 @@
         let encoder = self.encoder
         self.encoder = nil
         last = nil
+        early = nil
         lock.unlock()
         encoder?.invalidate()
+        done.signal()
         let end = ScreenEnd(rawValue: value) ?? .lost
         DispatchQueue.main.async { self.ended(end) }
       default:
@@ -359,11 +452,8 @@
         guard let self else { return }
         self.lock.lock()
         let still = self.lastSentUs == before
-        let last = self.last
-        let now = Self.microseconds(CMClockGetTime(CMClockGetHostTimeClock()))
-        if still { self.lastSentUs = now }
         self.lock.unlock()
-        if still, let last { self.encode(last, ptsUs: now) }
+        if still { self.resend() }
       }
     }
 

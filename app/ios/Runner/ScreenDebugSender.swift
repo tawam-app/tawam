@@ -39,6 +39,7 @@
 
     private init?(record: ScreenRecord) {
       var me: ScreenDebugSender?
+      let first = Self.draw(frame: 0, turned: false)
       guard
         let sender = ScreenSender(
           record: record, startSize: Self.screen,
@@ -50,6 +51,10 @@
       else { return nil }
       self.sender = sender
       me = self
+      // Before the link is up, as ReplayKit does: it must not be lost.
+      if let first {
+        sender.video(first, orientation: .up, pts: CMClockGetTime(CMClockGetHostTimeClock()))
+      }
       let timer = DispatchSource.makeTimerSource(queue: queue)
       timer.schedule(deadline: .now(), repeating: .milliseconds(1000 / Self.fps))
       timer.setEventHandler { [weak self] in self?.frame() }

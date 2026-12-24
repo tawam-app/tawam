@@ -181,12 +181,13 @@ Made by Claude and Codex, before phase 0. Nothing here has been tried on hardwar
      `finishBroadcastWithError` and connects to nothing.
    - The device key's Keychain item is named into the app's own group
      (`$(AppIdentifierPrefix)app.tawam.mobile`, first in the app's entitlements, as the default
-     was before), so the extension can't read it and existing installs still find theirs. The extension's entitlements list only
-     the screen's group and no App Group.
+     was before), so the extension can't read it and existing
+     installs still find theirs. The extension's entitlements list only the screen's group and no
+     App Group.
    - The extension links its own small Rust library (`app/broadcast`: the helper link and a C ABI,
      one thread, no Flutter): 4.1 MB linked, release. It turns the picture upright itself (the
      desktop's window doesn't turn screens), lets VideoToolbox scale it to the size asked for in
-     multiples of 8, drops frames when the encoder or the link is behind (at most 3 in the encoder,
+     multiples of 8, encodes nothing until the link is up, drops frames when the encoder or the link is behind (at most 3 in the encoder,
      2 turned copies), and sends what apps play as AAC-LC at the rate ReplayKit gives. Never the
      microphone. It follows `MediaControl` (keyframe, frame rate, bitrate) and ends the broadcast
      with words saying why when the desktop stops or the link is lost.

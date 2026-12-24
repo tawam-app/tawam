@@ -124,6 +124,26 @@ final class ScreenShareTests: XCTestCase {
     XCTAssertNil(ScreenSender(record: noAddress, startSize: (1179, 2556)) { _ in })
   }
 
+  /// The link ends on a thread of its own, where the sender's last reference
+  /// may go too: freeing it there must not wait for itself.
+  func testSendersThatEndAtOnceAreFreed() throws {
+    let record = try XCTUnwrap(ScreenRecord.parse(recordJSON()))
+    let screen = try XCTUnwrap(makeYUV(width: 64, height: 128))
+    for i in 0..<200 {
+      let ended = expectation(description: "ended \(i)")
+      weak var gone: ScreenSender?
+      var sender = ScreenSender(record: record, startSize: (64, 128)) { _ in ended.fulfill() }
+      gone = sender
+      sender?.video(screen, orientation: .up, pts: .zero)
+      if i % 2 == 0 { sender?.close() }
+      wait(for: [ended], timeout: 5)
+      sender = nil
+      let deadline = Date().addingTimeInterval(2)
+      while gone != nil, Date() < deadline { usleep(200) }
+      XCTAssertNil(gone)
+    }
+  }
+
   // The device key.
 
   /// The device key goes in the app's own group, named, never the one the

@@ -8,7 +8,9 @@ import UIKit
 /// to nothing. Never the microphone. It sees nothing else of the app's: not
 /// the device key, the trusted desktops or the App Group.
 final class SampleHandler: RPBroadcastSampleHandler {
-  private var sender: ScreenSender?
+  // ReplayKit calls on threads of its own; the link's news comes on main.
+  private let lock = NSLock()
+  private var current: ScreenSender?
   private var finished = false
 
   override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
@@ -23,7 +25,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
         record: record, startSize: (Int(screen.width), Int(screen.height)),
         ended: { [weak self] end in self?.linkEnded(end) })
     else { return end(BroadcastStart.broken) }
-    self.sender = sender
+    lock.lock()
+    // The link may have ended already.
+    if !finished { current = sender }
+    lock.unlock()
     ScreenSignal.post(ScreenSignal.started)
     ScreenSignal.observe(ScreenSignal.stop) { [weak self] in
       self?.end(BroadcastStart.stoppedInTawam)
@@ -33,6 +38,9 @@ final class SampleHandler: RPBroadcastSampleHandler {
   override func processSampleBuffer(
     _ sampleBuffer: CMSampleBuffer, with sampleBufferType: RPSampleBufferType
   ) {
+    lock.lock()
+    let sender = current
+    lock.unlock()
     guard let sender else { return }
     switch sampleBufferType {
     case .video:
@@ -55,10 +63,18 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
   override func broadcastFinished() {
     // The user stopped it.
-    finished = true
-    sender?.stop(reason: 1)
-    sender = nil
+    finish()?.close()
     ScreenSignal.post(ScreenSignal.ended)
+  }
+
+  /// Nothing goes to the sender from now on; the sender, to close.
+  private func finish() -> ScreenSender? {
+    lock.lock()
+    defer { lock.unlock() }
+    finished = true
+    let sender = current
+    current = nil
+    return sender
   }
 
   private func linkEnded(_ end: ScreenEnd) {
@@ -73,12 +89,14 @@ final class SampleHandler: RPBroadcastSampleHandler {
 
   /// Ends the broadcast, iOS showing `message`.
   private func end(_ message: String) {
-    guard !finished else { return }
-    finished = true
-    let started = sender != nil
-    sender?.stop(reason: 1)
-    sender = nil
-    if started { ScreenSignal.post(ScreenSignal.ended) }
+    lock.lock()
+    let first = !finished
+    lock.unlock()
+    guard first else { return }
+    if let sender = finish() {
+      sender.close()
+      ScreenSignal.post(ScreenSignal.ended)
+    }
     finishBroadcastWithError(
       NSError(
         domain: "app.tawam.broadcast", code: 1,

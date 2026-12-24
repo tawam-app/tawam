@@ -187,12 +187,14 @@ final class H264Encoder {
       session, key: kVTCompressionPropertyKey_DataRateLimits, value: limits)
   }
 
-  /// Encodes a camera frame, unless too many wait already. Any thread.
-  func encode(_ pixels: CVPixelBuffer, pts: CMTime) {
+  /// Encodes a frame, unless too many wait already. False if iOS took the
+  /// encoder away: it's no use any more. Any thread.
+  @discardableResult
+  func encode(_ pixels: CVPixelBuffer, pts: CMTime) -> Bool {
     lock.lock()
     guard let session, pending < Self.maxPending else {
       lock.unlock()
-      return
+      return true
     }
     pending += 1
     let key = wantKey
@@ -212,6 +214,7 @@ final class H264Encoder {
       if key { wantKey = true }
       lock.unlock()
     }
+    return status != kVTInvalidSessionErr
   }
 
   /// Makes the next frame a keyframe. Any thread.
