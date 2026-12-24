@@ -1,6 +1,6 @@
 # One phone, several computers
 
-Status: **plan, in progress** on the `several-computers` branch (on top of `ios-macos`).
+Status: **built, not yet tried on real phones**, on the `several-computers` branch (on top of `ios-macos`).
 
 A desktop already takes several phones. This lets a phone be paired with several desktops and stay
 connected to all of them at once. Desktops need no change: each still has its own pinned
@@ -102,8 +102,11 @@ At most `MAX_DESKTOPS` = 8 paired.
 
 1. **Done.** Rust core, bindings, and the smallest changes that keep Dart, Kotlin and Swift building and working as
    today with one desktop.
-2. In parallel: a) Flutter screens, b) Android, c) iPhone.
-3. Review, a run with one headless phone and several real `tawamd`s, then real phones: battery use too.
+2. **Done.** a) Flutter screens, b) Android, c) iPhone.
+3. Review and runs against two test desktops are **done**: the Android release build on an emulator (pairing, links,
+   text, files, a desktop leaving and returning, unpairing) and the iPhone simulator (`scripts/ios-transfer-e2e.py`).
+   Left: real phones with real computers, battery use too, and the iPhone share sheet's list, never seen on screen.
+   Two desktops with the same name look the same in the lists.
 
 ## Must be tested in phase 1
 
