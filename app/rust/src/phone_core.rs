@@ -1891,6 +1891,8 @@ fn desktop_info(peer: &TrustedPeer) -> DesktopInfo {
 }
 
 #[cfg(test)]
+mod several_desktops;
+#[cfg(test)]
 mod tests {
     use std::time::Duration;
 
